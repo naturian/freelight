@@ -40,33 +40,61 @@ A native app in `mac/` (AppKit, Core Animation), not the Qt front end. Build it 
 (`mac/bauen.sh test` also runs the tests) or with CMake; both give `Freelight.app` for Apple and Intel
 processors, macOS 12 or newer.
 
+**Tried on a MacBook with a Spotlight 2:** motion and keys of the remote, sending keys, both
+permissions, and the spotlight, which follows smoothly at 120 Hz above a full-screen PowerPoint show.
+
 **Written, and tested without a screen:**
 
-- core and access to the remotes through IOKit, folders, language, autostart (no switch for it yet);
+- core and access to the remotes through IOKit, folders, language;
 - motion and keys of the remotes, device by device (IOKit), and the keys, clicks and wheel of
   everything else (an event tap that only listens): needs "Input Monitoring";
 - sending keys, clicks, wheel and pointer: needs "Accessibility". Starting a show uses the shortcuts
   of PowerPoint and Keynote for the Mac;
-- spotlight, squarelight and the short message, in a click-through window on each screen;
-- a menu bar item: state, missing permissions, pause, start again, quit.
+- all effects in a click-through window on each screen: spotlight, squarelight, magnifier (needs "Screen
+  Recording"), laser dot, pen, and the short message;
+- the mouse pointer is hidden while an effect is on, and comes back with its end, with sleep and with
+  the end of the app;
+- the presenter's clock on the screen that only the presenter sees;
+- the settings window and the menu in the menu bar, with the words of the Windows app (`src/options.h`),
+  starting at login, and the three permissions with their state. The window opens on the first start and
+  whenever Freelight is opened, as on Windows; not at login, and not by itself over a running show;
+- should Freelight crash or stop reacting during an effect, it ends and lets go of the mouse button
+  (`mac/guard_mac.*`).
+
+Screen Recording is only asked for once the magnifier was wanted, or from the settings, and never by itself
+during a show. Until it is allowed, the magnifier shows nothing and the pointer stays.
 
 `tests/test_mac_wiring.mm` sends recorded-style reports through the real decoder, engine and timers,
-and checks what is left when the Mac falls asleep, the remote goes away or the app ends.
+and checks what the screen, the pointer and the clock are told, and what is left when the Mac falls
+asleep, the remote goes away or the app ends or crashes.
 
 Until "Accessibility" is allowed, buttons whose action has to be typed or clicked by Freelight stay with
 the remote, so they go on working as without the app.
 
-**Not tried yet:** nobody has started the app. To look at first: both permissions, the circle over a
-full-screen PowerPoint and Keynote show, the light hold with a real remote, clicks through the
-overlay, two screens, sleep, Bluetooth, the Spotlight 1.
+**Not tried yet on a real screen:** whether the pointer really stays hidden over PowerPoint and Keynote,
+and is back after `kill -9`; the magnifier (no real picture was ever taken: how long it takes, whether
+our own effects stay out of it, its colours); the pen with fast strokes; the clock with two screens; the
+settings window over a full-screen show; starting at login; sleep; Bluetooth; the Spotlight 1;
+macOS 12 to 26.
 
-**Not built yet:** magnifier (needs "Screen Recording"), laser dot (what a hard press shows by
-default, so for now that shows nothing), pen, presenter clock, settings window, installer. They log
-one line and show nothing; a press that would only choose one of them does what the remote does by
-itself. The settings can only be changed in `settings.ini`, also while the app runs: it reads the file
-again within two seconds.
+**Not built:** the installer, and the diagnostics of the Windows app.
 
-**Limits:** the pointer stays visible (hiding it from the background has no public way), a Mac has no
-public pointer speed for the Spotlight 1, no panning inside a show, and a document edited in full
-screen counts as a show. The app is only signed ad hoc: macOS warns before the first start, and after
-every new build both permissions have to be given again. Better needs a paid Apple developer account.
+**Limits:**
+
+- Hiding the pointer from the background has no public way. Freelight uses a property of the window
+  server that other programs have used for years; without it the pointer just stays. Over the Dock it
+  always shows.
+- macOS 15 and later may ask again from time to time whether Freelight may go on recording the screen,
+  perhaps in the middle of a talk. Whoever does not use the magnifier need not allow it.
+- A Mac has no public pointer speed, so that setting does less than on Windows. No panning inside a show.
+- A document edited in full screen counts as a show.
+- The list of windows does not tell the presenter view from the slides. With both swapped in PowerPoint or
+  Keynote the clock is on the wrong screen; if it is not clear who sees what, there is none.
+- In Keynote "from the start" begins at the selected slide.
+- The app is only signed ad hoc: macOS warns before the first start, and after every new build all
+  permissions have to be given again. Better needs a paid Apple developer account.
+- macOS may open a forgotten copy of the app from a build folder. Build for a try with
+  `OUT=folder.noindex mac/bauen.sh`, and delete it afterwards.
+
+`mac/trackpad/` is a small program of its own that keeps the built-in trackpad working while the receiver
+of the Spotlight is plugged in. It is not part of the app yet.
