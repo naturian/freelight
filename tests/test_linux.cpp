@@ -44,7 +44,7 @@ static void TestText() {
 }
 
 #ifdef __APPLE__
-static const char kConfig[] = "/Library/Application Support/Freelight", kState[] = "/Library/Logs/Freelight";
+static const char kConfig[] = "/Library/Application Support/Freelight";
 #else
 static const char kConfig[] = "/config/freelight", kState[] = "/state/freelight";
 #endif

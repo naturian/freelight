@@ -7,6 +7,7 @@
 #include <ctime>
 #ifdef __APPLE__
 #include <IOKit/hid/IOHIDLib.h>
+#include <IOKit/hidsystem/IOHIDLib.h>
 #endif
 
 #include "../src/presenter.h"
@@ -36,14 +37,14 @@ int main() {
 #elif defined(__APPLE__)
   // Only needed for Bluetooth, where the remote also is a keyboard. This makes macOS ask once.
   if (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted) {
-    printf(Tr("For a remote on Bluetooth, allow this terminal under Privacy & Security, Input Monitoring.\n",
+    fputs(Tr("For a remote on Bluetooth, allow this terminal under Privacy & Security, Input Monitoring.\n",
               "Für einen Spotlight über Bluetooth: dieses Terminal unter Datenschutz & Sicherheit,\n"
-              "Eingabeüberwachung erlauben.\n"));
+              "Eingabeüberwachung erlauben.\n"), stdout);
     IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);
   }
 #endif
-  printf(Tr("Looking for the remotes. Press any of their buttons; Ctrl+C ends.\n",
-            "Suche die Spotlights. Drück irgendeine Taste daran; Strg+C beendet.\n"));
+  fputs(Tr("Looking for the remotes. Press any of their buttons; Ctrl+C ends.\n",
+            "Suche die Spotlights. Drück irgendeine Taste daran; Strg+C beendet.\n"), stdout);
   fflush(stdout);
   Presenter r[MODEL_COUNT] = {Presenter(SPOTLIGHT_2), Presenter(SPOTLIGHT_1)};
   static const struct {
@@ -67,7 +68,7 @@ int main() {
     std::string t;
     for (auto& n : names)
       if ((n.models & (model == SPOTLIGHT_1 ? 2 : 1)) && !(seen[model] & n.bit)) t += (t.empty() ? "" : ", ") + std::string(Tr(n.en, n.de));
-    if (t.empty()) printf(Tr("  All buttons work.\n", "  Alle Tasten funktionieren.\n"));
+    if (t.empty()) fputs(Tr("  All buttons work.\n", "  Alle Tasten funktionieren.\n"), stdout);
     else printf(Tr("  Not tried yet: %s\n", "  Fehlt noch: %s\n"), t.c_str());
   };
   auto sink = [&](WPARAM w, LPARAM l) {
@@ -110,6 +111,6 @@ int main() {
   }
   while (!g_quit) Sleep(100);
   for (Presenter& p : r) p.Stop();
-  printf(Tr("\nEverything given back to the remotes.\n", "\nAlles an die Spotlights zurückgegeben.\n"));
+  fputs(Tr("\nEverything given back to the remotes.\n", "\nAlles an die Spotlights zurückgegeben.\n"), stdout);
   return 0;
 }
