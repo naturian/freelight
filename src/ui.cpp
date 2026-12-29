@@ -584,6 +584,12 @@ void Build() {
                L"Die Diagnose pausiert Freelight, solange sie offen ist"),
             {Tr(L"Open diagnostics", L"Diagnose öffnen")}, [h](int) { h->OpenDiagnostics(); });
     plain(W::CardEnd);
+    plain(W::Section, Tr(L"About Freelight", L"Über Freelight"));
+    plain(W::CardBegin);
+    info(Tr(L"Author", L"Autor"), L"naturian");
+    info(Tr(L"Project", L"Projekt"), L"github.com/naturian/freelight");
+    info(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa", L"Limelight von raganapa"));
+    plain(W::CardEnd);
   }
   u.ws = std::move(ws);
 }

@@ -197,6 +197,11 @@ What we learned about the remotes (Logitech documents none of it):
 - **Spotlight 1** reports a quick double press of the highlight button as its own control `0x00DF`
   and vibrates with feature `0x1A00`, function 1 (length, `0xE8`, strength).
 
+## Author
+
+Freelight is made by **[naturian](https://github.com/naturian)**. Questions, ideas and bug reports are
+welcome under [Issues](../../issues).
+
 ## Credits
 
 - **[raganapa](https://github.com/raganapa) and [Limelight](https://github.com/raganapa/limelight)**:
