@@ -1156,7 +1156,7 @@ void App::Buzz(int pulses, uint8_t wave, Remote* only) {
   for (Remote& r : r_) {
     if (!r.p.Connected() || (only && only != &r)) continue;
     if (wave == kWaveSubtle) r.p.PlayHaptic(wave);
-    else r.p.PlayAlarm(pulses);
+    else r.p.PlayAlarm(pulses, pulses >= 4);  // four pulses: time is up
   }
 }
 

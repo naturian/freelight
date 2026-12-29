@@ -122,6 +122,22 @@ int main(int argc, char** argv) {
       }
     }
     CHECK(first && second - first >= 850);
+    s.PlayAlarm(1, true);  // time is up: the insistent one, if the remote has it
+    int urgent = 0;
+    for (const double end = NowMs() + 2500; NowMs() < end; Pump(10)) {
+      std::lock_guard<std::mutex> lk(mock::m);
+      for (; from < mock::fromHost.size(); ++from)
+        if (mock::fromHost[from][2] == 20 && (mock::fromHost[from][3] >> 4) == 4) urgent = mock::fromHost[from][4];
+    }
+    CHECK(urgent == 6);
+    Pump(2500);
+    int level = 0, loudest = 0;  // full strength for the alarm, then as set (60)
+    {
+      std::lock_guard<std::mutex> lk(mock::m);
+      for (const auto& q : mock::fromHost)
+        if (q[2] == 20 && (q[3] >> 4) == 2) level = q[5], loudest = std::max(loudest, level);
+    }
+    CHECK(loudest == 100 && level == 60);
     CHECK(s.Battery() == 83);
     CHECK(Rep(0x01A8) == 1);
     CHECK(mock::ForceValue() == 200);

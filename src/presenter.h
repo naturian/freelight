@@ -50,8 +50,9 @@ class Presenter {
   void Stop();
   void Configure(const Config& c);
   void PlayHaptic(uint8_t waveform);
-  // An alarm: this many strong pulses in a row, even if the remote has been resting.
-  void PlayAlarm(int pulses);
+  // An alarm: this many strong pulses in a row, even if the remote has been resting. urgent:
+  // time is up (the Spotlight 2 has a gentle and an insistent vibration).
+  void PlayAlarm(int pulses, bool urgent = false);
   void StopAlarm();
   void Rescan();
   void Reconfigure();
@@ -88,10 +89,12 @@ class Presenter {
   uint8_t DivertFlags(uint16_t cid, bool on, bool motion = false) const;
   void ApplySpeed(int level);
   bool Pulse(uint8_t waveform, bool strong, bool wait);
-  uint8_t alarmWave_ = 0;  // Spotlight 2: the waveform that really vibrates
+  uint8_t gentleWave_ = 0, urgentWave_ = 0;  // Spotlight 2: waveforms that really vibrate
   void StepAlarm();
   double alarmAt_ = 0;  // when the next pulse is due
   int alarmSent_ = 0, alarmMisses_ = 0;
+  bool alarmLoud_ = false;  // Spotlight 2: at full strength for the alarm
+  void SetHapticLevel(bool loud);
   void ReadForceButtons();
   bool EnableForceButtons();  // false = could not be delivered, try again
   void ApplyPressure(int level, bool always);
@@ -114,6 +117,8 @@ class Presenter {
   bool pauseReq_ = false, resumeReq_ = false, cfgDirty_ = true;
   std::vector<uint8_t> hapticQueue_;
   int alarm_ = 0;  // pulses still to play
+  bool alarmUrgent_ = false;
+  unsigned alarmId_ = 0;  // goes up with every new alarm
   Config cfg_;
   std::wstring name_;
   std::condition_variable pausedCv_;

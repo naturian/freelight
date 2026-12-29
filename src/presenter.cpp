@@ -38,10 +38,12 @@ void Presenter::PlayHaptic(uint8_t waveform) {
   cv_.notify_all();
 }
 
-void Presenter::PlayAlarm(int pulses) {
+void Presenter::PlayAlarm(int pulses, bool urgent) {
   {
     std::lock_guard<std::mutex> lk(m_);
     alarm_ = pulses;
+    alarmUrgent_ = urgent;
+    ++alarmId_;
   }
   cv_.notify_all();
 }
@@ -55,7 +57,7 @@ void Presenter::StopAlarm() {
 bool Presenter::Pulse(uint8_t waveform, bool strong, bool wait) {
   const uint8_t ih = idxHaptic_.load(), iv = idxVibrate_.load();
   if (!dev_ || (!ih && !iv)) return false;
-  uint8_t p[3] = {strong ? alarmWave_ : waveform, 0, 0};
+  uint8_t p[3] = {waveform, 0, 0};
   if (!ih) {  // Spotlight 1: length (0 to 10), fixed 0xE8, intensity
     std::lock_guard<std::mutex> lk(m_);
     if (!cfg_.hapticEnabled) return false;
@@ -72,17 +74,42 @@ bool Presenter::Pulse(uint8_t waveform, bool strong, bool wait) {
 // until the one before has arrived. In between the worker is free for everything else.
 void Presenter::StepAlarm() {
   if (NowMs() < alarmAt_) return;
-  const bool ok = Pulse(0, true, true);
+  uint8_t wave = 0;  // the Spotlight 1 has a motor and needs none
+  unsigned id;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    id = alarmId_;
+    if (idxHaptic_.load()) wave = alarmUrgent_ ? urgentWave_ : gentleWave_;
+  }
+  // The Spotlight 2 vibrates far more weakly than the first one: alarms get all it has.
+  if (idxHaptic_.load() && !alarmLoud_) SetHapticLevel(true);
+  const bool ok = Pulse(wave, true, true);
   // The Spotlight 2's vibration lasts longer.
   alarmAt_ = NowMs() + (!ok ? 150 : idxHaptic_.load() ? 900 : 420);
   alarmMisses_ = ok ? 0 : alarmMisses_ + 1;
   alarmSent_ += ok;
   std::lock_guard<std::mutex> lk(m_);
+  if (id != alarmId_) return;  // a new one was asked for meanwhile
   if (ok && alarm_ > 0) --alarm_;
   if (alarmMisses_ >= 3) alarm_ = 0;
   if (alarm_ > 0) return;
   Log("presenter: alarm: %d pulses delivered%s", alarmSent_, alarmMisses_ ? ", then no answer" : "");
   alarmSent_ = alarmMisses_ = 0;
+}
+
+void Presenter::SetHapticLevel(bool loud) {
+  const uint8_t ih = idxHaptic_.load();
+  if (!dev_ || !ih) return;
+  bool on;
+  int level;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    on = cfg_.hapticEnabled;
+    level = cfg_.hapticLevel;
+  }
+  const Reply r = dev_->Call(ih, 2, {uint8_t(loud || on ? 1 : 0), uint8_t(loud ? 100 : Clamp(level, 1, 100))});
+  alarmLoud_ = loud && r.ok;
+  if (!loud) Log("presenter: haptic level %d%s -> %s", level, on ? "" : " (off)", r.Describe().c_str());
 }
 
 void Presenter::Rescan() {
@@ -262,10 +289,10 @@ void Presenter::Run() {
     bool alarm = false;
     {
       std::unique_lock<std::mutex> lk(m_);
-      const double wait = alarm_ > 0 && dev_ ? Clamp(alarmAt_ - NowMs(), 1., 1000.) : 1000;
+      const double wait = (alarm_ > 0 || alarmLoud_) && dev_ ? Clamp(alarmAt_ - NowMs(), 1., 1000.) : 1000;
       cv_.wait_for(lk, std::chrono::milliseconds(int(wait)), [this] {
         return quit_ || rescan_ || reconfigure_ || gone_ || pauseReq_ || resumeReq_ ||
-               !hapticQueue_.empty() || (alarm_ > 0 && dev_ && NowMs() >= alarmAt_) || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
+               !hapticQueue_.empty() || ((alarm_ > 0 || alarmLoud_) && dev_ && NowMs() >= alarmAt_) || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
       });
       if (quit_) break;
       doRescan = rescan_;
@@ -328,6 +355,7 @@ void Presenter::Run() {
     }
     for (uint8_t wf : haptics) Pulse(wf, false, false);
     if (alarm) StepAlarm();
+    else if (alarmLoud_ && NowMs() >= alarmAt_) SetHapticLevel(false);  // the last pulse is over
     if (retryAt_ && NowMs() >= retryAt_) {
       Log("presenter: retrying the button setup");
       ApplyConfig(false);
@@ -416,14 +444,19 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   controls_ = dev_->ReadControls(false);
   idxVibrate_ = idxHaptic_.load() ? uint8_t(0) : dev_->FeatureIndex(F_PRESENTER);
   hasHaptics_ = idxHaptic_.load() || idxVibrate_.load();
-  // Tried in the hand: of the Spotlight 2's waveforms 0 to 14 only "ringing" (14) is a
-  // vibration, the others are single or repeated clicks. "Completed" (7) if there is no 14.
-  alarmWave_ = 14;
+  // Tried in the hand: most of the Spotlight 2's waveforms are single or repeated clicks. Real
+  // vibrations are "angry alert" (6), "ringing" (14, gentle) and 15 to 19, which have no known
+  // names. "Completed" (7) should a remote have neither.
+  gentleWave_ = 14;
+  urgentWave_ = 6;
   if (idxHaptic_.load()) {
     Reply caps;
     for (int i = 0; i < 2 && !caps.ok; ++i) caps = dev_->CallBuf(idxHaptic_.load(), 0, nullptr, 0, kReceiverTimeoutMs);
-    if (caps.ok && !(caps.d[6] & 0x40)) alarmWave_ = 7;  // bit mask in bytes 4 to 7
-    Log("presenter: alarms use waveform %d", alarmWave_);
+    if (caps.ok) {  // bit mask in bytes 4 to 7
+      if (!(caps.d[6] & 0x40)) gentleWave_ = 7;
+      if (!(caps.d[7] & 0x40)) urgentWave_ = gentleWave_;
+    }
+    Log("presenter: alarms use waveforms %d and %d", gentleWave_, urgentWave_);
   }
   idxSpeed_ = dev_->FeatureIndex(F_POINTER_SPEED);
   hasSpeed_ = idxSpeed_.load() != 0;
@@ -489,6 +522,7 @@ void Presenter::Disconnect() {
   needSetup_ = false;
   force_.clear();
   forceReportingOn_ = false;
+  alarmLoud_ = false;
   pressureApplied_ = -1;
   checkLogs_ = 0;
   idxReprog_ = idxHaptic_ = idxBattery_ = idxWireless_ = idxForce_ = idxVibrate_ = idxSpeed_ = 0;
@@ -687,13 +721,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
 
   if (deviceForgot || speedApplied_ != c.pointerSpeed) ApplySpeed(c.pointerSpeed);
 
-  const uint8_t ih = idxHaptic_.load();
-  if (ih) {
-    Reply r = dev_->Call(ih, 2, {uint8_t(c.hapticEnabled ? 1 : 0),
-                                 uint8_t(Clamp(c.hapticLevel, 1, 100))});
-    Log("presenter: haptic level %d%s -> %s", c.hapticLevel, c.hapticEnabled ? "" : " (off)",
-        r.Describe().c_str());
-  }
+  SetHapticLevel(false);
 }
 
 // Right after a light press starts (the remote is awake then, so nothing is polled while

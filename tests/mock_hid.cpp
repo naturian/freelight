@@ -202,7 +202,7 @@ void Handle(const uint8_t* q) {
       }
       return Reply(q, {speed});
     case 0x19B0:
-      if (fn == 0) Reply(q, {0, 0, 0, 0, 0x00, 0x00, 0x40, 0xBF});
+      if (fn == 0) Reply(q, {0x00, 0x1F, 0x00, 0x3C, 0x00, 0x0F, 0xFF, 0xFF});  // as read from a real one
       else Reply(q, {});
       return;
     case 0x19C0:
