@@ -10,8 +10,9 @@ class MacOverlay {
   bool Start();  // after NSApplication exists; false without it. Nothing is shown yet.
   void Stop();   // takes everything off the screen at once
   void SetLook(const Settings& s);
-  void SetEffect(Effect e);  // Effect::None hides; not built yet = shows nothing, logs once
-  void Toast(const std::wstring& text);
+  static bool CanShow(Effect e);  // is it built yet? Logs once if not
+  void SetEffect(Effect e);       // Effect::None hides, and so does what is not built
+  void Toast(const std::wstring& text);  // an empty one ends it
   void ClearInk() {}
   bool HasInk() const { return false; }
   void RefreshLens() {}

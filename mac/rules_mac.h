@@ -4,6 +4,7 @@
 #pragma once
 #include "keys_mac.h"
 
+#include <functional>
 #include <map>
 
 // All in points, y from the top of the main screen downwards, as the window list has it.
@@ -42,6 +43,7 @@ class TimerTable {
  public:
   void Start(TimerId id, int ms, double now) { all_[id] = {std::max(ms, 1) * 1., now + std::max(ms, 1)}; }
   void Stop(TimerId id) { all_.erase(id); }
+  bool Has(TimerId id) const { return all_.count(id) != 0; }
   double NextDue() const;  // below 0: no timer is running
   bool TakeDue(double now, TimerId* id);  // call until it says false, with the same now
 
@@ -57,11 +59,24 @@ class PermissionFlow {
  public:
   enum Ask { Nothing = 0, InputMonitoring, Accessibility };
   // answered: the user has decided about Input Monitoring, one way or the other.
-  Ask Step(bool inputGranted, bool answered, bool accessGranted, double now);
+  // show: is one running? The question then waits for its end. Only called when there is one to ask.
+  Ask Step(bool inputGranted, bool answered, bool accessGranted, double now, const std::function<bool()>& show);
 
  private:
   double askedInput_ = -1;
   bool askedAccess_ = false;
+};
+
+// Whether somebody else has changed a file since we last read or wrote it.
+class FileStamp {
+ public:
+  void Take(const std::string& path) { seen_ = Of(path); }
+  // Not when it is gone: some editors put the new one there a moment later.
+  bool Changed(const std::string& path) const;
+
+ private:
+  static std::vector<long long> Of(const std::string& path);  // empty if there is none
+  std::vector<long long> seen_;
 };
 
 // The name of a program that also controls the remote, by the name of its process, or null.

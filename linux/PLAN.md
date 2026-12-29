@@ -50,7 +50,11 @@ processors, macOS 12 or newer.
 - spotlight, squarelight and the short message, in a click-through window on each screen;
 - a menu bar item: state, missing permissions, pause, start again, quit.
 
-`tests/test_mac_wiring.mm` sends recorded-style reports through the real decoder, engine and timers.
+`tests/test_mac_wiring.mm` sends recorded-style reports through the real decoder, engine and timers,
+and checks what is left when the Mac falls asleep, the remote goes away or the app ends.
+
+Until "Accessibility" is allowed, buttons whose action has to be typed or clicked by Freelight stay with
+the remote, so they go on working as without the app.
 
 **Not tried yet:** nobody has started the app. To look at first: both permissions, the circle over a
 full-screen PowerPoint and Keynote show, the light hold with a real remote, clicks through the
@@ -58,7 +62,9 @@ overlay, two screens, sleep, Bluetooth, the Spotlight 1.
 
 **Not built yet:** magnifier (needs "Screen Recording"), laser dot (what a hard press shows by
 default, so for now that shows nothing), pen, presenter clock, settings window, installer. They log
-one line and show nothing. The settings can only be changed in `settings.ini`.
+one line and show nothing; a press that would only choose one of them does what the remote does by
+itself. The settings can only be changed in `settings.ini`, also while the app runs: it reads the file
+again within two seconds.
 
 **Limits:** the pointer stays visible (hiding it from the background has no public way), a Mac has no
 public pointer speed for the Spotlight 1, no panning inside a show, and a document edited in full

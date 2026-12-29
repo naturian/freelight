@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "rules_mac.h"
 
+#include <sys/stat.h>
+
 namespace {
 constexpr double kSlack = 2;  // points
 
@@ -101,16 +103,29 @@ bool TimerTable::TakeDue(double now, TimerId* id) {
   return true;
 }
 
-PermissionFlow::Ask PermissionFlow::Step(bool inputGranted, bool answered, bool accessGranted, double now) {
-  if (!inputGranted && askedInput_ < 0) {
-    askedInput_ = now;
-    return InputMonitoring;
+PermissionFlow::Ask PermissionFlow::Step(bool inputGranted, bool answered, bool accessGranted, double now,
+                                         const std::function<bool()>& show) {
+  const bool input = !inputGranted && askedInput_ < 0;
+  if (!input) {
+    // One question at a time. (Should macOS not tell that it was answered, go on after a while.)
+    if (!inputGranted && !answered && now - askedInput_ < 45000) return Nothing;
+    if (accessGranted || askedAccess_) return Nothing;
   }
-  // One question at a time. (Should macOS not tell that it was answered, go on after a while.)
-  if (!inputGranted && !answered && now - askedInput_ < 45000) return Nothing;
-  if (accessGranted || askedAccess_) return Nothing;
-  askedAccess_ = true;
-  return Accessibility;
+  if (show()) return Nothing;
+  if (input) askedInput_ = now;
+  else askedAccess_ = true;
+  return input ? InputMonitoring : Accessibility;
+}
+
+std::vector<long long> FileStamp::Of(const std::string& path) {
+  struct stat st {};
+  if (stat(path.c_str(), &st) != 0) return {};
+  return {(long long)st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec};
+}
+
+bool FileStamp::Changed(const std::string& path) const {
+  const std::vector<long long> now = Of(path);
+  return !now.empty() && now != seen_;
 }
 
 const wchar_t* OtherRemoteApp(const std::string& process) {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Freelight for macOS: an app without a window or a Dock icon, only a small item in the menu bar.
 // It passes on what the remotes and the other devices do to the engine (src/engine.*), looks
-// after the permissions, and gives the remotes back however it ends.
+// after the permissions, and gives the remotes back however it ends. What of it can be tested without
+// a screen is in session_mac.mm.
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #include <IOKit/hidsystem/IOHIDLib.h>
@@ -14,7 +15,7 @@
 
 #include "../src/presenter.h"
 #include "input_mac.h"
-#include "platform_mac.h"
+#include "session_mac.h"
 
 namespace {
 
@@ -42,12 +43,9 @@ NSString* ThisBuild() {
   return [NSString stringWithFormat:@"%@ %lld", Text(APP_VERSION), (long long)st.st_mtimespec.tv_sec];
 }
 
-NSTimer* Every(double seconds, void (^what)(NSTimer*)) {  // also while a menu is open
-  NSTimer* t = [NSTimer timerWithTimeInterval:seconds repeats:YES block:what];
-  t.tolerance = seconds / 10;
-  [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
-  return t;
-}
+struct Remotes {  // there before the engine is, and longer
+  Presenter p_[MODEL_COUNT] = {Presenter(SPOTLIGHT_2), Presenter(SPOTLIGHT_1)};
+};
 
 }  // namespace
 
@@ -56,44 +54,42 @@ class App;
 @property(nonatomic) App* app;
 @end
 
-class App : public MacPlatform {
+class App : Remotes, public MacSession {
  public:
+  App() : MacSession(p_[SPOTLIGHT_2], p_[SPOTLIGHT_1]) {}
   void Start(FLDelegate* delegate, Effect demo);
   void Stop();
   void FillMenu(NSMenu* m);
-  void TogglePause() { engine_.TogglePause(); }
   void SayHello() { Notify(L"Freelight", StatusLine().c_str()); }
 
   // Platform, as far as it is about the app
   void StatusChanged() override { UpdateItem(); }
   void LiveChanged() override {}  // no settings window yet
-  void Notify(const wchar_t* title, const wchar_t* text) override;
-  void Toast(const std::wstring& text) override {
-    [noticeTimer_ invalidate];  // the newer one counts
-    MacPlatform::Toast(text);
+  bool SeesMotion(Model m) override {
+    if (m == SPOTLIGHT_1) return input_.Hears(Source::Spotlight1);
+    return input_.Hears(Source::Spotlight2) || input_.Hears(Source::SharedReceiver);
   }
 
  private:
+  void ForgetButtons() override {
+    for (Presenter& p : p_) p.LetGo(~LPARAM(0));
+  }
+  void StopRemotes() override {
+    for (Presenter& p : p_) p.Stop();
+  }
   std::wstring StatusLine() { return engine_.StatusLine(); }
   void UpdateItem();
   void Watch();
   void CheckPermissions();
   void CheckOtherApp(bool first);
 
-  Presenter p_[MODEL_COUNT] = {Presenter(SPOTLIGHT_2), Presenter(SPOTLIGHT_1)};
-  Engine engine_{*this, p_[SPOTLIGHT_2], p_[SPOTLIGHT_1]};
-  Settings& s_ = engine_.Prefs();
   MacInput input_;
   PermissionFlow flow_;
   FLDelegate* delegate_ = nil;
   NSStatusItem* item_ = nil;
-  NSTimer* noticeTimer_ = nil;
   id activity_ = nil;
-  std::wstring notice_;  // the last message, for the menu
-  double noticeAt_ = -1e9;
   const wchar_t* otherApp_ = nullptr;
   bool otherAppWarned_ = false;
-  bool running_ = false;
   int mayInput_ = -1, maySend_ = -1;  // -1 = not looked yet
 };
 
@@ -102,12 +98,7 @@ void App::Start(FLDelegate* delegate, Effect demo) {
   // An app without a window is put to sleep by macOS (App Nap), and its timers with it.
   activity_ = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
                                                            reason:@"Follows the Spotlight remote"];
-  s_.Load();
-  onTimer_ = [this](TimerId id) { engine_.OnTimer(id); };
-  sentPointer_ = [this](const PointerReport& p) { engine_.OnPointer(Source::Other, p); };
-  sentKey_ = [this](uint16_t vk, bool down) { engine_.OnKey(Source::Other, vk, down); };
-  engine_.Start();
-  running_ = true;
+  Begin();
 
   if (!overlay_.Start()) Log("app: the overlay did not start");
   overlay_.SetLook(s_);
@@ -131,7 +122,7 @@ void App::Start(FLDelegate* delegate, Effect demo) {
 
   if (!s_.welcomed) {
     s_.welcomed = true;
-    s_.Save();
+    SaveSettings(s_);
     Notify(Tr(L"Freelight is running", L"Freelight läuft"),
            MacInput::Allowed() && MaySend()
                ? Tr(L"Hold the highlight button for the spotlight.", L"Highlight-Taste halten für den Spotlight.")
@@ -141,7 +132,10 @@ void App::Start(FLDelegate* delegate, Effect demo) {
   Watch();
   CheckPermissions();
   CheckOtherApp(true);
-  Every(2, ^(NSTimer*) { CheckPermissions(); });
+  Every(2, ^(NSTimer*) {
+    CheckPermissions();
+    LookAtSettings();
+  });
   Every(30, ^(NSTimer*) { CheckOtherApp(false); });
 
   if (demo != Effect::None) {  // developer aid: --demo=<effect> shows it for 5 seconds
@@ -154,17 +148,8 @@ void App::Start(FLDelegate* delegate, Effect demo) {
 
 void App::Stop() {
   if (!running_) return;
-  engine_.Shutdown();
-  ReleaseMouse();
-  running_ = false;
-  onTimer_ = nullptr;
-  sentPointer_ = nullptr;
-  sentKey_ = nullptr;
-  [noticeTimer_ invalidate];
   input_.Stop();
-  overlay_.Stop();
-  for (Presenter& p : p_) p.Stop();  // gives the buttons back
-  s_.Save();
+  End();
   if (activity_) [NSProcessInfo.processInfo endActivity:activity_];
 }
 
@@ -172,14 +157,15 @@ void App::Stop() {
 void App::Watch() {
   NSNotificationCenter* ws = NSWorkspace.sharedWorkspace.notificationCenter;
   [ws addObserverForName:NSWorkspaceWillSleepNotification object:nil queue:nil usingBlock:^(NSNotification*) {
-    if (running_) engine_.Shutdown();  // nobody would let go of the mouse button
+    FallAsleep();
   }];
   [ws addObserverForName:NSWorkspaceDidWakeNotification object:nil queue:nil usingBlock:^(NSNotification*) {
+    FallAsleep();  // what still came in on the way
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * int64_t(NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
       if (!running_) return;
       Log("app: awake again, looking for the remotes");
       input_.Check();
-      for (Presenter& p : p_) p.Rescan();
+      for (Presenter& p : p_) p.Rescan(), p.Reconfigure();  // whichever applies
     });
   }];
   [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
@@ -201,14 +187,18 @@ void App::CheckPermissions() {
   input_.Check();
   if (input != (mayInput_ == 1) || send != (maySend_ == 1) || mayInput_ < 0) {
     Log("app: Input Monitoring %s, Accessibility %s", input ? "allowed" : "missing", send ? "allowed" : "missing");
+    const bool look = input && mayInput_ == 0;
     mayInput_ = input;
     maySend_ = send;
     UpdateItem();
+    engine_.ApplySettings();  // which buttons are ours depends on it
+    if (look)  // over Bluetooth a remote cannot be opened without it
+      for (Presenter& p : p_) p.Rescan();
   }
   NSUserDefaults* store = NSUserDefaults.standardUserDefaults;
   NSString* const key = @"AskedForAccessibility";
   const bool before = [[store stringForKey:key] isEqual:ThisBuild()];
-  switch (flow_.Step(input, MacInput::Answered(), send || before, NowMs())) {
+  switch (flow_.Step(input, MacInput::Answered(), send || before, NowMs(), [this] { return PresentationRunning(); })) {
     case PermissionFlow::InputMonitoring:
       Log("app: asking for Input Monitoring");
       // Not here: nobody promises that it returns before the user has answered.
@@ -246,22 +236,6 @@ void App::CheckOtherApp(bool first) {
 }
 
 // -------------------------------------------------------------------------- menu bar
-// The toast is made for a word or two and gone after a second: keep it up long enough to read.
-// During a show the audience would read along, so then it is only in the menu.
-void App::Notify(const wchar_t* title, const wchar_t* text) {
-  notice_ = std::wstring(title) + L" – " + text;
-  noticeAt_ = NowMs();
-  [noticeTimer_ invalidate];
-  if (PresentationRunning()) return;
-  const std::wstring shown = std::wstring(title) + L"\n" + text;
-  overlay_.Toast(shown);
-  __block int left = 7;
-  noticeTimer_ = Every(0.8, ^(NSTimer* t) {
-    if (left-- > 0 && running_) overlay_.Toast(shown);
-    else [t invalidate];
-  });
-}
-
 void App::UpdateItem() {
   if (!item_) return;
   const bool missing = !MacInput::Allowed() || !MaySend();
@@ -298,6 +272,10 @@ void App::FillMenu(NSMenu* m) {
     add(again ? Tr(L"Allowed, but Freelight has to be started again", L"Erlaubt, aber Freelight muss neu gestartet werden")
               : Tr(L"Already allowed? Then start Freelight again", L"Schon erlaubt? Dann Freelight neu starten"), nil);
     add(Tr(L"Start Freelight again", L"Freelight neu starten"), @selector(restart:));
+    // The switch may belong to an older build, see ThisBuild.
+    if (!again)
+      add(Tr(L"Switched on, but still missing? Remove Freelight there with “–”, then add it with “+”",
+             L"Eingeschaltet und fehlt trotzdem? Freelight dort mit „–“ entfernen, dann mit „+“ neu hinzufügen"), nil);
   }
   [m addItem:NSMenuItem.separatorItem];
   add(Tr(L"Pause effects", L"Effekte pausieren"), @selector(pause:)).state =
@@ -360,13 +338,13 @@ void App::FillMenu(NSMenu* m) {
   [NSApp terminate:nil];
 }
 - (void)restart:(id)sender {
-  // A small helper waits until we are gone: there is only one Freelight at a time.
+  // A small helper waits until we are gone: there is only one Freelight at a time. macOS may take a
+  // moment longer to notice, and until then it refuses to start us.
+  NSString* const helper = @"while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; "
+                           @"for i in 1 2 3 4 5 6; do sleep 0.3; /usr/bin/open \"$1\" && exit; done";
   NSTask* t = [[NSTask alloc] init];
   t.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
-  t.arguments = @[
-    @"-c", @"while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$1\"",
-    [NSString stringWithFormat:@"%d", getpid()], NSBundle.mainBundle.bundlePath
-  ];
+  t.arguments = @[ @"-c", helper, [NSString stringWithFormat:@"%d", getpid()], NSBundle.mainBundle.bundlePath ];
   if ([t launchAndReturnError:nil]) [NSApp terminate:nil];
 }
 

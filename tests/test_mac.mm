@@ -264,20 +264,32 @@ void TestTimers() {
 void TestPermissions() {
   printf("permissions\n");
   using P = PermissionFlow;
+  const std::function<bool()> no = [] { return false; }, yes = [] { return true; };
   P all;
-  CHECK(all.Step(true, true, true, 0) == P::Nothing);
+  CHECK(all.Step(true, true, true, 0, no) == P::Nothing);
   P fresh;
-  CHECK(fresh.Step(false, false, false, 0) == P::InputMonitoring);
-  CHECK(fresh.Step(false, false, false, 2000) == P::Nothing);  // the first question is still open
-  CHECK(fresh.Step(false, true, false, 4000) == P::Accessibility);
+  CHECK(fresh.Step(false, false, false, 0, no) == P::InputMonitoring);
+  CHECK(fresh.Step(false, false, false, 2000, no) == P::Nothing);  // the first question is still open
+  CHECK(fresh.Step(false, true, false, 4000, no) == P::Accessibility);
   int more = 0;
-  for (int i = 0; i < 1000; ++i) more += fresh.Step(false, true, false, 6000 + i * 2000) != P::Nothing;
+  for (int i = 0; i < 1000; ++i) more += fresh.Step(false, true, false, 6000 + i * 2000, no) != P::Nothing;
   CHECK(more == 0);
   P silent;
-  silent.Step(false, false, false, 0);
-  CHECK(silent.Step(false, false, false, 44000) == P::Nothing && silent.Step(false, false, false, 46000) == P::Accessibility);
+  silent.Step(false, false, false, 0, no);
+  CHECK(silent.Step(false, false, false, 44000, no) == P::Nothing);
+  CHECK(silent.Step(false, false, false, 46000, no) == P::Accessibility);
   P half;
-  CHECK(half.Step(true, true, false, 0) == P::Accessibility && half.Step(true, true, false, 1) == P::Nothing);
+  CHECK(half.Step(true, true, false, 0, no) == P::Accessibility && half.Step(true, true, false, 1, no) == P::Nothing);
+  // Never over a running show: both questions wait until it is over.
+  P busy;
+  CHECK(busy.Step(false, false, false, 0, yes) == P::Nothing && busy.Step(false, false, false, 60000, yes) == P::Nothing);
+  CHECK(busy.Step(false, false, false, 62000, no) == P::InputMonitoring);
+  CHECK(busy.Step(false, true, false, 64000, yes) == P::Nothing && busy.Step(false, true, false, 200000, yes) == P::Nothing);
+  CHECK(busy.Step(false, true, false, 202000, no) == P::Accessibility);
+  // Looking for a show costs something, so only when there is a question.
+  int looks = 0;
+  for (P* p : {&all, &busy}) p->Step(true, true, true, 300000, [&looks] { return ++looks > 0; });
+  CHECK(looks == 0);
 }
 
 void TestOthers() {

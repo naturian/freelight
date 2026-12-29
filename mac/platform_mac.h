@@ -23,6 +23,9 @@ class MacPlatform : public Platform {
   void StartTimer(TimerId id, int ms) override;
   void StopTimer(TimerId id) override;
 
+  bool CanSend() override { return source_ && MaySend(); }
+  bool CanShow(Effect e) override { return MacOverlay::CanShow(e); }
+
   void SendChord(uint16_t chord) override;
   void MouseClick() override;
   void MouseButton(bool down) override;
@@ -64,6 +67,9 @@ class MacPlatform : public Platform {
   std::function<void(const PointerReport&)> sentPointer_;
   std::function<void(uint16_t vk, bool down)> sentKey_;
   void ReleaseMouse();  // should a button still be held
+  bool Waiting(TimerId id) const { return timers_.Has(id); }
+  // The only way out for keys and clicks. (The tests write them down instead.)
+  virtual void Post(CGEventRef e) { CGEventPost(kCGHIDEventTap, e); }
   MacOverlay overlay_;
 
  private:

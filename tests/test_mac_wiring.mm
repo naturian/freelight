@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: MIT
 // macOS: from the raw reports of a Spotlight 2 to what the screen is told, through the real report
-// decoder, the real engine and the real timers of MacPlatform. What would touch the Mac (keys, the
-// pointer, the overlay, the list of windows) is only written down, and the connection to the remote
-// is made up. Time moves when the test says so, so a busy Mac cannot spoil it.
+// decoder and the real MacSession with its engine and timers. What would touch the Mac (posting
+// events, the pointer, the overlay, the list of windows) is only written down, and the connection to
+// the remote is made up. Time moves when the test says so, so a busy Mac cannot spoil it. The
+// settings are in a folder of their own.
+#include <unistd.h>
+
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 
 #include "../mac/input_mac.h"
-#include "../mac/platform_mac.h"
+#include "../mac/session_mac.h"
 
 static int g_failures = 0;
 #define CHECK(c)                                    \
@@ -56,38 +61,72 @@ struct Link : RemoteLink {
   bool HasPressure() const override { return true; }
 };
 
-struct Desk : MacPlatform {
+struct Links {
+  Link two, one;
+};
+struct Desk : Links, MacSession {
+  Desk() : MacSession(two, one) {}
+  using MacSession::Begin;
+  using MacSession::End;
+  using MacSession::engine_;
+  using MacSession::FallAsleep;
+  using MacSession::LookAtSettings;
+  using MacSession::notice_;
   std::string log;
   double now = 1000;
-  std::function<void(TimerId)>& OnTimerFn() { return onTimer_; }
+  bool send = true, show = true, pan = false;
   double Now() const override { return now; }
-  void SendChord(uint16_t c) override { log += " key" + std::to_string(c); }
-  void MouseClick() override { log += " click"; }
-  void MouseButton(bool d) override { log += d ? " down" : " up"; }
-  void MouseMove(int, int) override { log += " move"; }
-  void MouseWheel(int) override { log += " wheel"; }
-  bool PresentationRunning() override { return true; }
-  bool ShowOpen() override { return true; }
-  bool ShowInFront() override { return true; }
-  bool CanPan() override { return false; }
+  bool CanSend() override { return send; }
+  void Post(CGEventRef e) override {  // never to the system
+    switch (CGEventGetType(e)) {
+      case kCGEventLeftMouseDown: log += " down"; break;
+      case kCGEventLeftMouseUp: log += " up"; break;
+      case kCGEventLeftMouseDragged: log += " drag"; break;
+      case kCGEventMouseMoved: log += " move"; break;
+      case kCGEventScrollWheel: log += " wheel"; break;
+      case kCGEventKeyDown: log += " key" + std::to_string(CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode)); break;
+      case kCGEventKeyUp: break;
+      default: log += " other";
+    }
+  }
+  bool PresentationRunning() override { return show; }
+  bool ShowOpen() override { return show; }
+  bool ShowInFront() override { return show; }
+  bool CanPan() override { return pan; }
   void Recenter() override { log += " centre"; }
   void SetLook(const Settings&) override {}
   void SetEffect(Effect e) override { log += std::string(" ") + EffectKey(e); }
-  void Toast(const std::wstring&) override { log += " toast"; }
   void ClearInk() override { log += " wiped"; }
   bool HasInk() override { return false; }
   void RefreshLens() override { log += " lens"; }
   void StatusChanged() override {}
   void LiveChanged() override {}
-  void Notify(const wchar_t*, const wchar_t*) override { log += " message"; }
-  void SaveSettings(const Settings&) override { log += " saved"; }
+  void ShowToast(const std::wstring& t) override { log += t.empty() ? " quiet" : " message"; }
+  void CloseOverlay() override { log += " closed"; }
+  void ForgetButtons() override { log += " forgotten"; }
+  void StopRemotes() override { log += " returned"; }
 };
+
+std::string File() { return Narrow(Settings::Path()); }
+std::string Content() {
+  std::ifstream f(File());
+  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+// As a text editor does it.
+void Edit(const std::string& from, const std::string& to) {
+  std::string t = Content();
+  const size_t at = t.find(from);
+  CHECK(at != std::string::npos);
+  if (at != std::string::npos) t.replace(at, from.size(), to);
+  std::ofstream(File()) << t;
+}
+bool Has(const char* line) { return Content().find(std::string(line) + "\n") != std::string::npos; }
 
 // Put together as in App::Start (main.mm).
 struct Setup {
   Desk os;
-  Link two, one;
-  Engine engine{os, two, one};
+  Link &two = os.two, &one = os.one;
+  Engine& engine = os.engine_;
   ReportDecoder mouse, keyboard;
   double nextIdle = 0;
   int keys = 0;  // key events the engine was told
@@ -97,12 +136,13 @@ struct Setup {
     mouse = ReportDecoder(m.data(), m.size());
     keyboard = ReportDecoder(k.data(), k.size());
     one.connected = false;
-    os.OnTimerFn() = [this](TimerId id) { engine.OnTimer(id); };
-    engine.Start();
+    unlink(File().c_str());
+    os.Begin();
     engine.ApplySettings();
+    os.SaveSettings(engine.Prefs());
     os.log.clear();
   }
-  ~Setup() { os.OnTimerFn() = nullptr; }
+  ~Setup() { os.End(); }
 
   void Report(ReportDecoder& d, const std::vector<uint8_t>& r) {
     MacInput::PassOn(
@@ -181,10 +221,16 @@ void TestHardAndKeys() {
   for (int i = 0; i < 10; ++i) s.Motion(1, 1), s.Step();
   s.engine.OnRemoteEvent(buttons, BTN_HARD);  // over HID++
   for (int i = 0; i < 10; ++i) s.Motion(1, 1), s.Step();
-  CHECK(s.os.log == " centre spotlight laser");
+  CHECK(s.os.log == " centre spotlight none");  // the laser dot is not built yet
   s.engine.OnRemoteEvent(buttons, 0);
   s.Wait(700);
-  CHECK(s.Until(" centre spotlight laser none"));
+  CHECK(s.Until(" centre spotlight none"));
+  s.engine.Prefs().keys[SPOTLIGHT_2].second = Effect::Squarelight;
+  s.os.log.clear();
+  s.engine.OnRemoteEvent(buttons, BTN_HARD);
+  s.engine.OnRemoteEvent(buttons, 0);
+  s.Wait(700);
+  CHECK(s.Until(" squarelight none"));
 
   Setup k;  // Next is typed by the remote itself: the engine only takes note
   k.engine.Prefs().timerOn = true;
@@ -198,13 +244,155 @@ void TestHardAndKeys() {
   CHECK(k.engine.TimerRunning() && k.os.log.empty());
 }
 
+constexpr WPARAM kButtons = PE_BUTTONS | SPOTLIGHT_2 << 8;
+
+// Next is held and the remote moved, with that set to dragging: the left mouse button is down.
+struct Drag : Setup {
+  Drag() {
+    os.show = false;
+    os.pan = true;
+    engine.Prefs().keys[SPOTLIGHT_2].act[G_NEXT_HOLD] = KeyAction::MovePan;
+    engine.OnRemoteEvent(kButtons, BTN_NEXT_HOLD);
+    engine.OnRemoteEvent(PE_MOVE | SPOTLIGHT_2 << 8, MAKELPARAM(40, 0));
+    CHECK(os.log == " down drag");
+    os.log.clear();
+  }
+};
+
+void TestMouseButton() {
+  printf("the mouse button never stays down\n");
+  Drag let;
+  let.engine.OnRemoteEvent(kButtons, 0);
+  CHECK(let.os.log == " up");
+  Drag gone;
+  gone.two.connected = false;
+  gone.engine.OnRemoteEvent(PE_DISCONNECTED | SPOTLIGHT_2 << 8, 0);
+  CHECK(gone.os.log == " up");
+  Drag paused;
+  paused.os.TogglePause();
+  CHECK(paused.os.log == " up");
+  Drag still;  // the end of the hold got lost
+  still.Wait(3100);
+  CHECK(still.Until(" up"));
+  Drag forbidden;  // the permission was taken away meanwhile
+  forbidden.os.send = false;
+  forbidden.engine.OnRemoteEvent(kButtons, 0);
+  CHECK(forbidden.os.log == " up");
+  forbidden.engine.OnRemoteEvent(kButtons, BTN_NEXT_HOLD);
+  forbidden.engine.OnRemoteEvent(PE_MOVE | SPOTLIGHT_2 << 8, MAKELPARAM(40, 0));
+  forbidden.engine.OnRemoteEvent(kButtons, 0);
+  CHECK(forbidden.os.log == " up message");
+}
+
+void TestSleepAndEnd() {
+  printf("falling asleep, and the end\n");
+  Drag sleep;
+  for (int i = 0; i < 10; ++i) sleep.Motion(1, 1), sleep.Step();
+  sleep.engine.OnRemoteEvent(kButtons, BTN_NEXT_HOLD | BTN_SOFT);
+  CHECK(sleep.os.log.find("spotlight") != std::string::npos);
+  sleep.os.log.clear();
+  sleep.os.FallAsleep();
+  CHECK(sleep.os.log == " up none forgotten");
+  sleep.os.log.clear();
+  sleep.Wait(5000);
+  CHECK(sleep.os.log.empty());
+
+  Drag end;
+  end.os.End();
+  CHECK(end.os.log == " up closed returned");  // the remotes last: they may take a while
+  end.os.End();
+  CHECK(end.os.log == " up closed returned");
+  // Nothing comes after it, even if a timer was still running.
+  end.Wait(5000);
+  CHECK(end.os.log == " up closed returned");
+}
+
+void TestSettings() {
+  printf("settings.ini, edited while we run\n");
+  Setup s;
+  Settings& p = s.engine.Prefs();
+  CHECK(Has("HardPress=laser") && p.keys[SPOTLIGHT_2].second == Effect::Laser);
+  Edit("HardPress=laser", "HardPress=squarelight");
+  s.os.LookAtSettings();
+  CHECK(p.keys[SPOTLIGHT_2].second == Effect::Squarelight);
+  p.dimPercent = 33;
+  s.os.LookAtSettings();
+  CHECK(p.dimPercent == 33);  // read only when it was edited
+  p.dimPercent = 72;
+
+  // Pausing right after an edit keeps both.
+  Edit("Dim=72", "Dim=50");
+  s.os.TogglePause();
+  CHECK(p.dimPercent == 50 && p.paused);
+  s.os.SaveSettings(p);
+  CHECK(Has("Dim=50") && Has("Paused=1"));
+  s.os.LookAtSettings();
+  CHECK(p.paused);
+
+  // Quitting does not undo an edit that was not read yet ...
+  Edit("Dim=50", "Dim=60");
+  s.os.End();
+  CHECK(Has("Dim=60"));
+  // ... not even while something of our own is waiting to be saved.
+  Setup t;
+  t.os.TogglePause();
+  Edit("Dim=72", "Dim=61");
+  t.os.End();
+  CHECK(Has("Dim=61") && Has("Paused=0"));
+  // Otherwise that is saved now.
+  Setup u;
+  u.os.TogglePause();
+  CHECK(Has("Paused=0"));
+  u.os.End();
+  CHECK(Has("Paused=1"));
+  // Between two versions of the file there may be none.
+  Setup v;
+  v.engine.Prefs().dimPercent = 44;
+  unlink(File().c_str());
+  v.os.LookAtSettings();
+  CHECK(v.engine.Prefs().dimPercent == 44);
+}
+
+void TestMessage() {
+  printf("a message, and a show that begins\n");
+  const auto run = [](double seconds) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false); };
+  Setup s;
+  s.os.Notify(L"Title", L"text");
+  CHECK(s.os.log.empty() && s.os.notice_ == L"Title – text");  // the show is on: only in the menu
+  s.os.show = false;
+  s.os.Notify(L"Title", L"text");
+  CHECK(s.os.log == " message");
+  run(1);
+  CHECK(s.os.log == " message message");
+  s.os.show = true;
+  run(1);
+  CHECK(s.os.log == " message message quiet");
+  run(1);
+  CHECK(s.os.log == " message message quiet");
+  s.os.show = false;
+  s.os.Notify(L"Title", L"text");
+  s.os.log.clear();
+  s.os.End();
+  run(1);
+  CHECK(s.os.log == " closed returned");
+}
+
 }  // namespace
 
 int main() {
   @autoreleasepool {
+    const char* place = getenv("TMPDIR");
+    std::string home = std::string(place && *place ? place : "/tmp") + "/freelight-test-XXXXXX";
+    if (!mkdtemp(&home[0])) return 1;
+    setenv("HOME", home.c_str(), 1);
     TestIdle();
     TestHold();
     TestHardAndKeys();
+    TestMouseButton();
+    TestSleepAndEnd();
+    TestSettings();
+    TestMessage();
+    [NSFileManager.defaultManager removeItemAtPath:@(home.c_str()) error:nil];
   }
   printf(g_failures ? "%d FAILED\n" : "all good\n", g_failures);
   return g_failures != 0;

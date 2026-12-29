@@ -271,3 +271,10 @@ bool MacInput::NeedsRestart() const {
     if (d.second->refused) return true;
   return impl_->tapRefused;
 }
+
+bool MacInput::Hears(Source from) const {
+  if (!impl_) return false;
+  for (const auto& d : impl_->devices)
+    if (d.second->open && d.second->source == from && d.second->decoder.HasMouse()) return true;
+  return false;
+}

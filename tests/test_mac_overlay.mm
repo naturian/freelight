@@ -2,6 +2,7 @@
 // The macOS overlay without a window: geometry, and the layers rendered into bitmaps in memory.
 //   test_mac_overlay [folder]     also writes the pictures there as PNG
 //   test_mac_overlay --ticks      counts the refresh callbacks of the main screen for a moment
+#include "../mac/fades.h"
 #import "../mac/overlay_layers.h"
 #import "../mac/overlay_mac.h"
 #import "../mac/ticker.h"
@@ -230,6 +231,71 @@ static void Toasts(const char* dir) {
   CHECK(CGRectGetMaxY(t.Root().frame) <= 480 && t.Root().frame.origin.x >= 0);
 }
 
+// Whatever happens, in the end nothing may be left on any screen.
+static void Endings() {
+  struct Run {
+    Fades f;
+    double now = 1000;
+    bool more = true;
+    explicit Run(size_t screens) { f.Reset(screens), f.Start(); }
+    int Frames(bool want, int at, int most, bool stalled = false) {  // until it says that all is gone
+      int n = 0;
+      for (more = true; more && n < most; ++n) now += 8, more = f.Frame(now, want, at, stalled);
+      return n;
+    }
+  };
+  {  // let go: gone after 150 ms
+    Run r(2);
+    r.Frames(true, 0, 30);
+    CHECK(r.more && r.f.Dim(0) == 1.f && r.f.Shown(0) && !r.f.Shown(1));
+    const int n = r.Frames(false, 0, 1000);
+    CHECK(!r.more && n >= 18 && n <= 20 && r.f.Dim(0) == 0.f && !r.f.Shown(0) && !r.f.Shown(1));
+  }
+  {  // the pointer goes to the other screen, then both end
+    Run r(2);
+    r.Frames(true, 0, 30);
+    r.Frames(true, 1, 5);
+    CHECK(r.f.Shown(0) && r.f.Shown(1));
+    r.Frames(true, 1, 30);
+    CHECK(!r.f.Shown(0) && r.f.Shown(1));
+    r.Frames(false, 1, 1000);
+    CHECK(!r.more && !r.f.Shown(1));
+  }
+  {  // the screen does not tick any more: at the next look by the timer
+    Run r(1);
+    r.f.ShowToast(0, 1100);
+    r.Frames(true, 0, 30);
+    r.now += 500;
+    CHECK(r.Frames(false, 0, 1000, true) == 1 && !r.more && !r.f.Shown(0));
+  }
+  {  // a slow frame may not skip the fade, nor stretch it
+    Run r(1);
+    r.now += 5000;
+    r.f.Frame(r.now, true, 0, false);
+    CHECK(r.f.Dim(0) > 0.1f && r.f.Dim(0) < 0.3f);
+  }
+  {  // the screens are others now: from the beginning
+    Run r(2);
+    r.f.ShowToast(1, 1e9);
+    r.Frames(true, 1, 30);
+    r.f.Reset(1);
+    CHECK(!r.f.Shown(0) && r.f.ToastOn() == -1);
+    CHECK(r.Frames(false, 0, 1000) == 1 && !r.more);
+  }
+  {  // a message: by itself, or ended
+    Run r(1);
+    r.f.ShowToast(0, r.now + 1100);
+    CHECK(r.f.Frame(r.now + 1, false, 0, false) && r.f.Shown(0));
+    const int n = r.Frames(false, 0, 1000);
+    CHECK(!r.more && n * 8 > 1200 && n * 8 < 1300);
+    r.f.ShowToast(0, r.now + 1100);
+    r.Frames(false, 0, 30);
+    CHECK(r.more && r.f.Toast() == 1.f);
+    r.f.EndToast();
+    CHECK(r.Frames(false, 0, 1000) <= 20 && !r.more && !r.f.Shown(0));
+  }
+}
+
 // Without an application the overlay stays off, and nothing in it may fall over that.
 static void NoApp() {
   MacOverlay o;
@@ -275,6 +341,7 @@ int main(int argc, char** argv) {
     Geometry();
     Dimming(dir);
     Toasts(dir);
+    Endings();
     NoApp();
   }
   printf(g_bad ? "%d checks failed\n" : "all good\n", g_bad);

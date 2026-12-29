@@ -116,7 +116,7 @@ void MacPlatform::OnTimers() {
 bool MacPlatform::MaySend() { return AXIsProcessTrusted() || CGPreflightPostEventAccess(); }
 
 bool MacPlatform::Ready() {
-  if (source_ && MaySend()) return true;
+  if (CanSend()) return true;
   if (!told_) {
     told_ = true;
     Log("platform: cannot send keys and clicks without the permission Accessibility");
@@ -137,7 +137,7 @@ void MacPlatform::PostKey(uint16_t code, CGEventFlags flags, char letter) {
       const UniChar c = UniChar(flags & kCGEventFlagMaskShift ? letter : tolower(letter));
       CGEventKeyboardSetUnicodeString(e, 1, &c);
     }
-    CGEventPost(kCGHIDEventTap, e);
+    Post(e);
     CFRelease(e);
   }
 }
@@ -154,7 +154,7 @@ void MacPlatform::PostMedia(int type) {
                                      subtype:NX_SUBTYPE_AUX_CONTROL_BUTTONS
                                        data1:type << 16 | (down ? 0xA : 0xB) << 8
                                        data2:-1];
-    if (CGEventRef e = n.CGEvent) CGEventPost(kCGHIDEventTap, e);
+    if (CGEventRef e = n.CGEvent) Post(e);
   }
 }
 
@@ -202,7 +202,7 @@ void MacPlatform::PostMouse(CGEventType type, CGPoint at, int clicks, int dx, in
   CGEventSetIntegerValueField(e, kCGMouseEventClickState, clicks);
   CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, dx);
   CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, dy);
-  CGEventPost(kCGHIDEventTap, e);
+  Post(e);
   CFRelease(e);
 }
 
@@ -257,7 +257,7 @@ void MacPlatform::MouseWheel(int steps) {
   CGEventRef e = CGEventCreateScrollWheelEvent(source_, kCGScrollEventUnitLine, 1, steps * 3);
   if (!e) return;
   CGEventSetFlags(e, 0);
-  CGEventPost(kCGHIDEventTap, e);
+  Post(e);
   CFRelease(e);
   PointerReport p;
   p.wheel = true;

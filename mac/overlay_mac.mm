@@ -3,6 +3,7 @@
 
 #include <memory>
 
+#include "fades.h"
 #import "overlay_layers.h"
 #import "ticker.h"
 
@@ -81,7 +82,6 @@ struct Screen {
   NSScreen* ns = nil;
   FLOverlayPanel* win = nil;
   DimLayers dim;
-  float alpha = 0.f, target = 0.f;
   bool shown = false;
 };
 }  // namespace
@@ -94,19 +94,17 @@ struct MacOverlay::Impl {
   bool rect = false;  // remembered shape while fading out
   int cur = -1;       // the screen with the pointer
 
+  Fades fades;
   ToastLayer toast;
-  int toastOn = -1;
-  float toastAlpha = 0.f;
-  double toastUntil = 0;
 
   FLTicker* ticker = nil;
   NSTimer* watch = nil;
   id activity = nil;
   bool ticking = false;
-  double lastFrame = 0, lastTick = 0;
+  double lastTick = 0;
 
   int frames = 0;  // for the log, one line per use
-  double firstFrame = 0, worstGap = 0;
+  double firstFrame = 0, lastFrame = 0, worstGap = 0;
 
   ~Impl() {
     StopTicking();
@@ -120,9 +118,8 @@ struct MacOverlay::Impl {
     }
     screens.clear();
     boxes.clear();
-    cur = toastOn = -1;
-    toastAlpha = 0.f;
-    toastUntil = 0;
+    cur = -1;
+    fades.Reset(0);
   }
 
   // The windows are made here and not when they are needed, so that the first press shows at once.
@@ -152,6 +149,7 @@ struct MacOverlay::Impl {
             long(all[i].maximumFramesPerSecond));
         screens.push_back(std::move(s));
       }
+      fades.Reset(screens.size());
     }
     if (ticking) cur = -1;  // the next frame takes the refresh of the new screen
   }
@@ -159,7 +157,7 @@ struct MacOverlay::Impl {
   void Wake() {
     if (ticking || screens.empty()) return;
     ticking = true;
-    lastFrame = 0;
+    fades.Start();
     lastTick = NowMs();
     frames = 0;
     worstGap = 0;
@@ -192,15 +190,11 @@ struct MacOverlay::Impl {
     Frame(false);
   }
 
-  // stalled: the screen does not tick, so go straight to the end of every fade.
   void Frame(bool stalled) {
     if (!ticking) return;
     const double now = NowMs();
-    float dt = float(now - lastFrame);
     if (frames == 0) firstFrame = now;
     else worstGap = std::max(worstGap, now - lastFrame);
-    if (lastFrame == 0 || dt > 50.f) dt = 16.f;
-    if (stalled) dt = 1000.f;
     lastFrame = now;
     ++frames;
 
@@ -213,30 +207,22 @@ struct MacOverlay::Impl {
 
     const bool want = Built(effect);
     if (want) rect = effect == Effect::Squarelight;
-    if (toastOn < 0) toastAlpha = 0.f;
-    else toastAlpha = FadeStep(toastAlpha, toastUntil > now ? 1.f : 0.f, dt);
-
-    bool any = false;
+    const bool any = fades.Frame(now, want, cur, stalled);  // decides, the rest only does it
     const NoAnimation na;
     for (size_t i = 0; i < screens.size(); ++i) {
       Screen& s = *screens[i];
-      // Only the screen with the pointer is dimmed. The one it has left fades out as it was.
-      const bool here = int(i) == cur;
-      s.target = want && here ? 1.f : 0.f;
-      if (here && (s.target > 0.f || s.alpha > 0.f)) {
+      const float dim = fades.Dim(i);
+      if (int(i) == cur && dim > 0.f) {  // a screen that the pointer has left fades out as it was
         s.dim.SetShape(rect);
         s.dim.MoveTo(p.x - s.box.x, p.y - s.box.y);
       }
-      s.alpha = FadeStep(s.alpha, s.target, dt);
-      s.dim.SetOpacity(Smooth01(s.alpha));
-      const bool toastHere = toastOn == int(i);
-      if (toastHere) toast.SetOpacity(Smooth01(toastAlpha));
+      s.dim.SetOpacity(Smooth01(dim));
+      if (fades.ToastOn() == int(i)) toast.SetOpacity(Smooth01(fades.Toast()));
 
-      const bool show = s.alpha > 0.f || (toastHere && (toastAlpha > 0.f || toastUntil > now));
+      const bool show = fades.Shown(i);
       if (show && !s.shown) [s.win orderFrontRegardless];  // does not activate the app
       if (!show && s.shown) [s.win orderOut:nil];
       s.shown = show;
-      any |= show;
     }
     if (!any) {
       if (frames > 1)
@@ -270,38 +256,40 @@ void MacOverlay::SetLook(const Settings& s) {
   if (p == impl_->look) return;
   impl_->look = p;
   const NoAnimation na;
-  for (auto& sc : impl_->screens) {
-    sc->dim.Set(sc->box, p);
-    if (sc->alpha > 0.f) sc->dim.SetShape(impl_->rect);
+  for (size_t i = 0; i < impl_->screens.size(); ++i) {
+    Screen& sc = *impl_->screens[i];
+    sc.dim.Set(sc.box, p);
+    if (impl_->fades.Dim(i) > 0.f) sc.dim.SetShape(impl_->rect);
   }
+}
+
+bool MacOverlay::CanShow(Effect e) {
+  if (Built(e)) return true;
+  static bool told[int(Effect::Count)] = {};
+  if (e != Effect::None && !told[int(e)]) Log("overlay: %s is not built for macOS yet", EffectKey(e));
+  told[int(e)] = true;
+  return false;
 }
 
 void MacOverlay::SetEffect(Effect e) {
   if (!impl_ || e == impl_->effect) return;
   impl_->effect = e;
-  if (e != Effect::None && !Built(e)) {
-    static bool told[int(Effect::Count)] = {};
-    if (!told[int(e)]) Log("overlay: %s is not built for macOS yet", EffectKey(e));
-    told[int(e)] = true;
-  }
-  if (Built(e)) impl_->Wake();  // otherwise either nothing is shown, or the frames are coming
+  if (CanShow(e)) impl_->Wake();  // otherwise either nothing is shown, or the frames are coming
 }
 
 void MacOverlay::Toast(const std::wstring& text) {
   if (!impl_ || impl_->screens.empty()) return;
   NSString* t = [NSString stringWithUTF8String:Narrow(text).c_str()];
-  if (!t.length) return;
+  if (!t.length) return impl_->fades.EndToast();
   Impl& i = *impl_;
   const NSPoint p = NSEvent.mouseLocation;
   const int on = ScreenAt(i.boxes, p.x, p.y);
   Screen& s = *i.screens[size_t(on)];
   const NoAnimation na;
   i.toast.Set(t, s.box);
-  if (on != i.toastOn) {
+  if (on != i.fades.ToastOn())
     [s.win.contentView.layer addSublayer:i.toast.Root()];  // leaves the other screen; above the dimming
-    i.toastOn = on;
-  }
-  i.toastUntil = NowMs() + kToastMs;
+  i.fades.ShowToast(on, NowMs() + kToastMs);
   i.Wake();
 }
 

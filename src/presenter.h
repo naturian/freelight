@@ -40,6 +40,7 @@ class Presenter : public RemoteLink {
   // Release the device so another program (the diagnostics tool) can use it.
   void Pause(bool pause, bool wait = true);
   void WaitPaused();
+  void LetGo(LPARAM bits);  // these buttons can no longer report their release
 
   bool Connected() const override { return connected_.load(); }
   int Transport() const override { return transport_.load(); }  // 0 none, 1 Bolt receiver, 2 Bluetooth
@@ -83,7 +84,6 @@ class Presenter : public RemoteLink {
   void OnGone();
   void Post(WPARAM ev, LPARAM v) { if (sink_) sink_(ev | WPARAM(model_) << 8, v); }
   bool Mine(uint16_t pid) const;
-  void LetGo(LPARAM bits);  // these buttons can no longer report their release
 
   const Model model_;
   Sink sink_;
