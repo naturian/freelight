@@ -116,6 +116,10 @@ struct Desk : Links, MacSession {
     if (hide != hidden) log += hide ? " hidden" : " visible";
     hidden = hide;
   }
+  // Nor the speed of the real one.
+  int speed = -1;
+  void HoldPointerSpeed(int level) override { speed = level; }
+  void ReleasePointerSpeed() override { speed = -1; }
   void ShowClock(const ClockView& v) override {
     if (!clock) log += " clock" + Narrow(v.text);
     static const char* const looks[] = {" plain", " soon", " over", " flash"};
@@ -235,12 +239,14 @@ void TestHold() {
     if (i == 2) CHECK(s.os.log == " centre spotlight hidden");  // at once, not when it ends
   }
   CHECK(s.os.log == " centre spotlight hidden");
+  CHECK(s.os.speed == 4);
   for (int i = 0; i < 100; ++i) s.Motion(0, 0), s.Step();  // a steady hand: still held
   CHECK(s.os.log == " centre spotlight hidden");
   s.Wait(200);
   CHECK(s.os.log == " centre spotlight hidden");  // motion may stop for a moment
   s.Wait(100);
   CHECK(s.Until(" centre spotlight hidden none visible"));  // let go: only a timer can tell
+  CHECK(s.os.speed == -1);
   s.Wait(2000);
   CHECK(s.os.log == " centre spotlight hidden none visible");
   for (int i = 0; i < 20; ++i) s.Motion(2, 1), s.Step();  // again soon: the pointer stays where it is
@@ -512,7 +518,7 @@ void TestSleepAndEnd() {
   CHECK(sleep.os.log.find("spotlight") != std::string::npos);
   sleep.os.log.clear();
   sleep.os.FallAsleep();
-  CHECK(sleep.os.log == " up none visible forgotten");
+  CHECK(sleep.os.log == " up none visible forgotten" && sleep.os.speed == -1);
   sleep.os.log.clear();
   sleep.Wait(5000);
   CHECK(sleep.os.log.empty());
@@ -521,6 +527,12 @@ void TestSleepAndEnd() {
   stays.os.log.clear();
   stays.os.FallAsleep();
   CHECK(stays.os.log == " none visible forgotten" && stays.engine.Latched() == Effect::None);
+
+  Setup held;  // the end while the button is held
+  held.engine.OnRemoteEvent(kButtons, BTN_SOFT);
+  CHECK(held.os.speed == 4);
+  held.os.End();
+  CHECK(held.os.speed == -1);
 
   Drag end;
   end.os.End();

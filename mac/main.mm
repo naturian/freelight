@@ -166,6 +166,7 @@ void App::Start(FLDelegate* delegate, bool background, Effect demo) {
   // An app without a window is put to sleep by macOS (App Nap), and its timers with it.
   activity_ = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
                                                            reason:@"Follows the Spotlight remote"];
+  macspeed::RepairAfterCrash();
   Begin();
 
   if (!overlay_.Start()) Log("app: the overlay did not start");

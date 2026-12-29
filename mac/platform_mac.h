@@ -14,6 +14,7 @@
 #include "guard_mac.h"
 #include "overlay_mac.h"
 #include "rules_mac.h"
+#include "speed_mac.h"
 
 class MacPlatform : public Platform {
  public:
@@ -47,11 +48,8 @@ class MacPlatform : public Platform {
   virtual bool ScreenFilled();
   void Recenter() override;
   void HideCursor(bool hide) override { overlay_.HideCursor(hide); }
-  // Both remotes have a setting of their own for it (Presenter), which changes it by about a half. Windows
-  // adds to that by changing its own speed while the button is held. macOS has no public way to do
-  // so, and none that would be undone after a crash, so the setting does a little less here.
-  void HoldPointerSpeed(int) override {}
-  void ReleasePointerSpeed() override {}
+  void HoldPointerSpeed(int level) override { macspeed::Hold(level); }
+  void ReleasePointerSpeed() override { macspeed::Release(); }
 
   void SetLook(const Settings& s) override { overlay_.SetLook(s); }
   void SetEffect(Effect e) override {

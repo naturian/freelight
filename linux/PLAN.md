@@ -87,7 +87,8 @@ the new start after a hang; VoiceOver; macOS 12 to 26.
   always shows.
 - macOS 15 and later may ask again from time to time whether Freelight may go on recording the screen,
   perhaps in the middle of a talk. Whoever does not use the magnifier need not allow it.
-- A Mac has no public pointer speed, so that setting does less than on Windows. No panning inside a show.
+- The pointer speed changes the tracking speed of the remote alone while the button is held (`mac/speed_mac.*`).
+  No panning inside a show.
 - A document edited in full screen counts as a show.
 - The list of windows does not tell the presenter view from the slides. With both swapped in PowerPoint or
   Keynote the clock is on the wrong screen; if it is not clear who sees what, there is none. With a show on

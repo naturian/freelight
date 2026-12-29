@@ -31,6 +31,7 @@ void MacSession::End() {
   engine_.Shutdown();
   ReleaseMouse();
   HideCursor(false);
+  ReleasePointerSpeed();
   guard::Effect(false);  // giving the remotes back may take a while
   HideClock();
   running_ = false;
@@ -51,6 +52,7 @@ void MacSession::FallAsleep() {
   if (engine_.Latched() != Effect::None) engine_.Latch(engine_.Latched());  // switches it off
   engine_.AllReleased();
   ReleaseMouse();
+  ReleasePointerSpeed();
   ForgetButtons();
 }
 

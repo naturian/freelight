@@ -8,6 +8,7 @@
 #include "../mac/layout_mac.h"
 #include "../mac/report.h"
 #include "../mac/rules_mac.h"
+#include "../mac/speed_mac.h"
 
 static int g_failures = 0;
 #define CHECK(c)                                    \
@@ -525,6 +526,21 @@ void TestTwice() {
 
 }  // namespace
 
+// Every level is another step of macOS' slider, and the middle leaves the user's own speed alone.
+void TestSpeed() {
+  printf("pointer speed\n");
+  using macspeed::Tracking;
+  CHECK(Tracking(.875, 4) == .875 && Tracking(.9, 4) == .9 && Tracking(-1, 4) == -1);
+  CHECK(Tracking(.875, 0) == 0 && Tracking(.875, 3) == .6875 && Tracking(.875, 5) == 1 && Tracking(.875, 9) == 3);
+  bool rises = true;
+  for (double own : {.875, 1., 2., 3.})
+    for (int l = 0; l < 9; ++l) rises = rises && Tracking(own, l) < Tracking(own, l + 1);
+  CHECK(rises);
+  CHECK(Tracking(0, 0) == 0 && Tracking(0, 9) == 1);
+  CHECK(Tracking(-1, 0) == -1 && Tracking(-1, 9) == 1);  // without acceleration
+  CHECK(Tracking(3, 9) < 8);
+}
+
 int main() {
   @autoreleasepool {
     TestReports();
@@ -537,6 +553,7 @@ int main() {
     TestRounds();
     TestOthers();
     TestTwice();
+    TestSpeed();
   }
   printf(g_failures ? "%d FAILED\n" : "all good\n", g_failures);
   return g_failures != 0;
