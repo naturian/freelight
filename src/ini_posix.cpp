@@ -95,7 +95,12 @@ UINT GetPrivateProfileIntW(const wchar_t* section, const wchar_t* key, int fallb
 bool WritePrivateProfileStringW(const wchar_t* section, const wchar_t* key, const wchar_t* value,
                                 const wchar_t* file) {
   if (!section || !key || !value) return true;  // nothing is cached here
-  const std::string path = Narrow(file), sec = Narrow(section), k = Narrow(key);
+  const std::string sec = Narrow(section), k = Narrow(key);
+  std::string path = Narrow(file);
+  if (char* real = realpath(path.c_str(), nullptr)) {  // a link stays one (dotfiles repositories)
+    path = real;
+    free(real);
+  }
   std::vector<std::string> lines = ReadLines(path);
   const std::string line = k + "=" + Narrow(value);
   int insert = -1;

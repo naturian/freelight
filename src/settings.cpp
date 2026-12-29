@@ -397,6 +397,18 @@ static std::string AutostartFile() {
 
 bool AutostartEnabled() { return access(AutostartFile().c_str(), F_OK) == 0; }
 
+// A path as the Exec line of a .desktop file wants it: quoted, with two layers of escaping.
+std::string DesktopExec(const std::string& path) {
+  std::string s = "\"";
+  for (const char c : path) {
+    if (c == '\\') s += "\\\\\\\\";
+    else if (c == '"' || c == '`' || c == '$') s += std::string("\\\\") + c;
+    else if (c == '%') s += "%%";
+    else s += c;
+  }
+  return s + "\"";
+}
+
 void SetAutostart(bool on) {
   const std::string file = AutostartFile();
   if (!on) {
@@ -407,11 +419,15 @@ void SetAutostart(bool on) {
   if (readlink("/proc/self/exe", exe, sizeof exe - 1) <= 0) return;
   // An AppImage unpacks itself somewhere else every time: start the file the user has.
   const char* image = getenv("APPIMAGE");
+  std::string path = image && *image ? image : exe;
+  const std::string gone = " (deleted)";  // replaced by an update while we are running
+  if (path.size() > gone.size() && access(path.c_str(), F_OK) != 0 && path.compare(path.size() - gone.size(), gone.size(), gone) == 0)
+    path.resize(path.size() - gone.size());
   mkdir(file.substr(0, file.rfind('/')).c_str(), 0700);
   FILE* f = fopen(file.c_str(), "wb");
   if (!f) return;
-  fprintf(f, "[Desktop Entry]\nType=Application\nName=Freelight\nIcon=freelight\nExec=\"%s\" --background\n",
-          image && *image ? image : exe);
+  fprintf(f, "[Desktop Entry]\nType=Application\nName=Freelight\nIcon=freelight\nExec=%s --background\n",
+          DesktopExec(path).c_str());
   fclose(f);
 }
 #endif

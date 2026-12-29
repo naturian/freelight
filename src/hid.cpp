@@ -61,6 +61,8 @@ std::vector<HidInfo> EnumerateHid(uint16_t vid, bool readStrings) {
   return out;
 }
 
+uint64_t HidPresence() { return 0; }
+
 bool HidChannel::Open(const HidInfo& info, ReportFn onReport, GoneFn onGone) {
   Close();
   h_ = CreateFileW(info.path.c_str(), GENERIC_READ | GENERIC_WRITE,

@@ -340,7 +340,14 @@ void Presenter::Run() {
     const double now = NowMs();
     if (!dev_) {
       // Retry quickly at first, then back off; device arrival triggers a rescan anyway.
-      const double interval = failedAttempts_ < 5 ? 3000 : failedAttempts_ < 20 ? 12000 : 60000;
+      double interval = failedAttempts_ < 5 ? 3000 : failedAttempts_ < 20 ? 12000 : 60000;
+      // Elsewhere nobody tells us: look for new devices ourselves, and ask a receiver every few
+      // seconds, as its remote may have been switched on.
+      if (const uint64_t p = HidPresence()) {
+        if (p != presence_) doRescan = true, failedAttempts_ = 0;
+        presence_ = p;
+        interval = std::min(interval, 5000.);
+      }
       if (doRescan || now - lastAttempt_ > interval) TryConnect();
       continue;
     }

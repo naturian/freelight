@@ -17,6 +17,9 @@ struct HidInfo {
 // All present HID collections for a vendor (0 = every vendor).
 std::vector<HidInfo> EnumerateHid(uint16_t vid, bool readStrings);
 
+// Changes whenever a HID device comes or goes. 0 where the app is told in other ways (Windows).
+uint64_t HidPresence();
+
 // Path with the collection number removed, so collections of one USB/BLE
 // interface compare equal.
 std::wstring HidInterfaceKey(const std::wstring& path);

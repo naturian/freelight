@@ -15,6 +15,7 @@
 #include "../src/settings.h"
 
 std::vector<HidInfo> ParseReportDescriptor(const uint8_t* d, size_t n);
+std::string DesktopExec(const std::string& path);
 
 static int g_failures = 0;
 #define CHECK(c)                                                    \
@@ -77,6 +78,15 @@ static void TestSettings(const std::string& home) {
   GetPrivateProfileStringW(L"Mine", L"key", L"", v, 7, Settings::Path().c_str());
   CHECK(std::wstring(v) == L"quoted");
   CHECK(int(GetPrivateProfileIntW(L"Mine", L"missing", -1, Settings::Path().c_str())) == -1);
+  // A link to a file somewhere else stays a link.
+  const std::string ini = home + "/config/freelight/settings.ini", other = home + "/mine.ini";
+  CHECK(rename(ini.c_str(), other.c_str()) == 0 && symlink(other.c_str(), ini.c_str()) == 0);
+  s.talkMinutes = 12;
+  s.Save();
+  char target[256] = {};
+  CHECK(readlink(ini.c_str(), target, sizeof target - 1) > 0 && other == target);
+  r.Load();
+  CHECK(r.talkMinutes == 12);
   Settings fresh;
   unlink((home + "/config/freelight/settings.ini").c_str());
   fresh.Load();
@@ -84,6 +94,8 @@ static void TestSettings(const std::string& home) {
   CHECK(!AutostartEnabled());
   SetAutostart(true);
   CHECK(AutostartEnabled());
+  CHECK(DesktopExec("/opt/100% my \"$apps\"/a`b\\c") ==
+        "\"/opt/100%% my \\\\\"\\\\$apps\\\\\"/a\\\\`b\\\\\\\\c\"");
   SetAutostart(false);
   CHECK(!AutostartEnabled());
 }
@@ -214,8 +226,7 @@ static void TestKernel(const std::string& exe, const char* mode) {
     ++g_failures;
     return;
   }
-  p.Rescan();
-  CHECK(Wait([&] { return p.Connected(); }, 20000));
+  CHECK(Wait([&] { return p.Connected(); }, 20000));  // noticed without being told
   r.Say("press 00DC");
   CHECK(Wait([&] { return Seen(PE_BUTTONS | tag, BTN_BACK_HOLD); }, 2000));
   p.Stop();

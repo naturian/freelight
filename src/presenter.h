@@ -149,6 +149,7 @@ class Presenter {
   bool readBackUnreliable_ = false;
   bool needSetup_ = false;  // some button could not be set up yet
   int failedAttempts_ = 0;
+  uint64_t presence_ = 0;   // HidPresence at the last look
   int checkLogs_ = 0;       // limits the log lines QuickCheck writes
   // Force sensing (0x19C0): how hard each pressure-sensing button must be pressed.
   struct ForceButton {

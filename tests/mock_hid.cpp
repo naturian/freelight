@@ -432,6 +432,8 @@ std::vector<HidInfo> EnumerateHid(uint16_t, bool) {
   return {kb, hp};
 }
 
+uint64_t HidPresence() { return 0; }
+
 bool HidChannel::Open(const HidInfo& info, ReportFn onReport, GoneFn onGone) {
   Close();
   info_ = info;

@@ -111,16 +111,30 @@ std::vector<HidInfo> ParseReportDescriptor(const uint8_t* d, size_t n) {
   return out;
 }
 
-std::vector<HidInfo> EnumerateHid(uint16_t vid, bool readStrings) {
-  std::vector<HidInfo> out;
-  DIR* dir = opendir("/sys/class/hidraw");
-  if (!dir) return out;
+static std::vector<std::string> Nodes() {
   std::vector<std::string> names;
+  DIR* dir = opendir("/sys/class/hidraw");
+  if (!dir) return names;
   while (dirent* e = readdir(dir))
     if (strncmp(e->d_name, "hidraw", 6) == 0) names.push_back(e->d_name);
   closedir(dir);
   std::sort(names.begin(), names.end());
-  for (const std::string& name : names) {
+  return names;
+}
+
+// Also counts whether we may use them: udev grants that a moment after the device appears.
+uint64_t HidPresence() {
+  uint64_t h = 1469598103934665603u;
+  for (const std::string& n : Nodes()) {
+    const bool usable = access(("/dev/" + n).c_str(), R_OK | W_OK) == 0;
+    for (const char c : n + (usable ? "+" : "-")) h = (h ^ uint8_t(c)) * 1099511628211u;
+  }
+  return h;
+}
+
+std::vector<HidInfo> EnumerateHid(uint16_t vid, bool readStrings) {
+  std::vector<HidInfo> out;
+  for (const std::string& name : Nodes()) {
     const std::string sys = "/sys/class/hidraw/" + name + "/device/";
     const std::string uevent = ReadAll(sys + "uevent");
     unsigned bus = 0, v = 0, p = 0;
