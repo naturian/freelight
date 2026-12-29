@@ -17,6 +17,7 @@ const CFStringRef kSpeed = CFSTR("HIDMouseAcceleration");  // kIOHIDMouseAcceler
 NSString* const kMarker = @"PointerSpeedChanged";
 
 struct Changed {
+  IOHIDEventSystemClientRef client;  // without it the pointer refuses to be set back
   IOHIDServiceClientRef pointer;
   int before;
 };
@@ -39,7 +40,7 @@ bool Set(IOHIDServiceClientRef s, int v) {
 
 // The pointers of the remotes and their receivers, with the speed each has now. Looked up afresh every
 // time: a receiver may have been plugged in meanwhile.
-void EachPointer(const std::function<void(IOHIDServiceClientRef, int)>& found) {
+void EachPointer(const std::function<void(IOHIDEventSystemClientRef, IOHIDServiceClientRef, int)>& found) {
   const IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault);
   if (!client) return;
   if (const CFArrayRef all = IOHIDEventSystemClientCopyServices(client)) {
@@ -49,7 +50,7 @@ void EachPointer(const std::function<void(IOHIDServiceClientRef, int)>& found) {
       if (!IOHIDServiceClientConformsTo(s, 1, 2) || !Number(s, CFSTR(kIOHIDVendorIDKey), &vid) || vid != 0x046D ||
           !Number(s, CFSTR(kIOHIDProductIDKey), &pid) || !Number(s, kSpeed, &speed))
         continue;
-      if (pid == 0xC548 || pid == 0xC53E || pid == 0xB506 || pid == 0xB503) found(s, speed);
+      if (pid == 0xC548 || pid == 0xC53E || pid == 0xB506 || pid == 0xB503) found(client, s, speed);
     }
     CFRelease(all);
   }
@@ -72,7 +73,7 @@ void Hold(int level) {
   Release();
   g_level = level;
   if (level == 4) return;
-  EachPointer([level](IOHIDServiceClientRef s, int before) {
+  EachPointer([level](IOHIDEventSystemClientRef client, IOHIDServiceClientRef s, int before) {
     const int now = int(std::lround(Tracking(before / 65536., level) * 65536));
     if (now == before) return;
     if (g_changed.empty()) [NSUserDefaults.standardUserDefaults setBool:YES forKey:kMarker];
@@ -81,7 +82,9 @@ void Hold(int level) {
     if (told != level || !ok)
       Log("pointer: speed %.3f instead of %.3f while the button is held%s", now / 65536., before / 65536., ok ? "" : ": refused");
     told = level;
-    if (ok) g_changed.push_back({IOHIDServiceClientRef(CFRetain(s)), before});
+    if (ok)
+      g_changed.push_back({IOHIDEventSystemClientRef(const_cast<void*>(CFRetain(client))),
+                           IOHIDServiceClientRef(const_cast<void*>(CFRetain(s))), before});
   });
 }
 
@@ -89,8 +92,11 @@ void Release() {
   g_level = -1;
   if (g_changed.empty()) return;
   for (const Changed& c : g_changed) {
-    Set(c.pointer, c.before);  // fails if the receiver is gone, and its speed with it
+    int now = 0;  // no answer: the receiver is gone, and its speed with it
+    if (Number(c.pointer, kSpeed, &now) && (!Set(c.pointer, c.before) || !Number(c.pointer, kSpeed, &now) || now != c.before))
+      Log("pointer: speed %.3f could not be put back, it is %.3f", c.before / 65536., now / 65536.);
     CFRelease(c.pointer);
+    CFRelease(c.client);
   }
   g_changed.clear();
   [NSUserDefaults.standardUserDefaults removeObjectForKey:kMarker];
@@ -103,7 +109,7 @@ void RepairAfterCrash() {
   [store removeObjectForKey:kMarker];
   const id own = [store objectForKey:@"com.apple.mouse.scaling"];  // from the domain of all programs
   const double speed = [own respondsToSelector:@selector(doubleValue)] ? [own doubleValue] : kSteps[4];
-  EachPointer([speed](IOHIDServiceClientRef s, int) { Set(s, int(std::lround(speed * 65536))); });
+  EachPointer([speed](IOHIDEventSystemClientRef, IOHIDServiceClientRef s, int) { Set(s, int(std::lround(speed * 65536))); });
   Log("pointer: put back the speed a previous run left changed");
 }
 }  // namespace macspeed
