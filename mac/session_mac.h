@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The app without what can be seen of it: the engine on this Mac, the settings file, and what has to
-// happen when a show begins, the Mac falls asleep or Freelight ends. main.mm adds the menu bar item,
-// the permissions and the real remotes; tests/test_mac_wiring.mm adds made-up ones. Main thread only.
+// happen when a show begins, the Mac falls asleep or Freelight ends. main.mm adds the menu bar item, the
+// settings window, the permissions and the real remotes; tests/test_mac_wiring.mm adds made-up ones. Main
+// thread only.
 #pragma once
 #include "../src/engine.h"
 #include "platform_mac.h"
@@ -25,6 +26,9 @@ class MacSession : public MacPlatform {
   void End();    // whatever ends us
   void LookAtSettings();  // reads settings.ini again if somebody has edited it
   void FallAsleep();      // also right after waking up
+  // The magnifier was wanted and macOS does not let us see the screen. Comes once at most, and perhaps
+  // in the middle of a talk: here it is only told and remembered.
+  void MagnifierMissing();
 
   virtual void ShowToast(const std::wstring& text) { overlay_.Toast(text); }  // empty: ends it
   virtual void CloseOverlay() { overlay_.Stop(); }
@@ -36,6 +40,7 @@ class MacSession : public MacPlatform {
   bool running_ = false;
   std::wstring notice_;  // the last message, for the menu
   double noticeAt_ = -1e9;
+  bool magnifierMissing_ = false;
 
  private:
   NSTimer* noticeTimer_ = nil;

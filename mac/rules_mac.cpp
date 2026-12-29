@@ -15,7 +15,7 @@ bool MenuBarOn(const std::vector<WindowBox>& windows, const DisplayBox& s) {
 // A full-screen window leaves the strip beside the camera free. So does a normal window that is
 // as large as it can be, but then the menu bar is there.
 bool Fills(const WindowBox& w, const DisplayBox& s, const std::vector<WindowBox>& windows) {
-  if (!w.program || w.menuBar || w.layer < 0 || w.alpha < 0.05) return false;
+  if (!w.program || w.own || w.menuBar || w.layer < 0 || w.alpha < 0.05) return false;
   if (w.x > s.x + kSlack || w.x + w.w < s.x + s.w - kSlack || w.y + w.h < s.y + s.h - kSlack) return false;
   if (w.y <= s.y + kSlack) return true;
   return s.notch > 0 && w.y <= s.y + s.notch + kSlack && !MenuBarOn(windows, s);
@@ -30,7 +30,7 @@ ShowState FindShow(const std::vector<WindowBox>& windows, const std::vector<Disp
   double most = 0;
   bool frontSeen = false;
   for (const WindowBox& w : windows) {
-    const bool mine = w.pid == frontPid && w.program;
+    const bool mine = w.pid == frontPid && (w.own ? w.layer == 0 : w.program);
     for (size_t i = 0; i < screens.size(); ++i) {
       const DisplayBox& s = screens[i];
       if (Fills(w, s, windows)) {
@@ -72,6 +72,33 @@ bool OnShow(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>
   return false;
 }
 
+// The window list does not tell the presenter view from the slides: both fill a screen and belong to
+// the same program. What is known is that nobody but the presenter sits at the screen of a laptop.
+int ClockScreen(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>& screens) {
+  if (screens.size() < 2) return -1;
+  int mine = -1;
+  bool laptop = false;
+  for (size_t i = 0; i < screens.size(); ++i)
+    if (screens[i].builtin) mine = int(i), laptop = true;
+  // Without one: where the menu bar is, as on Windows, but only while no show is on it.
+  for (size_t i = 0; i < screens.size(); ++i)
+    if (!laptop && screens[i].main) mine = int(i);
+  if (mine < 0 || screens[size_t(mine)].mirrored) return -1;
+
+  std::vector<bool> show(screens.size()), other(screens.size());
+  for (const WindowBox& w : windows)
+    for (size_t i = 0; i < screens.size(); ++i)
+      if (Fills(w, screens[i], windows)) (IsShow(w) ? show : other)[i] = true;
+  const auto count = [](const std::vector<bool>& v) { return std::count(v.begin(), v.end(), true); };
+  if (count(show)) {
+    // Both full: the slides and the presenter view.
+    if (show[size_t(mine)] && !(laptop && count(show) > 1)) return -1;
+    return mine;
+  }
+  // A PDF, Google Slides ...: one program fills one screen, and it is not this one.
+  return count(other) == 1 && !other[size_t(mine)] ? mine : -1;
+}
+
 void ClampToScreens(const std::vector<DisplayBox>& screens, double* x, double* y) {
   if (screens.empty() || DisplayAt(screens, *x, *y) >= 0) return;
   double bx = *x, by = *y, best = 1e18;
@@ -103,18 +130,21 @@ bool TimerTable::TakeDue(double now, TimerId* id) {
   return true;
 }
 
-PermissionFlow::Ask PermissionFlow::Step(bool inputGranted, bool answered, bool accessGranted, double now,
-                                         const std::function<bool()>& show) {
-  const bool input = !inputGranted && askedInput_ < 0;
-  if (!input) {
-    // One question at a time. (Should macOS not tell that it was answered, go on after a while.)
-    if (!inputGranted && !answered && now - askedInput_ < 45000) return Nothing;
-    if (accessGranted || askedAccess_) return Nothing;
-  }
-  if (show()) return Nothing;
-  if (input) askedInput_ = now;
-  else askedAccess_ = true;
-  return input ? InputMonitoring : Accessibility;
+PermissionFlow::Ask PermissionFlow::Step(bool inputGranted, bool answered, bool accessGranted, bool screenMissing,
+                                         double now, const std::function<bool()>& show) {
+  // One question at a time. (Should macOS not tell that it was answered, go on after a while.)
+  constexpr double kPatience = 45000;
+  Ask next = Nothing;
+  if (!inputGranted && askedInput_ < 0) next = InputMonitoring;
+  else if (!inputGranted && !answered && now - askedInput_ < kPatience) return Nothing;
+  else if (!accessGranted && askedAccess_ < 0) next = Accessibility;
+  else if (!accessGranted && now - askedAccess_ < kPatience) return Nothing;
+  else if (screenMissing && !askedScreen_) next = ScreenRecording;
+  if (next == Nothing || show()) return Nothing;
+  if (next == InputMonitoring) askedInput_ = now;
+  if (next == Accessibility) askedAccess_ = now;
+  if (next == ScreenRecording) askedScreen_ = true;
+  return next;
 }
 
 std::vector<long long> FileStamp::Of(const std::string& path) {

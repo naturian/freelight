@@ -4,15 +4,22 @@
 // events, the pointer, the overlay, the list of windows) is only written down, and the connection to
 // the remote is made up. Time moves when the test says so, so a busy Mac cannot spoil it. The
 // settings are in a folder of their own.
+#include <mach/mach.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <set>
 
+#include "../mac/guard_mac.h"
 #include "../mac/input_mac.h"
 #include "../mac/session_mac.h"
 
+extern char** environ;
 static int g_failures = 0;
 #define CHECK(c)                                    \
   do {                                              \
@@ -71,10 +78,16 @@ struct Desk : Links, MacSession {
   using MacSession::engine_;
   using MacSession::FallAsleep;
   using MacSession::LookAtSettings;
+  using MacSession::MagnifierMissing;
+  using MacSession::magnifierMissing_;
   using MacSession::notice_;
+  using MacSession::overlay_;
+  using MacSession::clock_;
   std::string log;
   double now = 1000;
-  bool send = true, show = true, pan = false;
+  bool send = true, show = true, pan = false, hidden = false, clock = false, ink = false;
+  int look = 0;  // of the clock, ClockLook + 10 if it is large
+  std::set<Effect> missing;
   double Now() const override { return now; }
   bool CanSend() override { return send; }
   void Post(CGEventRef e) override {  // never to the system
@@ -94,10 +107,28 @@ struct Desk : Links, MacSession {
   bool ShowInFront() override { return show; }
   bool CanPan() override { return pan; }
   void Recenter() override { log += " centre"; }
+  // Not the real pointer, and no clock on the real screen.
+  void HideCursor(bool hide) override {
+    if (hide != hidden) log += hide ? " hidden" : " visible";
+    hidden = hide;
+  }
+  void ShowClock(const ClockView& v) override {
+    if (!clock) log += " clock" + Narrow(v.text);
+    static const char* const looks[] = {" plain", " soon", " over", " flash"};
+    const int now = int(v.look) + (v.big ? 10 : 0);
+    if (clock && now != look) log += std::string(now >= 10 ? " BIG" : "") + looks[int(v.look)];
+    clock = true;
+    look = now;
+  }
+  void HideClock() override {
+    if (clock) log += " noclock";
+    clock = false;
+  }
+  bool CanShow(Effect e) override { return !missing.count(e); }
   void SetLook(const Settings&) override {}
   void SetEffect(Effect e) override { log += std::string(" ") + EffectKey(e); }
-  void ClearInk() override { log += " wiped"; }
-  bool HasInk() override { return false; }
+  void ClearInk() override { log += " wiped", ink = false; }
+  bool HasInk() override { return ink; }
   void RefreshLens() override { log += " lens"; }
   void StatusChanged() override {}
   void LiveChanged() override {}
@@ -197,21 +228,21 @@ void TestHold() {
   for (int i = 0; i < 100; ++i) {
     s.Motion(i % 7 - 3, i % 5 - 2);
     s.Step();
-    if (i == 2) CHECK(s.os.log == " centre spotlight");  // at once, not when it ends
+    if (i == 2) CHECK(s.os.log == " centre spotlight hidden");  // at once, not when it ends
   }
-  CHECK(s.os.log == " centre spotlight");
+  CHECK(s.os.log == " centre spotlight hidden");
   for (int i = 0; i < 100; ++i) s.Motion(0, 0), s.Step();  // a steady hand: still held
-  CHECK(s.os.log == " centre spotlight");
+  CHECK(s.os.log == " centre spotlight hidden");
   s.Wait(200);
-  CHECK(s.os.log == " centre spotlight");  // motion may stop for a moment
+  CHECK(s.os.log == " centre spotlight hidden");  // motion may stop for a moment
   s.Wait(100);
-  CHECK(s.Until(" centre spotlight none"));  // let go: only a timer can tell
+  CHECK(s.Until(" centre spotlight hidden none visible"));  // let go: only a timer can tell
   s.Wait(2000);
-  CHECK(s.os.log == " centre spotlight none");
+  CHECK(s.os.log == " centre spotlight hidden none visible");
   for (int i = 0; i < 20; ++i) s.Motion(2, 1), s.Step();  // again soon: the pointer stays where it is
-  CHECK(s.os.log == " centre spotlight none spotlight");
+  CHECK(s.os.log == " centre spotlight hidden none visible spotlight hidden");
   s.Wait(300);
-  CHECK(s.Until(" centre spotlight none spotlight none"));
+  CHECK(s.Until(" centre spotlight hidden none visible spotlight hidden none visible"));
 }
 
 void TestHardAndKeys() {
@@ -221,16 +252,23 @@ void TestHardAndKeys() {
   for (int i = 0; i < 10; ++i) s.Motion(1, 1), s.Step();
   s.engine.OnRemoteEvent(buttons, BTN_HARD);  // over HID++
   for (int i = 0; i < 10; ++i) s.Motion(1, 1), s.Step();
-  CHECK(s.os.log == " centre spotlight none");  // the laser dot is not built yet
+  CHECK(s.os.log == " centre spotlight hidden laser");
   s.engine.OnRemoteEvent(buttons, 0);
   s.Wait(700);
-  CHECK(s.Until(" centre spotlight none"));
+  CHECK(s.Until(" centre spotlight hidden laser none visible"));
+  s.os.missing = {Effect::Magnifier};  // without the permission for it
+  s.engine.Prefs().keys[SPOTLIGHT_2].second = Effect::Magnifier;
+  s.os.log.clear();
+  s.engine.OnRemoteEvent(buttons, BTN_HARD);
+  s.engine.OnRemoteEvent(buttons, 0);
+  s.Wait(700);
+  CHECK(s.os.log.empty());
   s.engine.Prefs().keys[SPOTLIGHT_2].second = Effect::Squarelight;
   s.os.log.clear();
   s.engine.OnRemoteEvent(buttons, BTN_HARD);
   s.engine.OnRemoteEvent(buttons, 0);
   s.Wait(700);
-  CHECK(s.Until(" squarelight none"));
+  CHECK(s.Until(" squarelight hidden none visible"));
 
   Setup k;  // Next is typed by the remote itself: the engine only takes note
   k.engine.Prefs().timerOn = true;
@@ -241,7 +279,185 @@ void TestHardAndKeys() {
   CHECK(k.keys == 1);
   k.Wait(100);
   CHECK(k.keys == 2);  // let go
-  CHECK(k.engine.TimerRunning() && k.os.log.empty());
+  CHECK(k.engine.TimerRunning() && k.os.log == " clock30:00");
+  k.os.log.clear();
+  k.os.End();
+  CHECK(k.os.log == " noclock closed returned");
+}
+
+// A quick firm press never was a light one. How long it lasted is only in the log.
+void TestHardAtOnce() {
+  printf("pressed all the way at once\n");
+  Setup s;
+  s.engine.OnRemoteEvent(PE_BUTTONS | SPOTLIGHT_2 << 8, BTN_HARD);
+  for (int i = 0; i < 80; ++i) s.Motion(1, 1), s.Step();
+  s.engine.OnRemoteEvent(PE_BUTTONS | SPOTLIGHT_2 << 8, 0);
+  s.Wait(700);
+  CHECK(s.Until(" centre laser hidden none visible"));
+  std::ifstream f(Narrow(AppDataDir(false)) + "/freelight.log");
+  std::string line, last;
+  while (std::getline(f, line))
+    if (line.find("moved the pointer by") != std::string::npos) last = line;
+  int by = 0;
+  double ms = 0;
+  const size_t at = last.find("pointer by ");
+  CHECK(at != std::string::npos && sscanf(last.c_str() + at, "pointer by %d in %lf ms", &by, &ms) == 2);
+  CHECK(by == 160 && ms > 700 && ms < 900);
+}
+
+// Every effect, whichever way the engine comes to it, reaches the screen and hides the pointer.
+void TestEveryEffect() {
+  printf("each effect, held lightly, pressed hard, chosen by a press and from the settings\n");
+  const WPARAM buttons = PE_BUTTONS | SPOTLIGHT_2 << 8;
+  for (Effect e : {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser, Effect::Draw}) {
+    const std::string on = std::string(" ") + EffectKey(e) + " hidden", off = on + " none visible";
+    // A stroke of the pen begins where the pointer is.
+    const std::string centre = e == Effect::Draw ? "" : " centre";
+    printf("  %s\n", EffectKey(e));
+    Setup light;
+    light.engine.Prefs().keys[SPOTLIGHT_2].light = e;
+    for (int i = 0; i < 10; ++i) light.Motion(1, 1), light.Step();
+    CHECK(light.os.log == centre + on);
+    light.Wait(300);
+    CHECK(light.Until((centre + off).c_str()));
+
+    Setup hard;
+    hard.engine.Prefs().keys[SPOTLIGHT_2].second = e;
+    hard.engine.OnRemoteEvent(buttons, BTN_HARD);
+    CHECK(hard.os.log == centre + on);
+    hard.engine.OnRemoteEvent(buttons, 0);
+    CHECK(hard.os.log == centre + off);
+
+    Setup chosen;  // back held: from now on holding lightly shows this
+    chosen.engine.Prefs().keys[SPOTLIGHT_2].light = e == Effect::Laser ? Effect::Spotlight : Effect::Laser;
+    chosen.engine.Prefs().keys[SPOTLIGHT_2].act[G_BACK_HOLD] = KeyAction(int(KeyAction::HoldSpotlight) + int(e) - 1);
+    chosen.engine.ApplySettings();
+    chosen.engine.OnRemoteEvent(buttons, BTN_BACK_HOLD);
+    chosen.engine.OnRemoteEvent(buttons, 0);
+    chosen.os.log.clear();
+    chosen.engine.OnRemoteEvent(buttons, BTN_SOFT);
+    CHECK(chosen.os.log == centre + on);
+    chosen.os.FallAsleep();
+    CHECK(chosen.os.log == centre + off + " forgotten");
+
+    Setup tried;  // the button in the settings window, and Esc on any keyboard
+    tried.engine.Latch(e);
+    CHECK(tried.os.log == " message" + on);  // says how to end it
+    tried.engine.OnKey(Source::Other, VK_ESCAPE, true);
+    CHECK(tried.os.log == " message" + off);
+    tried.engine.Latch(e);
+    tried.os.log.clear();
+    tried.os.TogglePause();
+    CHECK(tried.os.log == " none visible");
+
+    Setup ended;  // quitting in the middle
+    ended.engine.Latch(e);
+    ended.os.log.clear();
+    ended.os.End();
+    CHECK(ended.os.log.find(" visible") != std::string::npos && !ended.os.hidden);
+  }
+}
+
+void TestPointerStays() {
+  printf("the pointer stays where it is wanted\n");
+  Setup s;
+  s.engine.Prefs().hideCursor = false;
+  s.engine.Latch(Effect::Spotlight);
+  s.engine.Latch(Effect::Spotlight);
+  CHECK(s.os.log == " message spotlight none");
+  s.engine.Prefs().hideCursor = true;
+  s.os.log.clear();
+  s.engine.Preview(Effect::Laser);  // a slider is dragged: with what, if not the pointer?
+  s.engine.Preview(Effect::None);
+  CHECK(s.os.log == " laser none");
+}
+
+void TestLensAndInk() {
+  printf("the next slide: the magnifier looks again, the drawing goes\n");
+  Setup s;
+  s.engine.Latch(Effect::Magnifier);
+  s.os.log.clear();
+  s.engine.OnKey(Source::Other, VK_NEXT, true);
+  for (int i = 0; i < 40; ++i) s.Step(false);
+  CHECK(s.Until(" lens"));
+  s.os.now += 800;
+  CHECK(s.Until(" lens lens"));
+  s.engine.OnKey(Source::Other, VK_ESCAPE, true);
+  s.os.log.clear();
+  s.engine.OnKey(Source::Other, VK_NEXT, true);
+  s.Wait(3000);
+  CHECK(s.os.log.empty());  // no pictures without the magnifier
+
+  s.os.ink = true;
+  s.engine.OnKey(Source::Other, 'A', true);
+  CHECK(s.os.log.empty());
+  s.engine.OnKey(Source::Other, VK_NEXT, true);
+  CHECK(s.os.log == " wiped");
+  s.os.ink = true;
+  s.engine.OnKey(Source::Other, VK_ESCAPE, true);
+  CHECK(s.os.log == " wiped wiped");
+  s.os.ink = true;
+  PointerReport click;
+  click.leftUp = true;
+  s.engine.OnPointer(Source::Other, click);
+  CHECK(s.os.log == " wiped wiped wiped");
+}
+
+// The magnifier without its permission: told once, and nothing is asked of the user here.
+void TestMagnifierMissing() {
+  printf("the magnifier is not allowed\n");
+  Setup s;
+  CHECK(!s.os.magnifierMissing_ && s.os.overlay_.needsScreenRecording);
+  s.os.overlay_.needsScreenRecording();
+  CHECK(s.os.magnifierMissing_ && s.os.log.empty());  // a show is on: only in the menu
+  CHECK(s.os.notice_.find(Tr(L"record", L"aufnehmen")) != std::wstring::npos);
+}
+
+// Time goes on slowly until the clock has this look.
+bool Looks(Setup& s, ClockLook look, bool big) {
+  const int want = int(look) + (big ? 10 : 0);
+  for (int i = 0; i < 5000 && s.os.look != want; ++i) {
+    s.os.now += 1;
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, false);
+  }
+  return s.os.clock && s.os.look == want;
+}
+
+void TestClockLooks() {
+  printf("the clock through a talk\n");
+  Setup s;
+  const bool blinks = s.os.AnimationsOn();  // the user may have switched that off
+  s.engine.ToggleTimer();
+  CHECK(s.os.log == " clock30:00" && s.os.look == int(ClockLook::Plain));
+  s.os.now += 25 * 60000 + 100;  // five minutes left: large for four seconds, and blinks
+  CHECK(Looks(s, ClockLook::Soon, true) && (!blinks || Looks(s, ClockLook::Plain, true)));
+  s.os.now += 4000;
+  CHECK(Looks(s, ClockLook::Soon, false));
+  s.os.now += 5 * 60000;  // time is up
+  CHECK(Looks(s, ClockLook::Over, true) && (!blinks || Looks(s, ClockLook::Flash, true)));
+  s.os.now += 10000;
+  CHECK(Looks(s, ClockLook::Over, false));
+  s.os.log.clear();
+  s.engine.ToggleTimer();
+  CHECK(s.os.log == " noclock");
+
+  Setup t;  // the time of day, and nothing at all
+  t.engine.Prefs().ownScreen = 2;
+  t.engine.ApplySettings();
+  CHECK(t.os.clock && t.os.log.find(" clock") == 0);
+  t.os.log.clear();
+  t.engine.Prefs().ownScreen = 0;
+  t.engine.ApplySettings();
+  CHECK(t.os.log == " noclock");
+}
+
+void TestClockMoved() {
+  printf("the clock is dragged somewhere else\n");
+  Setup s;
+  s.os.clock_.moved(-120, 700);
+  CHECK(s.engine.Prefs().clockX == -120 && s.engine.Prefs().clockY == 700);
+  s.os.End();
+  CHECK(Has("ClockX=-120") && Has("ClockY=700"));
 }
 
 constexpr WPARAM kButtons = PE_BUTTONS | SPOTLIGHT_2 << 8;
@@ -254,7 +470,7 @@ struct Drag : Setup {
     engine.Prefs().keys[SPOTLIGHT_2].act[G_NEXT_HOLD] = KeyAction::MovePan;
     engine.OnRemoteEvent(kButtons, BTN_NEXT_HOLD);
     engine.OnRemoteEvent(PE_MOVE | SPOTLIGHT_2 << 8, MAKELPARAM(40, 0));
-    CHECK(os.log == " down drag");
+    CHECK(os.log == " down drag" && guard::Holding());
     os.log.clear();
   }
 };
@@ -263,7 +479,7 @@ void TestMouseButton() {
   printf("the mouse button never stays down\n");
   Drag let;
   let.engine.OnRemoteEvent(kButtons, 0);
-  CHECK(let.os.log == " up");
+  CHECK(let.os.log == " up" && !guard::Holding());
   Drag gone;
   gone.two.connected = false;
   gone.engine.OnRemoteEvent(PE_DISCONNECTED | SPOTLIGHT_2 << 8, 0);
@@ -292,7 +508,7 @@ void TestSleepAndEnd() {
   CHECK(sleep.os.log.find("spotlight") != std::string::npos);
   sleep.os.log.clear();
   sleep.os.FallAsleep();
-  CHECK(sleep.os.log == " up none forgotten");
+  CHECK(sleep.os.log == " up none visible forgotten");
   sleep.os.log.clear();
   sleep.Wait(5000);
   CHECK(sleep.os.log.empty());
@@ -377,21 +593,93 @@ void TestMessage() {
   CHECK(s.os.log == " closed returned");
 }
 
+// ------------------------------------------------------------------ crash and hang
+// This program again as the one that crashes. It must end by that signal, and let go of the button.
+int BeTheOne(const std::string& how) {
+  // No crash report for the user.
+  task_set_exception_ports(mach_task_self(), EXC_MASK_CRASH | EXC_MASK_CORPSE_NOTIFY, MACH_PORT_NULL, EXCEPTION_DEFAULT, THREAD_STATE_NONE);
+  guard::letGo = [] { (void)!write(1, "let go\n", 7); };
+  guard::Start(2);
+  guard::Effect(true);
+  if (how != "effect") guard::Button(true);
+  if (how == "crash") *(volatile int*)8 = 1;
+  if (how == "abort") abort();
+  const auto turn = [](double seconds) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false); };
+  if (how == "fine") {  // slow, but it does answer; and nothing is on while it does not
+    for (int i = 0; i < 4; ++i) sleep(1), turn(0.05);
+    guard::Button(false);
+    guard::Effect(false);
+    turn(0.05);
+    sleep(4);
+    return 0;
+  }
+  sleep(20);  // hangs
+  return 0;
+}
+
+struct Child {
+  std::string how, said;
+  pid_t pid = 0;
+  int out = -1, status = 0;
+  explicit Child(const char* what) : how(what) {
+    int p[2];
+    if (pipe(p)) return;
+    posix_spawn_file_actions_t a;
+    posix_spawn_file_actions_init(&a);
+    posix_spawn_file_actions_adddup2(&a, p[1], 1);
+    posix_spawn_file_actions_addclose(&a, p[0]);
+    const char* me = NSProcessInfo.processInfo.arguments[0].fileSystemRepresentation;
+    char* args[] = {const_cast<char*>(me), const_cast<char*>("--one"), &how[0], nullptr};
+    posix_spawn(&pid, me, &a, nullptr, args, environ);
+    posix_spawn_file_actions_destroy(&a);
+    close(p[1]);
+    out = p[0];
+  }
+  int Signal() {  // it ended by, 0 = normally
+    char b[64];
+    for (ssize_t n; (n = read(out, b, sizeof b)) > 0;) said.append(b, size_t(n));
+    close(out);
+    waitpid(pid, &status, 0);
+    return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+  }
+};
+
+void TestCrash() {
+  printf("a crash, and an app that hangs\n");
+  Child crash("crash"), end("abort"), hang("hang"), effect("effect"), fine("fine");  // all at once
+  const int by = crash.Signal();
+  CHECK((by == SIGSEGV || by == SIGBUS) && crash.said == "let go\n");
+  CHECK(end.Signal() == SIGABRT && end.said == "let go\n");
+  CHECK(hang.Signal() == SIGABRT && hang.said == "let go\n");
+  CHECK(effect.Signal() == SIGABRT && effect.said.empty());  // no button to let go of
+  CHECK(fine.Signal() == 0 && WEXITSTATUS(fine.status) == 0 && fine.said.empty());
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   @autoreleasepool {
+    if (argc > 2 && !strcmp(argv[1], "--one")) return BeTheOne(argv[2]);
     const char* place = getenv("TMPDIR");
     std::string home = std::string(place && *place ? place : "/tmp") + "/freelight-test-XXXXXX";
     if (!mkdtemp(&home[0])) return 1;
     setenv("HOME", home.c_str(), 1);
+    LogInit();  // in there
     TestIdle();
     TestHold();
     TestHardAndKeys();
+    TestHardAtOnce();
+    TestEveryEffect();
+    TestPointerStays();
+    TestLensAndInk();
+    TestMagnifierMissing();
+    TestClockLooks();
+    TestClockMoved();
     TestMouseButton();
     TestSleepAndEnd();
     TestSettings();
     TestMessage();
+    TestCrash();
     [NSFileManager.defaultManager removeItemAtPath:@(home.c_str()) error:nil];
   }
   printf(g_failures ? "%d FAILED\n" : "all good\n", g_failures);

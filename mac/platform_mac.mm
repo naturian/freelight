@@ -4,8 +4,11 @@
 #import <ApplicationServices/ApplicationServices.h>
 #include <IOKit/hidsystem/IOLLEvent.h>
 
+#include <unistd.h>
+
 #include <ctime>
 
+#include "cursor_mac.h"
 #include "layout_mac.h"
 
 namespace {
@@ -26,6 +29,7 @@ std::vector<DisplayBox> Displays() {
     b.notch = s.safeAreaInsets.top;
     b.builtin = CGDisplayIsBuiltin(id);
     b.main = CGDisplayIsMain(id);
+    b.mirrored = CGDisplayIsInMirrorSet(id);
     out.push_back(b);
   }
   return out;
@@ -46,6 +50,7 @@ std::vector<WindowBox> Windows() {
     w.layer = int(Get(d, kCGWindowLayer));
     w.alpha = Get(d, kCGWindowAlpha);
     w.pid = int(Get(d, kCGWindowOwnerPID));
+    w.own = w.pid == getpid();
     if (w.layer == CGWindowLevelForKey(kCGMainMenuWindowLevelKey) &&
         [d[(__bridge NSString*)kCGWindowOwnerName] isEqual:@"Window Server"]) {
       w.menuBar = true;
@@ -226,9 +231,11 @@ void MacPlatform::MouseClick() {
 void MacPlatform::MouseButton(bool down) {
   if (down == held_ || (down && !Ready())) return;
   held_ = down;
+  if (down) guard::Button(true);
   // Our own moves may not have arrived yet, so let go where the last one went.
   const CGPoint at = !down && Now() - movedAt_ < 100 ? movedTo_ : Pointer();
   if (source_) PostMouse(down ? kCGEventLeftMouseDown : kCGEventLeftMouseUp, at, 1);
+  if (!down) guard::Button(false);
   PointerReport p;
   (down ? p.leftDown : p.leftUp) = true;
   Came(p);
@@ -307,5 +314,21 @@ void MacPlatform::Recenter() {
   movedAt_ = -1e9;
 }
 
+// The engine sets the effect first. A magnifier that may not be shown leaves the pointer alone:
+// otherwise there would be nothing at all to see.
+void MacPlatform::HideCursor(bool hide) {
+  if (hide && (effect_ != Effect::Magnifier || MacOverlay::MayRecord())) maccursor::Hide();
+  else maccursor::Restore();
+}
+
 // -------------------------------------------------------------------------- screen
+// Only with a second screen, and never on one the audience sees.
+void MacPlatform::ShowClock(const ClockView& v) {
+  const std::vector<DisplayBox> screens = Displays();
+  const int at = screens.size() < 2 ? -1 : ClockScreen(Windows(), screens);
+  NSArray<NSScreen*>* all = NSScreen.screens;
+  if (at < 0 || size_t(at) >= all.count) return clock_.Hide();
+  clock_.Show(all[size_t(at)], v);
+}
+
 bool MacPlatform::AnimationsOn() { return !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }

@@ -80,7 +80,8 @@ uint16_t KeyCodeToVk(uint16_t code) {
 }
 
 // What is known about the keys of a show on a Mac (from the help pages of the makers, not tried):
-//   the same as on Windows, in PowerPoint and Keynote: left, right, Home, End, Esc, B, W.
+//   the same as on Windows, in PowerPoint, Keynote and Google Slides: left, right, Home, End, Esc,
+//   B, W. (PowerPoint's page writes Fn+Left and Fn+Right, which is Home and End.)
 //   start the show          PowerPoint  Cmd+Shift+Return    Keynote  Option+Cmd+P    Google Slides  Cmd+Shift+Return
 //   start from this slide   PowerPoint  Cmd+Return          Keynote  Option+Cmd+P    Google Slides  Cmd+Return
 // Keynote always starts at the chosen slide; for the first one it knows no key, only a click.

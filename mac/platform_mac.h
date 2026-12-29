@@ -10,6 +10,8 @@
 
 #import <AppKit/AppKit.h>
 
+#include "clock_mac.h"
+#include "guard_mac.h"
 #include "overlay_mac.h"
 #include "rules_mac.h"
 
@@ -24,7 +26,7 @@ class MacPlatform : public Platform {
   void StopTimer(TimerId id) override;
 
   bool CanSend() override { return source_ && MaySend(); }
-  bool CanShow(Effect e) override { return MacOverlay::CanShow(e); }
+  bool CanShow(Effect e) override { return overlay_.CanShow(e); }
 
   void SendChord(uint16_t chord) override;
   void MouseClick() override;
@@ -35,27 +37,30 @@ class MacPlatform : public Platform {
   bool PresentationRunning() override;
   bool ShowOpen() override;
   bool ShowInFront() override;
-  // Dragging in a show turns the slide. On Windows the pointer tells whether the slide is zoomed
-  // in; a Mac does not show us the pointer of other programs, so there is no panning in a show.
+  // Dragging in a show turns the slide. On Windows the pointer tells whether the slide is zoomed in.
+  // On a Mac the pointer of other programs could be asked for (NSCursor.currentSystemCursor), but
+  // Apple is taking that away, and we hide it anyway: so there is no panning in a show.
   bool CanPan() override;
   void Recenter() override;
-  // Only the program in front may hide the pointer (CGDisplayHideCursor does nothing from here, the
-  // way around it is private). PowerPoint and Keynote hide it themselves when it rests.
-  void HideCursor(bool) override {}
-  // The Spotlight 2 does it itself (Presenter). For the Spotlight 1 Windows' own speed is changed
-  // while the button is held; macOS has no public way to do that, so there it stays as it is.
+  void HideCursor(bool hide) override;
+  // Both remotes have a setting of their own for it (Presenter), which changes it by about a half. Windows
+  // adds to that by changing its own speed while the button is held. macOS has no public way to do
+  // so, and none that would be undone after a crash, so the setting does a little less here.
   void HoldPointerSpeed(int) override {}
   void ReleasePointerSpeed() override {}
 
   void SetLook(const Settings& s) override { overlay_.SetLook(s); }
-  void SetEffect(Effect e) override { overlay_.SetEffect(e); }
+  void SetEffect(Effect e) override {
+    guard::Effect(e != Effect::None);
+    overlay_.SetEffect(effect_ = e);
+  }
   void Toast(const std::wstring& text) override { overlay_.Toast(text); }
   void ClearInk() override { overlay_.ClearInk(); }
   bool HasInk() override { return overlay_.HasInk(); }
   void RefreshLens() override { overlay_.RefreshLens(); }
   bool AnimationsOn() override;
-  void ShowClock(const ClockView&) override {}  // not built yet
-  void HideClock() override {}
+  void ShowClock(const ClockView& v) override;
+  void HideClock() override { clock_.Hide(); }
 
   void SaveSettings(const Settings& s) override { s.Save(); }
 
@@ -71,6 +76,7 @@ class MacPlatform : public Platform {
   // The only way out for keys and clicks. (The tests write them down instead.)
   virtual void Post(CGEventRef e) { CGEventPost(kCGHIDEventTap, e); }
   MacOverlay overlay_;
+  MacClock clock_;
 
  private:
   void ArmTimers();
@@ -86,6 +92,7 @@ class MacPlatform : public Platform {
   TimerTable timers_;
   dispatch_source_t timer_ = nil;
   CGEventSourceRef source_ = nullptr;
+  Effect effect_ = Effect::None;
   bool told_ = false;       // that sending is not allowed
   bool held_ = false;       // the left button, by us
   double movedAt_ = -1e9;   // when we last moved the pointer, and where to

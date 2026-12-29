@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The version comes from APP_VERSION in src/common.h, put in by mac/bauen.sh and CMake. -->
+<!-- The version comes from APP_VERSION in src/common.h, put in by mac/bauen.sh and CMake.
+     Input Monitoring, Accessibility and Screen Recording have no text of ours in the question that macOS
+     asks, so there is no NS...UsageDescription for them. -->
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>io.github.naturian.freelight</string>

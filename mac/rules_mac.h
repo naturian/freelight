@@ -12,6 +12,7 @@ struct DisplayBox {
   double x = 0, y = 0, w = 0, h = 0;
   double notch = 0;  // height of the strip beside the camera that full-screen windows leave free
   bool builtin = false, main = false;
+  bool mirrored = false;  // another screen shows the same
 };
 struct WindowBox {
   double x = 0, y = 0, w = 0, h = 0;
@@ -20,6 +21,7 @@ struct WindowBox {
   int pid = 0;
   bool menuBar = false;  // the menu bar itself
   bool program = false;  // of a program with an icon in the Dock: overlays and the like have none
+  bool own = false;      // ours: the settings window is no show, whatever its size
   ShowApp app = ShowApp::Other;
 };
 struct ShowState {
@@ -34,6 +36,9 @@ ShowState FindShow(const std::vector<WindowBox>& windows, const std::vector<Disp
 int DisplayAt(const std::vector<DisplayBox>& screens, double x, double y);
 // Is this point on a screen that PowerPoint or Keynote fills?
 bool OnShow(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>& screens, double x, double y);
+// The screen that only the presenter sees, for the clock, or -1: with one screen, without a show, and
+// whenever it is not clear who sees what.
+int ClockScreen(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>& screens);
 // Moves a point that is on no screen to the nearest place that is.
 void ClampToScreens(const std::vector<DisplayBox>& screens, double* x, double* y);
 
@@ -54,17 +59,20 @@ class TimerTable {
   std::map<TimerId, Timer> all_;
 };
 
-// Asks for the two permissions one after the other, each at most once per start.
+// Asks for the permissions one after the other, each at most once per start. For Screen Recording only
+// once the magnifier was wanted: most people never need it.
 class PermissionFlow {
  public:
-  enum Ask { Nothing = 0, InputMonitoring, Accessibility };
+  enum Ask { Nothing = 0, InputMonitoring, Accessibility, ScreenRecording };
   // answered: the user has decided about Input Monitoring, one way or the other.
   // show: is one running? The question then waits for its end. Only called when there is one to ask.
-  Ask Step(bool inputGranted, bool answered, bool accessGranted, double now, const std::function<bool()>& show);
+  // screenMissing: the magnifier was wanted and could not be shown.
+  Ask Step(bool inputGranted, bool answered, bool accessGranted, bool screenMissing, double now,
+           const std::function<bool()>& show);
 
  private:
-  double askedInput_ = -1;
-  bool askedAccess_ = false;
+  double askedInput_ = -1, askedAccess_ = -1;
+  bool askedScreen_ = false;
 };
 
 // Whether somebody else has changed a file since we last read or wrote it.

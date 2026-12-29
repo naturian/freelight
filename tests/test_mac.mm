@@ -227,6 +227,13 @@ void TestShows() {
   clear.alpha = 0;
   CHECK(!find({desktop, overlay, clear}, two, PDF).running);
 
+  // Our own settings window, however large, is none either. It only tells where the user is.
+  WindowBox own = pdf, ownOverlay = pdf;
+  own.own = ownOverlay.own = true;
+  ownOverlay.layer = 25;
+  CHECK(!find({own}, two, PDF).running && find({own}, two, PDF).screen == 1);
+  CHECK(find({ownOverlay}, two, PDF).screen == -1);
+
   CHECK(OnShow({show}, two, 2000, 500) && !OnShow({show}, two, 500, 500) && !OnShow({pdf}, two, 2000, 500));
   double x = 4000, y = -20;
   ClampToScreens(two, &x, &y);
@@ -237,6 +244,39 @@ void TestShows() {
   x = 1900, y = 1100;  // below the smaller one
   ClampToScreens(two, &x, &y);
   CHECK(x == 1900 && y == 1079);
+}
+
+void TestClockScreen() {
+  printf("the screen for the clock\n");
+  constexpr int PPT = 10, KEY = 11, PDF = 12;
+  const std::vector<DisplayBox> two = {kLaptop, kBeamer}, turned = {kBeamer, kLaptop};
+  const WindowBox view = Window(PPT, 0, 38, 1800, 1131, ShowApp::PowerPoint), show = Window(PPT, 1800, 0, 1920, 1080, ShowApp::PowerPoint);
+  const WindowBox slides = Window(KEY, 1800, 0, 1920, 1080, ShowApp::Keynote), pdf = Window(PDF, 1800, 0, 1920, 1080);
+  const WindowBox pdfHere = Window(PDF, 0, 0, 1800, 1169), edited = Window(PPT, 100, 80, 1200, 900, ShowApp::PowerPoint);
+  CHECK(ClockScreen({}, {}) == -1 && ClockScreen({view}, {kLaptop}) == -1);  // one screen: everybody sees it
+  CHECK(ClockScreen({MenuBar(kLaptop), edited}, two) == -1);                 // no show
+  CHECK(ClockScreen({view, show}, two) == 0 && ClockScreen({show, view}, two) == 0 && ClockScreen({show, view}, turned) == 1);
+  CHECK(ClockScreen({slides}, two) == 0 && ClockScreen({MenuBar(kLaptop), edited, show}, two) == 0);
+  CHECK(ClockScreen({pdfHere, show}, two) == 0);  // notes of another program over the whole laptop
+  CHECK(ClockScreen({view}, two) == -1);          // slides on the laptop, whoever looks at the other one
+  CHECK(ClockScreen({pdf}, two) == 0 && ClockScreen({pdfHere}, two) == -1 && ClockScreen({pdf, pdfHere}, two) == -1);
+  // The menu bar moved to the projector: the laptop is still the presenter's.
+  DisplayBox lap = kLaptop, beam = kBeamer, desk = {-2560, 0, 2560, 1440, 0, false, false};
+  lap.main = false, beam.main = true;
+  CHECK(ClockScreen({view, show}, {lap, beam}) == 0);
+  // The laptop shows the same as the projector, and a third screen has the presenter view.
+  lap = kLaptop, lap.mirrored = true;
+  CHECK(ClockScreen({view, Window(PPT, -2560, 0, 2560, 1440, ShowApp::PowerPoint)}, {lap, desk}) == -1);
+  // Closed laptop, two screens: only when no show is on the one with the menu bar.
+  desk.main = true;
+  const WindowBox onDesk = Window(PPT, -2560, 0, 2560, 1440, ShowApp::PowerPoint);
+  CHECK(ClockScreen({show}, {desk, kBeamer}) == 0 && ClockScreen({onDesk, show}, {desk, kBeamer}) == -1 && ClockScreen({onDesk}, {desk, kBeamer}) == -1);
+  // Three: the laptop is free.
+  desk.main = false;
+  CHECK(ClockScreen({onDesk, show}, {kLaptop, kBeamer, desk}) == 0);
+  WindowBox own = pdf, overlay = pdf;
+  own.own = true, overlay.program = false;
+  CHECK(ClockScreen({own, overlay}, two) == -1);
 }
 
 void TestTimers() {
@@ -266,29 +306,42 @@ void TestPermissions() {
   using P = PermissionFlow;
   const std::function<bool()> no = [] { return false; }, yes = [] { return true; };
   P all;
-  CHECK(all.Step(true, true, true, 0, no) == P::Nothing);
+  CHECK(all.Step(true, true, true, false, 0, no) == P::Nothing);
   P fresh;
-  CHECK(fresh.Step(false, false, false, 0, no) == P::InputMonitoring);
-  CHECK(fresh.Step(false, false, false, 2000, no) == P::Nothing);  // the first question is still open
-  CHECK(fresh.Step(false, true, false, 4000, no) == P::Accessibility);
+  CHECK(fresh.Step(false, false, false, false, 0, no) == P::InputMonitoring);
+  CHECK(fresh.Step(false, false, false, false, 2000, no) == P::Nothing);  // the first question is still open
+  CHECK(fresh.Step(false, true, false, false, 4000, no) == P::Accessibility);
   int more = 0;
-  for (int i = 0; i < 1000; ++i) more += fresh.Step(false, true, false, 6000 + i * 2000, no) != P::Nothing;
+  for (int i = 0; i < 1000; ++i) more += fresh.Step(false, true, false, false, 6000 + i * 2000, no) != P::Nothing;
   CHECK(more == 0);
   P silent;
-  silent.Step(false, false, false, 0, no);
-  CHECK(silent.Step(false, false, false, 44000, no) == P::Nothing);
-  CHECK(silent.Step(false, false, false, 46000, no) == P::Accessibility);
+  silent.Step(false, false, false, false, 0, no);
+  CHECK(silent.Step(false, false, false, false, 44000, no) == P::Nothing);
+  CHECK(silent.Step(false, false, false, false, 46000, no) == P::Accessibility);
   P half;
-  CHECK(half.Step(true, true, false, 0, no) == P::Accessibility && half.Step(true, true, false, 1, no) == P::Nothing);
+  CHECK(half.Step(true, true, false, false, 0, no) == P::Accessibility && half.Step(true, true, false, false, 1, no) == P::Nothing);
   // Never over a running show: both questions wait until it is over.
   P busy;
-  CHECK(busy.Step(false, false, false, 0, yes) == P::Nothing && busy.Step(false, false, false, 60000, yes) == P::Nothing);
-  CHECK(busy.Step(false, false, false, 62000, no) == P::InputMonitoring);
-  CHECK(busy.Step(false, true, false, 64000, yes) == P::Nothing && busy.Step(false, true, false, 200000, yes) == P::Nothing);
-  CHECK(busy.Step(false, true, false, 202000, no) == P::Accessibility);
+  CHECK(busy.Step(false, false, false, false, 0, yes) == P::Nothing && busy.Step(false, false, false, false, 60000, yes) == P::Nothing);
+  CHECK(busy.Step(false, false, false, false, 62000, no) == P::InputMonitoring);
+  CHECK(busy.Step(false, true, false, false, 64000, yes) == P::Nothing && busy.Step(false, true, false, false, 200000, yes) == P::Nothing);
+  CHECK(busy.Step(false, true, false, false, 202000, no) == P::Accessibility);
+  // Screen Recording only when the magnifier was wanted, after the others, and once.
+  P lens;
+  CHECK(lens.Step(true, true, true, false, 0, no) == P::Nothing && lens.Step(true, true, true, true, 2000, yes) == P::Nothing);
+  CHECK(lens.Step(true, true, true, true, 4000, no) == P::ScreenRecording);
+  CHECK(lens.Step(true, true, true, true, 6000, no) == P::Nothing && lens.Step(true, true, true, true, 600000, no) == P::Nothing);
+  P three;
+  CHECK(three.Step(false, false, false, true, 0, no) == P::InputMonitoring);
+  CHECK(three.Step(true, true, false, true, 2000, no) == P::Accessibility);
+  CHECK(three.Step(true, true, false, true, 4000, no) == P::Nothing);  // that question is still open
+  CHECK(three.Step(true, true, true, true, 6000, no) == P::ScreenRecording);
+  P never;  // Accessibility is refused
+  never.Step(true, true, false, true, 0, no);
+  CHECK(never.Step(true, true, false, true, 44000, no) == P::Nothing && never.Step(true, true, false, true, 46000, no) == P::ScreenRecording);
   // Looking for a show costs something, so only when there is a question.
   int looks = 0;
-  for (P* p : {&all, &busy}) p->Step(true, true, true, 300000, [&looks] { return ++looks > 0; });
+  for (P* p : {&all, &busy}) p->Step(true, true, true, false, 300000, [&looks] { return ++looks > 0; });
   CHECK(looks == 0);
 }
 
@@ -446,6 +499,7 @@ int main() {
     TestKeys();
     TestLayout();
     TestShows();
+    TestClockScreen();
     TestTimers();
     TestPermissions();
     TestOthers();

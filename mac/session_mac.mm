@@ -15,6 +15,12 @@ void MacSession::Begin() {
   onTimer_ = [this](TimerId id) { engine_.OnTimer(id); };
   sentPointer_ = [this](const PointerReport& p) { engine_.OnPointer(Source::Other, p); };
   sentKey_ = [this](uint16_t vk, bool down) { engine_.OnKey(Source::Other, vk, down); };
+  clock_.moved = [this](int x, int y) {
+    s_.clockX = x;
+    s_.clockY = y;
+    engine_.SaveSoon();
+  };
+  overlay_.needsScreenRecording = [this] { MagnifierMissing(); };
   engine_.Start();
   running_ = true;
 }
@@ -24,6 +30,9 @@ void MacSession::End() {
   if (!running_) return;
   engine_.Shutdown();
   ReleaseMouse();
+  HideCursor(false);
+  guard::Effect(false);  // giving the remotes back may take a while
+  HideClock();
   running_ = false;
   onTimer_ = nullptr;
   sentPointer_ = nullptr;
@@ -45,7 +54,7 @@ void MacSession::FallAsleep() {
 }
 
 // -------------------------------------------------------------------------- settings
-// There is no settings window yet: settings.ini is edited by hand, also while we run.
+// settings.ini may also be edited by hand, while we run.
 void MacSession::LookAtSettings() {
   if (!running_ || !settingsFile_.Changed(settingsPath_)) return;
   settingsFile_.Take(settingsPath_);  // before reading, so that nothing written meanwhile is missed
@@ -69,6 +78,14 @@ void MacSession::TogglePause() {
 void MacSession::Toast(const std::wstring& text) {
   [noticeTimer_ invalidate];  // the newer one counts
   ShowToast(text);
+}
+
+void MacSession::MagnifierMissing() {
+  magnifierMissing_ = true;
+  Notify(Tr(L"Freelight may not record the screen", L"Freelight darf den Bildschirm nicht aufnehmen"),
+         Tr(L"The magnifier needs that. The menu of Freelight at the top of the screen shows what to allow.",
+            L"Die Lupe braucht das. Was zu erlauben ist, steht im Menü von Freelight oben am Bildschirm."));
+  StatusChanged();
 }
 
 // The toast is made for a word or two and gone after a second: keep it up long enough to read.

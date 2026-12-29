@@ -266,10 +266,10 @@ void MacInput::Check() {
 }
 
 bool MacInput::NeedsRestart() const {
-  if (!impl_ || !Allowed()) return false;
-  for (const auto& d : impl_->devices)
-    if (d.second->refused) return true;
-  return impl_->tapRefused;
+  if (!impl_) return false;
+  bool refused = impl_->tapRefused;
+  for (const auto& d : impl_->devices) refused |= d.second->refused;
+  return refused && Allowed();  // last: it takes some milliseconds
 }
 
 bool MacInput::Hears(Source from) const {
