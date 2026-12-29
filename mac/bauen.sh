@@ -3,8 +3,11 @@
 #   mac/bauen.sh            -> dist/Freelight.app, for Apple and Intel processors
 #   mac/bauen.sh test       -> also builds and runs the tests that need neither screen nor remote
 #   ARCHS=arm64 mac/bauen.sh   only for one kind, twice as fast
+#   OUT=folder mac/bauen.sh    puts the app there instead. For a build that is only a try, let the name
+#                              end in .noindex: macOS may otherwise find that copy later and open it
+#                              instead of the real one.
 # The app is signed "ad hoc", without an account at Apple: macOS then takes every new build for
-# another app, and Input Monitoring and Accessibility have to be allowed again. If its switch in
+# another app, and all permissions have to be given again. If its switch in
 # System Settings is on and it still does not work, remove Freelight from the list there first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,13 +18,15 @@ VERSION=$(sed -n 's/^#define APP_VERSION L"\(.*\)"$/\1/p' src/common.h)
 FLAGS="-std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -mmacosx-version-min=12.0"
 for a in ${ARCHS:-arm64 x86_64}; do FLAGS="$FLAGS -arch $a"; done
 LIBS="-framework AppKit -framework ApplicationServices -framework Carbon -framework CoreVideo -framework IOKit -framework QuartzCore"
+LIBS="$LIBS -framework ServiceManagement"  # (ScreenCaptureKit is loaded while running, macOS 12.0 has none)
 SHARED="src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp"
 CORE="$SHARED src/hid_desc.cpp src/hid_mac.cpp"
 LOGIC="mac/report.cpp mac/keys_mac.cpp mac/rules_mac.cpp"
 
 # Compiles the files given, all at the same time.
 OBJ=build/mac
-mkdir -p "$OBJ" dist
+DIR=${OUT:-dist}
+mkdir -p "$OBJ" "$DIR"
 compile() {
   local pids="" f p ok=0
   for f in "$@"; do
@@ -37,28 +42,29 @@ objects() { for f in "$@"; do echo "$OBJ/$(basename "$f").o"; done; }
 # Everything in mac/ that is Objective-C++ belongs to the app.
 APP="$CORE $LOGIC $(ls mac/*.mm)"
 compile $APP
-OUT=dist/Freelight.app
-rm -rf "$OUT"
-mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
-clang++ $FLAGS $(objects $APP) $LIBS -o "$OUT/Contents/MacOS/Freelight"
-sed "s/@FREELIGHT_VERSION@/$VERSION/" mac/Info.plist > "$OUT/Contents/Info.plist"
-bash mac/symbol.sh res/freelight-512.png "$OUT/Contents/Resources/Freelight.icns"
-codesign --force --sign - "$OUT"
-codesign --verify --strict "$OUT"
-echo "built $OUT $VERSION ($(lipo -archs "$OUT/Contents/MacOS/Freelight"))"
+BUNDLE=$DIR/Freelight.app
+rm -rf "$BUNDLE"
+mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
+clang++ $FLAGS $(objects $APP) $LIBS -o "$BUNDLE/Contents/MacOS/Freelight"
+sed "s/@FREELIGHT_VERSION@/$VERSION/" mac/Info.plist > "$BUNDLE/Contents/Info.plist"
+bash mac/symbol.sh res/freelight-512.png "$BUNDLE/Contents/Resources/Freelight.icns"
+codesign --force --sign - "$BUNDLE"
+codesign --verify --strict "$BUNDLE"
+echo "built $BUNDLE $VERSION ($(lipo -archs "$BUNDLE/Contents/MacOS/Freelight"))"
 
 if [ "${1:-}" = "test" ]; then
   T=build/mac/tests
   mkdir -p "$T"
+  MAC="mac mac_overlay mac_wiring mac_clock mac_settings"
   compile tests/test_*.mm tests/test_{presenter,nav,engine,linux}.cpp tests/mock_hid.cpp
   FRONT="$CORE $LOGIC $(ls mac/*.mm | grep -v main.mm)"
-  for t in mac mac_overlay mac_wiring; do clang++ $FLAGS $(objects tests/test_$t.mm $FRONT) $LIBS -o "$T/$t"; done
+  for t in $MAC; do clang++ $FLAGS $(objects tests/test_$t.mm $FRONT) $LIBS -o "$T/$t"; done
   for t in engine linux; do clang++ $FLAGS $(objects tests/test_$t.cpp $CORE) $LIBS -o "$T/$t"; done
   clang++ $FLAGS $(objects tests/test_nav.cpp src/log.cpp) $LIBS -o "$T/nav"
   clang++ $FLAGS $(objects tests/test_presenter.cpp tests/mock_hid.cpp $SHARED) $LIBS -o "$T/presenter"
   pids="" bad=""
   run() { local n=$1${2:+-$2}; "$T/$1" ${2:-} >"$T/$n.txt" 2>&1 & pids="$pids $!:$n"; }
-  for t in mac mac_overlay mac_wiring engine linux nav; do run $t; done
+  for t in $MAC engine linux nav; do run $t; done
   for mode in bluetooth receiver quirky slow one; do run presenter $mode; done
   for p in $pids; do
     if wait "${p%%:*}"; then echo "ok      ${p#*:}"; else echo "FAILED  ${p#*:}, see $T/${p#*:}.txt"; bad=1; fi

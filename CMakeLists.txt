@@ -48,7 +48,8 @@ if(APPLE)
   add_library(freelight_mac STATIC ${FRONT})
   target_compile_options(freelight_mac PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
   target_link_libraries(freelight_mac PUBLIC freelight_core "-framework AppKit" "-framework ApplicationServices"
-                        "-framework Carbon" "-framework CoreVideo" "-framework QuartzCore")
+                        "-framework Carbon" "-framework CoreVideo" "-framework QuartzCore"
+                        "-framework ServiceManagement")
   set(ICON ${CMAKE_BINARY_DIR}/Freelight.icns)
   add_custom_command(OUTPUT ${ICON} DEPENDS res/freelight-512.png mac/symbol.sh VERBATIM
                      COMMAND bash ${CMAKE_SOURCE_DIR}/mac/symbol.sh ${CMAKE_SOURCE_DIR}/res/freelight-512.png ${ICON})
@@ -57,8 +58,8 @@ if(APPLE)
   set_target_properties(Freelight PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${CMAKE_BINARY_DIR}/Info.plist)
   target_link_libraries(Freelight freelight_mac)
   add_custom_command(TARGET Freelight POST_BUILD COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:Freelight> VERBATIM)
-  # None of them opens a window, sends anything or needs a permission.
-  foreach(t mac mac_overlay mac_wiring)
+  # None of them puts a window on the screen, sends anything or needs a permission.
+  foreach(t mac mac_overlay mac_wiring mac_clock mac_settings)
     add_executable(test_${t} tests/test_${t}.mm)
     target_link_libraries(test_${t} freelight_mac)
     add_test(NAME ${t} COMMAND test_${t})

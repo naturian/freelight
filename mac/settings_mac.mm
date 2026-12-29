@@ -1,0 +1,1231 @@
+// SPDX-License-Identifier: MIT
+#include "settings_mac.h"
+
+#import <AppKit/AppKit.h>
+#import <objc/runtime.h>
+
+#include "../src/options.h"
+#include "../src/talk.h"
+#include "settings_chord.h"
+#import "settings_views.h"
+#include "settings_window.h"
+
+// The app stays without a Dock icon while the window is open (activation policy "accessory"). Such an
+// app can be in front and have the keyboard like any other; the window may then also open above
+// a program that fills the screen, and neither the Dock nor the menu bar changes. What is missing is the
+// entry in Cmd+Tab: a window that got lost behind others comes back with "Settings…" in our menu.
+
+namespace {
+
+constexpr CGFloat kWidth = 740, kMargin = 20, kFooter = 34;
+constexpr CGFloat kLeftCol = 180, kGap = 14;
+constexpr CGFloat kPad = 14, kRow = 42;
+constexpr CGFloat kPopUp = 230, kSlider = 270, kValue = 72;
+
+NSFont* Body() { return [NSFont systemFontOfSize:13]; }
+NSFont* Small() { return [NSFont systemFontOfSize:11]; }
+NSFont* Head() { return [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold]; }
+
+NSTextField* Label(const std::wstring& text, NSFont* font, NSColor* color) {
+  NSTextField* l = [NSTextField wrappingLabelWithString:Ns(text)];
+  l.selectable = NO;
+  l.font = font;
+  l.textColor = color;
+  return l;
+}
+// A text field keeps two points free on both sides; the text itself shall stand at x.
+CGFloat Place(NSTextField* l, CGFloat x, CGFloat y, CGFloat w) {
+  const CGFloat h = ceil([l.cell cellSizeForBounds:NSMakeRect(0, 0, w + 4, 1000)].height);
+  l.frame = NSMakeRect(x - 2, y, w + 4, h);
+  return h;
+}
+
+NSImage* Symbol(NSString* name, CGFloat size) {
+  NSImage* i = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+  return [i imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightRegular]];
+}
+NSString* PaneSymbol(int p) {
+  NSString* const names[PANE_COUNT] = {@"av.remote", @"flashlight.on.fill", @"cursorarrow", @"timer", @"gearshape", @"questionmark.circle"};
+  return names[p];
+}
+
+}  // namespace
+
+// What a control does when it is used.
+@interface FLAction : NSObject
+@property(nonatomic) std::function<void()> what;
+- (void)run:(id)sender;
+@end
+
+@interface FLSettingsWindow : NSWindow
+@end
+
+@interface FLSettingsOwner : NSObject <NSWindowDelegate, NSToolbarDelegate>
+@end
+
+namespace {
+
+struct Ui {
+  MacUiHost* host = nullptr;
+  FLSettingsWindow* window = nil;
+  FLSettingsOwner* owner = nil;
+  NSScrollView* scroll = nil;
+  NSView* page = nil;
+  NSImageView* dot = nil;
+  NSTextField* status = nil;
+  int pane = PANE_BUTTONS;
+  Effect fx = Effect::Spotlight;  // effect shown in the Effects pane
+  Model model = SPOTLIGHT_2;      // remote whose buttons are shown
+  int key = 0;                    // button shown in the Buttons pane: highlight, back & next, action
+  int capture = -1;               // gesture whose own key is being chosen: the next key press is it
+  Model captureModel = SPOTLIGHT_2;
+  std::wstring hint;              // why the last key was not taken
+  std::vector<std::function<void()>> sync, live;  // puts the values into the controls
+  std::wstring shape;             // every text of the page: it is only built again when they differ
+  bool applying = false;
+  int busy = 0;                   // a slider is held or a menu is open: nothing may be taken away
+  bool stale = false;             // ... although something has changed
+  NSTimer* watch = nil;           // looks after the live preview
+  NSRunningApplication* before = nil;  // who had the keyboard
+};
+Ui* g_ui = nullptr;
+
+void Refresh();
+
+void Later(std::function<void()> what) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (g_ui) what();
+  });
+}
+
+// A setting was changed here.
+void Changed() {
+  g_ui->applying = true;  // the app will ask for a refresh, too
+  g_ui->host->PrefsChanged();
+  if (!g_ui) return;
+  g_ui->applying = false;
+  Refresh();
+}
+
+// The preview must not stay: besides the end of the drag this also looks whether the mouse is still down.
+void EndPreview() {
+  [g_ui->watch invalidate];
+  g_ui->watch = nil;
+  g_ui->host->Preview(Effect::None);
+}
+void BeginPreview(Effect fx) {
+  if (fx == Effect::None) return;
+  [g_ui->watch invalidate];
+  g_ui->host->Preview(fx);
+  g_ui->watch = [NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(NSTimer* t) {
+    if (!g_ui) return [t invalidate];
+    if (!(NSEvent.pressedMouseButtons & 1)) EndPreview();
+  }];
+  [NSRunLoop.mainRunLoop addTimer:g_ui->watch forMode:NSRunLoopCommonModes];
+}
+
+void Hold(bool on) {
+  if (!g_ui) return;
+  g_ui->busy = std::max(0, g_ui->busy + (on ? 1 : -1));
+  if (!g_ui->busy && g_ui->stale) Later([] { Refresh(); });
+}
+
+// ---------------------------------------------------------------- one page
+// Goes through a page from top to bottom. dry: only to see which texts it would have, which is all it
+// takes to know whether the one that is shown still fits. No views are made then; everything that gets
+// one of them has nil instead, and messages to nil do nothing.
+class Page {
+ public:
+  explicit Page(bool only) : dry(only) {
+    if (!dry) view_ = [[FLFlipped alloc] initWithFrame:NSMakeRect(0, 0, kWidth, 100)];
+  }
+  const bool dry;
+  FLFlipped* view_ = nil;
+  std::vector<std::function<void()>> sync, live;
+  std::wstring shape;
+  CGFloat x = kMargin, w = kWidth - 2 * kMargin, y = kMargin;
+
+  void Section(const std::wstring& title) {
+    Note(title);
+    if (dry) return;
+    if (y > kMargin) y += 8;
+    NSTextField* l = Label(title, Head(), NSColor.labelColor);
+    y += Place(l, x + kPad, y, w - 2 * kPad) + 8;
+    [view_ addSubview:l];
+  }
+  FLGroup* Begin() {
+    if (dry) return nil;
+    group_ = [[FLGroup alloc] initWithFrame:NSMakeRect(x, y, w, 10)];
+    [view_ addSubview:group_];
+    gy_ = 0;
+    line_ = false;
+    return group_;
+  }
+  void End(CGFloat least = 0) {
+    if (dry) return;
+    group_.frame = NSMakeRect(x, y, w, std::max(gy_, least));
+    y += group_.frame.size.height + 14;
+  }
+
+  // Label and explanation on the left, the control on the right.
+  void Row(const std::wstring& label, const std::wstring& sub, NSView* control, const std::wstring& name,
+           NSView* icon = nil, NSTextField* __strong* subField = nullptr) {
+    Note(label);
+    if (!subField) Note(sub);  // else it changes by itself
+    if (dry) return;
+    Line();
+    const CGFloat left = kPad + (icon ? 30 : 0);
+    const CGFloat room = w - left - kPad - (control ? control.frame.size.width + 14 : 0);
+    NSTextField* l = Label(label, Body(), NSColor.labelColor);
+    NSTextField* s = sub.empty() && !subField ? nil : Label(sub, Small(), NSColor.secondaryLabelColor);
+    const CGFloat lh = Place(l, left, 0, room), sh = s ? Place(s, left, 0, room) + 1 : 0;
+    const CGFloat h = std::max({kRow, lh + sh + 14, control ? control.frame.size.height + 14 : 0});
+    const CGFloat top = gy_ + round((h - lh - sh) / 2);
+    [l setFrameOrigin:NSMakePoint(l.frame.origin.x, top)];
+    [s setFrameOrigin:NSMakePoint(s.frame.origin.x, top + lh + 1)];
+    [group_ addSubview:l];
+    if (s) [group_ addSubview:s];
+    if (subField) *subField = s;
+    if (icon) {
+      [icon setFrameOrigin:NSMakePoint(kPad, gy_ + round((h - icon.frame.size.height) / 2))];
+      [group_ addSubview:icon];
+    }
+    if (control) {
+      // Since macOS 26 a small switch has the frame of a large one and stands in the middle of it.
+      const CGFloat spare = [control isKindOfClass:NSSwitch.class] && control.frame.size.width > 50 ? 5 : 0;
+      [control setFrameOrigin:NSMakePoint(w - kPad - control.frame.size.width + spare, gy_ + round((h - control.frame.size.height) / 2))];
+      [group_ addSubview:control];
+      Name(control, label, sub, name);
+    }
+    gy_ += h;
+  }
+  void Wide(NSView* v, CGFloat above, CGFloat below) {
+    if (dry) return;
+    Line();
+    [v setFrameOrigin:NSMakePoint(kPad, gy_ + above)];
+    [group_ addSubview:v];
+    gy_ += above + v.frame.size.height + below;
+  }
+  void Headline(const std::wstring& text) {
+    Note(text);
+    if (dry) return;
+    Line();
+    NSTextField* l = Label(text, Head(), NSColor.labelColor);
+    gy_ += 11 + Place(l, kPad, gy_ + 11, w - 2 * kPad) + 2;
+    [group_ addSubview:l];
+    line_ = false;
+  }
+  void Hint(const std::wstring& text) {
+    Note(text);
+    if (dry || text.empty()) return;
+    NSTextField* l = Label(text, Small(), NSColor.secondaryLabelColor);
+    gy_ += Place(l, kPad, gy_ + (line_ ? 0 : 6), w - 2 * kPad) + 10;
+    [group_ addSubview:l];
+  }
+  void Info(const std::wstring& label, const std::wstring& text, CGFloat at) {
+    Note(label);
+    Note(text);
+    if (dry) return;
+    Line();
+    NSTextField* l = Label(label, Body(), NSColor.labelColor);
+    NSTextField* t = Label(text, Body(), NSColor.secondaryLabelColor);
+    const CGFloat h = std::max(Place(l, kPad, gy_ + 7, at - 10), Place(t, kPad + at, gy_ + 7, w - 2 * kPad - at));
+    [group_ addSubview:l];
+    [group_ addSubview:t];
+    gy_ += h + 14;
+  }
+
+  // ---- controls
+  void Slider(const SliderOption& o, bool enabled, const std::wstring& name, const std::wstring& sub = L"",
+              std::function<int()> get = nullptr, std::function<void(int)> set = nullptr) {
+    Note(enabled ? L"on" : L"off");
+    if (dry) return Row(o.label, sub, nil, L"");
+    Settings* s = &g_ui->host->Prefs();
+    const auto field = o.field;
+    if (!get) get = [s, field] { return s->*field; };
+    if (!set) set = [s, field](int v) { s->*field = v; };
+    const auto text = o.text;
+    const Effect fx = o.preview;
+    NSView* box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kSlider + kValue, 26)];
+    FLSlider* c = [[FLSlider alloc] initWithFrame:NSMakeRect(0, 1, kSlider, 24)];
+    c.minValue = o.min;
+    c.maxValue = o.max;
+    c.step = o.step ? o.step : std::max(1, (o.max - o.min) / 40);
+    c.continuous = YES;
+    c.enabled = enabled;
+    c.held = ^(BOOL down) {
+      Hold(down);
+      if (!g_ui) return;
+      if (down) BeginPreview(fx);
+      else if (fx != Effect::None) EndPreview();
+    };
+    c.text = ^(int v) { return Ns(text(v)); };
+    NSTextField* v = [NSTextField labelWithString:@""];
+    v.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
+    v.alignment = NSTextAlignmentRight;
+    v.textColor = enabled ? NSColor.secondaryLabelColor : NSColor.disabledControlTextColor;
+    v.frame = NSMakeRect(kSlider + 4, 5, kValue - 2, 16);
+    v.accessibilityElement = NO;  // the slider says it
+    [box addSubview:c];
+    [box addSubview:v];
+    auto show = [c, v, get, text] {
+      const int now = get();
+      if (!g_ui->busy && c.intValue != now) c.intValue = now;
+      v.stringValue = Ns(text(now));
+    };
+    Act(c, [c, get, set] {
+      const int to = int(lround(c.doubleValue));
+      if (to == get()) return;
+      set(to);
+      Changed();
+    });
+    show();
+    sync.push_back(show);
+    Row(o.label, sub, box, L"");
+    Name(c, o.label, sub, name);
+  }
+  void Toggle(const std::wstring& label, const std::wstring& sub, const std::wstring& name, std::function<bool()> get,
+              std::function<void(bool)> set, bool enabled = true) {
+    Note(enabled ? L"on" : L"off");
+    if (dry) return Row(label, sub, nil, L"");
+    NSSwitch* c = [[NSSwitch alloc] initWithFrame:NSZeroRect];
+    c.controlSize = NSControlSizeSmall;
+    [c sizeToFit];
+    c.enabled = enabled;
+    auto show = [c, get] {
+      const NSControlStateValue on = get() ? NSControlStateValueOn : NSControlStateValueOff;
+      if (c.state != on) c.state = on;
+    };
+    Act(c, [c, set] { set(c.state == NSControlStateValueOn); });
+    show();
+    sync.push_back(show);
+    Row(label, sub, c, name);
+  }
+  void Toggle(const ToggleOption& o, const std::wstring& name, bool enabled = true) {
+    Settings* s = &g_ui->host->Prefs();
+    const auto field = o.field;
+    Toggle(o.label, o.sub, name, [s, field] { return s->*field; }, [s, field](bool on) {
+      s->*field = on;
+      Changed();
+    }, enabled);
+  }
+  NSSegmentedControl* Segments(const std::vector<std::wstring>& names, CGFloat width, std::function<int()> get,
+                               std::function<void(int)> set, bool enabled = true) {
+    for (const std::wstring& n : names) Note(n);
+    Note(enabled ? L"on" : L"off");
+    if (dry) return nil;
+    NSMutableArray* labels = [NSMutableArray array];
+    for (const std::wstring& n : names) [labels addObject:Ns(n)];
+    NSSegmentedControl* c = [NSSegmentedControl segmentedControlWithLabels:labels trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:nil];
+    if (width > 0) c.segmentDistribution = NSSegmentDistributionFillEqually;
+    [c sizeToFit];
+    if (width > 0) c.frame = NSMakeRect(0, 0, width, c.frame.size.height);
+    c.enabled = enabled;
+    auto show = [c, get] {
+      if (c.selectedSegment != get()) c.selectedSegment = get();
+    };
+    Act(c, [c, set] { set(int(c.selectedSegment)); });
+    show();
+    sync.push_back(show);
+    return c;
+  }
+  NSButton* Button(const std::wstring& title, std::function<void()> click) {
+    Note(title);
+    if (dry) return nil;
+    NSButton* b = [NSButton buttonWithTitle:Ns(title) target:nil action:nil];
+    [b sizeToFit];
+    Act(b, std::move(click));
+    return b;
+  }
+  NSView* Tiles(CGFloat width, bool withNone, const std::wstring& label, const std::wstring& name, std::function<Effect()> get,
+                std::function<void(Effect)> set) {
+    if (dry) return nil;
+    const std::vector<Effect>& list = EffectChoices(withNone);
+    const CGFloat gap = 6, tw = (width + gap) / CGFloat(list.size()) - gap;
+    NSView* box = [[FLFlipped alloc] initWithFrame:NSMakeRect(0, 0, width, 68)];
+    Settings* s = &g_ui->host->Prefs();
+    for (size_t i = 0; i < list.size(); ++i) {
+      const Effect e = list[i];
+      FLTile* t = [[FLTile alloc] initWithFrame:NSMakeRect((tw + gap) * CGFloat(i), 0, tw, 68)];
+      t.effect = e;
+      const std::wstring what = e == Effect::None ? Tr(L"Off", L"Aus") : EffectName(e);
+      Name(t, label.empty() ? what : label + L": " + what, L"", name + L"." + Widen(EffectKey(e)));
+      auto show = [t, e, get, s] {
+        t.state = get() == e ? NSControlStateValueOn : NSControlStateValueOff;
+        if (t.laser != s->laserColor || t.pen != s->penColor) t.needsDisplay = YES;
+        t.laser = s->laserColor;
+        t.pen = s->penColor;
+      };
+      Act(t, [show, set, e] {
+        show();  // a click on the chosen one does not switch it off
+        set(e);
+      });
+      show();
+      sync.push_back(show);
+      [box addSubview:t];
+    }
+    return box;
+  }
+  void Swatches(const ColorOption& o, const std::wstring& name) {
+    static const std::pair<uint32_t, std::pair<const wchar_t*, const wchar_t*>> names[] = {
+        {0xFF2E2E, {L"Red", L"Rot"}},    {0xFF3B30, {L"Red", L"Rot"}},   {0x2EE65A, {L"Green", L"Grün"}}, {0x34C759, {L"Green", L"Grün"}},
+        {0x2E9BFF, {L"Blue", L"Blau"}},  {0x0A84FF, {L"Blue", L"Blau"}}, {0xFFD52E, {L"Yellow", L"Gelb"}}, {0xFFCC00, {L"Yellow", L"Gelb"}},
+        {0xFF2ED5, {L"Pink", L"Pink"}},  {0xFFFFFF, {L"White", L"Weiß"}}, {0x111111, {L"Black", L"Schwarz"}}};
+    if (dry) return Row(o.label, L"", nil, L"");
+    Settings* s = &g_ui->host->Prefs();
+    const auto field = o.field;
+    const CGFloat d = 32, gap = 8;
+    NSView* box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kSlider + kValue, d)];
+    for (size_t i = 0; i < o.colors.size(); ++i) {
+      const uint32_t rgb = o.colors[i];
+      FLSwatch* c = [[FLSwatch alloc] initWithFrame:NSMakeRect((d + gap) * CGFloat(i) - 4, 0, d, d)];
+      c.rgb = rgb;
+      std::wstring word;
+      for (const auto& n : names)
+        if (n.first == rgb) word = Tr(n.second.first, n.second.second);
+      wchar_t id[16];
+      swprintf(id, 16, L".%06X", unsigned(rgb));
+      Name(c, o.label + (L": " + word), L"", name + id);
+      c.toolTip = Ns(word);
+      auto show = [c, s, field, rgb] { c.state = s->*field == rgb ? NSControlStateValueOn : NSControlStateValueOff; };
+      Act(c, [s, field, rgb] {
+        s->*field = rgb;
+        Changed();
+      });
+      show();
+      sync.push_back(show);
+      [box addSubview:c];
+    }
+    Row(o.label, L"", box, L"");
+  }
+
+  static void Act(NSControl* c, std::function<void()> what) {
+    FLAction* a = [[FLAction alloc] init];
+    a.what = std::move(what);
+    c.target = a;
+    c.action = @selector(run:);
+    objc_setAssociatedObject(c, &g_ui, a, OBJC_ASSOCIATION_RETAIN_NONATOMIC);  // a control does not keep its target
+  }
+  // For VoiceOver, and to find it again (after the page was built anew, and in the tests).
+  static void Name(NSView* v, const std::wstring& label, const std::wstring& help, const std::wstring& id) {
+    if (id.empty()) return;
+    v.identifier = Ns(id);
+    v.accessibilityLabel = Ns(label);
+    if (!help.empty()) v.accessibilityHelp = Ns(help);
+  }
+  void Note(const std::wstring& t) { shape += t + L"\n"; }
+
+ private:
+  void Line() {
+    if (line_) [group_ lineAt:gy_];
+    line_ = true;
+  }
+  FLGroup* group_ = nil;
+  CGFloat gy_ = 0;
+  bool line_ = false;
+};
+
+// ---------------------------------------------------------------- own key
+void BeginCapture(Model m, Gesture g) {
+  g_ui->captureModel = m;
+  g_ui->capture = g;
+  g_ui->hint.clear();
+  Refresh();
+}
+void EndCapture() {
+  if (g_ui->capture < 0) return;
+  g_ui->capture = -1;
+  g_ui->hint.clear();
+  Refresh();
+}
+void OnChordKey(uint16_t code, NSEventModifierFlags flags) {
+  if (g_ui->capture < 0) return;
+  uint16_t chord = 0;
+  switch (ChordFromKey(code, flags, &chord)) {
+    case ChordResult::Waiting: return;
+    case ChordResult::Cancel: return EndCapture();  // leave it as it was
+    case ChordResult::ControlKey:
+      g_ui->hint = Tr(L"Freelight cannot send ⌃. Use ⌘, ⌥ or ⇧.", L"⌃ kann Freelight nicht senden. Nimm ⌘, ⌥ oder ⇧.");
+      return Refresh();
+    case ChordResult::Unknown:
+      g_ui->hint = Tr(L"Freelight cannot send this key. Try another one.", L"Diese Taste kann Freelight nicht senden. Nimm eine andere.");
+      return Refresh();
+    case ChordResult::Ok: break;
+  }
+  const Gesture g = Gesture(g_ui->capture);
+  const bool there = g_ui->host->RemoteConnected(g_ui->captureModel);
+  g_ui->capture = -1;
+  g_ui->hint.clear();
+  if (!there) return Refresh();
+  KeyPrefs& k = g_ui->host->Prefs().keys[g_ui->captureModel];
+  k.act[g] = KeyAction::Custom;
+  k.chord[g] = chord;
+  Changed();
+}
+
+// What a press does: a menu of all actions.
+void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
+  const Model model = g_ui->model;
+  KeyPrefs* k = &g_ui->host->Prefs().keys[model];
+  const std::wstring name = L"act." + std::to_wstring(g);
+  if (g_ui->capture == g) {
+    p.Note(L"recorder");
+    FLRecorder* r = p.dry ? nil : [[FLRecorder alloc] initWithFrame:NSMakeRect(0, 0, kPopUp, 26)];
+    r.pressed = ^(uint16_t code, NSEventModifierFlags flags) {
+      if (g_ui) OnChordKey(code, flags);
+    };
+    r.left = ^{
+      Later([g] {
+        FLRecorder* now = [g_ui->window.firstResponder isKindOfClass:FLRecorder.class] ? (FLRecorder*)g_ui->window.firstResponder : nil;
+        if (g_ui->capture == g && !now) EndCapture();
+      });
+    };
+    p.Row(label, g_ui->hint.empty() ? Tr(L"Esc: leave it as it was", L"Esc: so lassen, wie es war") : g_ui->hint, r, name + L".key");
+    return;
+  }
+  p.Note(enabled ? L"on" : L"off");
+  if (k->act[g] == KeyAction::Custom) p.Note(MacChordName(k->chord[g]));
+  if (p.dry) return p.Row(label, L"", nil, L"");
+  FLPopUp* c = [[FLPopUp alloc] initWithFrame:NSMakeRect(0, 0, kPopUp, 26) pullsDown:NO];
+  c.autoenablesItems = NO;
+  c.menu.delegate = c;
+  const std::vector<KeyAction> actions = ActionChoices(g, k->act[g]);
+  for (size_t i = 0; i < actions.size(); ++i) {
+    if (i > 0 && ActionGroup(actions[i]) != ActionGroup(actions[i - 1])) [c.menu addItem:NSMenuItem.separatorItem];
+    // The chosen key itself, and below it the way to another one.
+    if (actions[i] == KeyAction::Custom && k->act[g] == KeyAction::Custom)
+      [c.menu addItemWithTitle:Ns(MacChordName(k->chord[g])) action:nil keyEquivalent:@""].tag = int(KeyAction::Count);
+    [c.menu addItemWithTitle:Ns(ActionLabel(g, actions[i])) action:nil keyEquivalent:@""].tag = int(actions[i]);
+  }
+  [c sizeToFit];
+  c.frame = NSMakeRect(0, 0, kPopUp, c.frame.size.height);
+  c.enabled = enabled;
+  c.open = ^(BOOL open) {
+    Hold(open);
+  };
+  auto show = [c, k, g] { [c selectItemWithTag:k->act[g] == KeyAction::Custom ? int(KeyAction::Count) : int(k->act[g])]; };
+  Page::Act(c, [c, k, g, model, show] {
+    const int tag = int(c.selectedTag);
+    if (tag == int(KeyAction::Count)) return;  // the key that is set already
+    if (tag == int(KeyAction::Custom)) {
+      show();
+      return BeginCapture(model, g);
+    }
+    k->act[g] = KeyAction(tag);
+    Changed();
+  });
+  show();
+  p.sync.push_back(show);
+  p.Row(label, L"", c, name);
+}
+
+// ---------------------------------------------------------------- permissions
+bool Missed(MacPermission p) { return !g_ui->host->Allowed(p) && (p != MacPermission::ScreenRecording || WantsMagnifier(g_ui->host)); }
+constexpr MacPermission kPermissions[] = {MacPermission::InputMonitoring, MacPermission::Accessibility, MacPermission::ScreenRecording};
+
+void PermissionRow(Page& p, MacPermission m, bool missed) {
+  const bool ok = g_ui->host->Allowed(m);
+  const wchar_t* name = m == MacPermission::InputMonitoring ? Tr(L"Input Monitoring", L"Eingabeüberwachung")
+                        : m == MacPermission::Accessibility ? Tr(L"Accessibility", L"Bedienungshilfen")
+                                                            : Tr(L"Screen Recording", L"Bildschirmaufnahme");
+  const wchar_t* why = m == MacPermission::InputMonitoring
+                           ? Tr(L"so that Freelight sees the remote", L"damit Freelight den Spotlight sieht")
+                       : m == MacPermission::Accessibility
+                           ? Tr(L"so that Freelight can press keys and click", L"damit Freelight Tasten drücken und klicken kann")
+                           : Tr(L"only for the magnifier, nothing is stored", L"nur für die Lupe, gespeichert wird nichts");
+  const std::wstring state = ok ? Tr(L"Allowed", L"Erlaubt") : missed ? Tr(L"Missing", L"Fehlt") : Tr(L"Not allowed", L"Nicht erlaubt");
+  NSString* const sign = ok ? @"checkmark.circle.fill" : missed ? @"exclamationmark.triangle.fill" : @"minus.circle";
+  NSImageView* icon = p.dry ? nil : [NSImageView imageViewWithImage:Symbol(sign, 16)];
+  icon.contentTintColor = ok ? NSColor.systemGreenColor : missed ? NSColor.systemOrangeColor : NSColor.secondaryLabelColor;
+  icon.frame = NSMakeRect(0, 0, 20, 20);
+  icon.accessibilityElement = NO;
+  NSButton* b = p.Button(ok ? Tr(L"Show…", L"Anzeigen …") : Tr(L"Allow…", L"Erlauben …"), [m] { g_ui->host->OpenPermission(m); });
+  p.Row(name, state + L" · " + why, b, L"permission." + std::to_wstring(int(m)), icon);
+  b.accessibilityLabel = Ns(std::wstring(name) + L": " + (ok ? Tr(L"Show…", L"Anzeigen …") : Tr(L"Allow…", L"Erlauben …")));
+}
+
+void Permissions(Page& p, bool all) {
+  MacUiHost* h = g_ui->host;
+  bool missing = false;
+  for (MacPermission m : kPermissions) missing |= Missed(m);
+  if (!all && !missing && !h->NeedsRestart()) return;
+  p.Section(missing ? Tr(L"Freelight still needs your permission", L"Freelight braucht noch deine Erlaubnis")
+                    : Tr(L"Permissions of macOS", L"Erlaubnisse von macOS"));
+  p.Begin();
+  for (MacPermission m : kPermissions)
+    if (all || Missed(m)) PermissionRow(p, m, Missed(m));
+  // macOS tells some programs only after a new start that they were allowed something.
+  if (missing || h->NeedsRestart()) {
+    NSButton* b = p.Button(Tr(L"Start Freelight again", L"Freelight neu starten"), [] { g_ui->host->Restart(); });
+    p.Row(h->NeedsRestart() ? Tr(L"Allowed, but Freelight has to be started again", L"Erlaubt, aber Freelight muss neu gestartet werden")
+                            : Tr(L"Already allowed? Then start Freelight again", L"Schon erlaubt? Dann Freelight neu starten"),
+          missing ? Tr(L"Switched on, but still missing? Remove Freelight there with “–”, then add it with “+”.",
+                       L"Eingeschaltet und fehlt trotzdem? Freelight dort mit „–“ entfernen, dann mit „+“ neu hinzufügen.")
+                  : L"",
+          b, L"restart");
+  }
+  p.End();
+}
+
+// ---------------------------------------------------------------- the pages
+void ButtonsPage(Page& p, bool single) {
+  Ui& u = *g_ui;
+  MacUiHost* h = u.host;
+  Settings& s = h->Prefs();
+  const Model model = u.model;
+  const bool one = model == SPOTLIGHT_1, there = h->RemoteConnected(model);
+  KeyPrefs* keys = &s.keys[model];
+  const wchar_t* press = Tr(L"Press", L"Kurz drücken");
+  const wchar_t* twice = Tr(L"Double-press", L"Doppelt drücken");
+  const wchar_t* hold = Tr(L"Hold", L"Halten");
+  const CGFloat top = p.y;
+
+  // Right: what the chosen button does.
+  p.x = kMargin + kLeftCol + kGap;
+  p.w = kWidth - kMargin - p.x;
+  FLGroup* right = p.Begin();
+  std::vector<std::wstring> which = {L"Highlight", Tr(L"Back & Next", L"Zurück & Weiter")};
+  if (!one) which.push_back(L"Action");  // the Spotlight 1 has no such button
+  NSSegmentedControl* key = p.Segments(which, p.w - 2 * kPad, [] { return g_ui->key; }, [](int i) {
+    g_ui->key = i;
+    g_ui->capture = -1;
+    Refresh();
+  });
+  Page::Name(key, Tr(L"Button to set up", L"Taste, die du einstellst"), L"", L"key");
+  p.Wide(key, 12, 12);
+  auto tiles = [&](const wchar_t* label, const wchar_t* name, Effect* field) {
+    p.Headline(label);
+    p.Wide(p.Tiles(p.w - 2 * kPad, true, label, name, [field] { return *field; }, [field](Effect e) {
+      *field = e;
+      Changed();
+    }), 6, 12);
+  };
+  if (u.key == 0) {
+    tiles(one ? hold : Tr(L"Hold lightly", L"Leicht halten"), L"light", &keys->light);
+    if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), L"second", &keys->second);
+    if (!one && (!there || h->HasPressure(model))) {
+      const bool can = h->HasPressure(model);
+      NSSegmentedControl* c = p.Segments(PressureNames(), 0, [&s] { return Clamp(s.pressure, 0, 3); }, [&s](int i) {
+        s.pressure = i;
+        Changed();
+      }, can);
+      p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure");
+    }
+    ActionRow(p, press, G_TAP, there);
+    ActionRow(p, twice, G_TAP2, there);
+    p.Hint(HighlightNote(*keys, one));
+  } else if (u.key == 1) {
+    p.Headline(Tr(L"Back", L"Zurück"));
+    ActionRow(p, press, G_BACK, there);
+    ActionRow(p, twice, G_BACK2, there);
+    ActionRow(p, hold, G_BACK_HOLD, there);
+    p.Headline(Tr(L"Next", L"Weiter"));
+    ActionRow(p, press, G_NEXT, there);
+    ActionRow(p, twice, G_NEXT2, there);
+    ActionRow(p, hold, G_NEXT_HOLD, there);
+    p.Hint(PagingNote(*keys));
+  } else {
+    const bool has = h->HasActionButton(SPOTLIGHT_2);
+    ActionRow(p, press, G_ACTION, has);
+    ActionRow(p, twice, G_ACTION2, has);
+    p.Info(hold, Tr(L"Real laser", L"Echter Laser"), p.w - 2 * kPad - kPopUp + 8);
+    p.Hint(Tr(L"The remote does the laser itself. Never point it at eyes.",
+              L"Den Laser schaltet der Spotlight selbst. Nie auf Augen richten."));
+  }
+  // As tall as the fullest one, so that nothing jumps when another button is chosen.
+  p.End(one ? 408 : 432);
+  const CGFloat bottom = p.y;
+
+  // Left: the remote, live.
+  p.x = kMargin;
+  p.w = kLeftCol;
+  p.y = top;
+  if (!single) {
+    NSSegmentedControl* c = p.Segments({L"Spotlight 1", L"Spotlight 2"}, kLeftCol, [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
+      s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
+      Changed();
+    });
+    Page::Name(c, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), L"", L"model");
+    [c setFrameOrigin:NSMakePoint(p.x, p.y)];
+    [p.view_ addSubview:c];
+    p.y += c.frame.size.height + 10;
+  }
+  FLGroup* left = p.Begin();
+  p.End(NSMaxY(right.frame) - p.y);
+  p.Note(std::to_wstring(u.key));
+  if (p.dry) return;
+  FLRemote* r = [[FLRemote alloc] initWithFrame:left.bounds];
+  r.host = h;
+  r.model = model;
+  r.key = u.key;
+  r.picked = ^(int k) {
+    if (!g_ui || g_ui->key == k) return;
+    g_ui->key = k;
+    g_ui->capture = -1;
+    Refresh();
+  };
+  r.identifier = @"remote";
+  r.toolTip = Ns(Tr(L"Click a button to set it up", L"Klick auf eine Taste, um sie einzustellen"));
+  [left addSubview:r];
+  p.live.push_back([r] { [r look]; });
+  p.sync.push_back([r] { r.needsDisplay = YES; });  // the lines below depend on the settings
+  p.y = bottom;
+}
+
+void EffectsPage(Page& p, bool single) {
+  Ui& u = *g_ui;
+  Settings& s = u.host->Prefs();
+  const Effect fx = u.fx;
+  p.Begin();
+  p.Wide(p.Tiles(p.w - 2 * kPad, false, L"", L"fx", [] { return g_ui->fx; }, [](Effect e) {
+    g_ui->fx = e;
+    Refresh();
+  }), 12, 12);
+  p.End();
+  p.Section(std::wstring(EffectName(fx)) + L" · " + EffectUse(s, fx, single ? int(u.model) : -1));
+  p.Begin();
+  if (const ColorOption c = EffectColors(fx); c.field) p.Swatches(c, L"color");
+  int i = 0;
+  for (const SliderOption& o : EffectSliders(fx)) p.Slider(o, true, L"slider." + std::to_wstring(i++));
+  for (const ToggleOption& o : EffectToggles(fx)) p.Toggle(o, L"toggle");
+  p.Hint(EffectNote(fx));
+  // If a button has the magnifier, it already stands at the top.
+  const MacPermission screen = MacPermission::ScreenRecording;
+  if (fx == Effect::Magnifier && !u.host->Allowed(screen) && !Missed(screen)) PermissionRow(p, screen, true);
+  p.End();
+  NSButton* show = p.Button(Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"), [fx] { g_ui->host->TryEffect(fx); });
+  Page::Name(show, Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"),
+             Tr(L"Press again, or Esc, to end it", L"Nochmal drücken oder Esc beendet es"), L"try");
+  show.toolTip = show.accessibilityHelp;
+  NSButton* reset = p.Button(Tr(L"Reset", L"Zurücksetzen"), [&s, fx] {
+    ResetEffect(s, fx);
+    Changed();
+  });
+  Page::Name(reset, Tr(L"Reset", L"Zurücksetzen"), EffectName(fx), L"reseteffect");
+  [show setFrameOrigin:NSMakePoint(p.x, p.y)];
+  [reset setFrameOrigin:NSMakePoint(NSMaxX(show.frame) + 10, p.y)];
+  [p.view_ addSubview:show];
+  [p.view_ addSubview:reset];
+  p.y += show.frame.size.height + 14;
+}
+
+void PointerPage(Page& p) {
+  MacUiHost* h = g_ui->host;
+  p.Section(Tr(L"Movement", L"Bewegung"));
+  p.Begin();
+  const bool any = h->RemoteConnected(SPOTLIGHT_1) || h->RemoteConnected(SPOTLIGHT_2);
+  if (!any || h->HasPointerSpeed()) p.Slider(SpeedSlider(), h->HasPointerSpeed(), L"speed");
+  int i = 0;
+  for (const ToggleOption& o : MovementToggles()) p.Toggle(o, L"movement." + std::to_wstring(i++));
+  p.End();
+  p.Section(Tr(L"While an effect is on", L"Während ein Effekt läuft"));
+  p.Begin();
+  i = 0;
+  for (ToggleOption o : RunningToggles()) {
+    const bool can = o.field != &Settings::hideCursor || h->CanHidePointer();
+    if (!can) o.sub = Tr(L"This macOS does not allow it", L"Dieses macOS lässt es nicht zu");
+    p.Toggle(o, L"running." + std::to_wstring(i++), can);
+  }
+  p.End();
+}
+
+void TalkPage(Page& p) {
+  MacUiHost* h = g_ui->host;
+  Settings& s = h->Prefs();
+  p.Section(Tr(L"Timer", L"Timer"));
+  p.Begin();
+  p.Toggle(TimerToggle(), L"timerOn");
+  int i = 0;
+  for (const SliderOption& o : TimerSliders()) p.Slider(o, true, L"timer." + std::to_wstring(i++));
+  NSButton* start = p.Button(h->TimerRunning() ? Tr(L"Stop", L"Stoppen") : Tr(L"Start now", L"Jetzt starten"), [] {
+    g_ui->host->ToggleTimer();
+    Refresh();
+  });
+  NSTextField* line = nil;
+  p.Row(Tr(L"Vibrates twice as a reminder, four times at the end", L"Vibriert zweimal zur Erinnerung, viermal am Ende"), h->TimerLine(), start,
+        L"timer", nil, &line);
+  line.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+  auto show = [line, h] {
+    NSString* now = Ns(h->TimerLine());
+    if (![line.stringValue isEqual:now]) line.stringValue = now;
+  };
+  p.live.push_back(show);
+  p.sync.push_back(show);
+  p.Row(Tr(L"Show on your own screen", L"Auf deinem Bildschirm zeigen"),
+        Tr(L"With two screens, never to the audience", L"Bei zwei Bildschirmen, nie auf der Leinwand"),
+        p.Segments(OwnScreenNames(), 0, [&s] { return s.ownScreen; }, [&s](int v) {
+          s.ownScreen = v;
+          Changed();
+        }), L"ownScreen");
+  p.End();
+
+  p.Section(Tr(L"Take a breath", L"Durchatmen"));
+  p.Begin();
+  NSButton* go = p.Button(h->BreathMs() >= 0 ? Tr(L"Stop", L"Stoppen") : Tr(L"Start", L"Starten"), [] {
+    g_ui->host->ToggleBreath();
+    Refresh();
+  });
+  if (p.dry) return;
+  FLBreath* b = [[FLBreath alloc] initWithFrame:NSMakeRect(0, 0, 84, 84)];
+  NSView* box = [[FLFlipped alloc] initWithFrame:NSMakeRect(0, 0, p.w - 2 * kPad, 84)];
+  const CGFloat tx = 84 + 18, room = box.frame.size.width - tx - go.frame.size.width - 14;
+  NSTextField* now = Label(L"X", Body(), NSColor.labelColor);
+  NSTextField* sub = Label(Tr(L"75 seconds. Two pulses: breathe in, one: out.", L"75 Sekunden. Zweimal vibrieren: einatmen, einmal: aus."),
+                           Small(), NSColor.secondaryLabelColor);
+  Place(now, tx, 24, room);
+  Place(sub, tx, 43, room);
+  [go setFrameOrigin:NSMakePoint(box.frame.size.width - go.frame.size.width, round((84 - go.frame.size.height) / 2))];
+  for (NSView* v in @[ b, now, sub, go ]) [box addSubview:v];
+  Page::Name(go, Tr(L"Take a breath", L"Durchatmen"), L"", L"breath");
+  p.Wide(box, 14, 14);
+  auto breathe = [b, now, h] {
+    const double ms = h->BreathMs();
+    const Breath::Phase at = Breath::At(ms).phase;
+    b.ms = ms;
+    NSString* text = Ns(at == Breath::Ready  ? Tr(L"Get ready…", L"Gleich geht es los …")
+                        : at == Breath::In   ? Tr(L"Breathe in", L"Einatmen")
+                        : at == Breath::Hold ? Tr(L"Hold", L"Halten")
+                        : at == Breath::Out  ? Tr(L"Breathe out", L"Ausatmen")
+                                             : Tr(L"Calm down before the talk", L"Vor dem Vortrag zur Ruhe kommen"));
+    if ([now.stringValue isEqual:text]) return;
+    now.stringValue = text;
+    now.font = ms >= 0 ? Head() : Body();
+  };
+  breathe();
+  p.live.push_back(breathe);
+  p.sync.push_back(breathe);
+  p.End();
+}
+
+void GeneralPage(Page& p, bool single) {
+  MacUiHost* h = g_ui->host;
+  Settings& s = h->Prefs();
+  const bool one = g_ui->model == SPOTLIGHT_1;
+  bool missing = false;
+  for (MacPermission m : kPermissions) missing |= Missed(m);
+  missing |= h->NeedsRestart();
+  if (missing) Permissions(p, true);  // first of all
+
+  p.Section(Tr(L"Vibration in the remote", L"Vibration im Spotlight"));
+  p.Begin();
+  p.Row(Tr(L"Vibrate", L"Vibrieren"), L"", p.Segments(VibrateNames(), 0, [&s] { return int(s.haptics); }, [&s](int i) {
+    s.haptics = HapticMode(i);
+    Changed();
+  }), L"haptics");
+  // The Spotlight 2 only vibrates softly even at full strength: nothing to choose there.
+  if (!single || one) p.Slider(StrengthSlider(), true, L"strength", single ? L"" : Tr(L"Spotlight 1 only", L"Nur Spotlight 1"));
+  p.Slider({Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, kAlarmSteps, &Settings::alarmAt, AlarmText, Effect::None, 1}, true, L"alarm",
+           Tr(L"Vibrates four times, once", L"Vibriert viermal, danach wieder aus"), [&s] { return AlarmStep(s.alarmAt); },
+           [&s](int v) { s.alarmAt = AlarmFromStep(v); });
+  p.Toggle(BatteryToggle(), L"battery");
+  p.End();
+
+  p.Section(L"Freelight");
+  p.Begin();
+  p.Toggle(PauseToggle(), L"paused");
+  const std::wstring note = h->AutostartNote();
+  p.Toggle(Tr(L"Start at login", L"Beim Anmelden starten"),
+           note.empty() ? Tr(L"Runs quietly in the menu bar", L"Läuft unauffällig in der Menüleiste") : note, L"autostart",
+           [h] { return h->Autostart(); }, [h](bool on) {
+             h->SetAutostartPref(on);
+             Refresh();
+           });
+  p.Row(Tr(L"Factory settings", L"Werkseinstellungen"),
+        Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"),
+        p.Button(Tr(L"Reset…", L"Zurücksetzen …"), [] {
+          [SettingsResetQuestion() beginSheetModalForWindow:g_ui->window completionHandler:^(NSModalResponse answer) {
+            SettingsResetAnswer(answer);
+          }];
+        }), L"reset");
+  p.End();
+  if (!missing) Permissions(p, true);
+}
+
+void HelpPage(Page& p) {
+  const bool one = g_ui->model == SPOTLIGHT_1;
+  p.Section(one ? Tr(L"With the Spotlight 1", L"Mit dem Spotlight 1") : Tr(L"With the Spotlight 2", L"Mit dem Spotlight 2"));
+  p.Begin();
+  for (const auto& line : ButtonList(g_ui->host->Prefs().keys[g_ui->model], one, MacActionText)) p.Info(line.first, line.second, 250);
+  p.End();
+  p.Begin();
+  p.Row(Tr(L"A button does not react?", L"Eine Taste reagiert nicht?"),
+        Tr(L"The log says what Freelight hears of the remote. Nothing you type is in it.",
+           L"Im Protokoll steht, was Freelight vom Spotlight hört. Was du tippst, steht nicht darin."),
+        p.Button(Tr(L"Show the log", L"Protokoll zeigen"), [] { g_ui->host->OpenLogFolder(); }), L"log");
+  p.End();
+}
+
+Page BuildPage(bool dry) {
+  Ui& u = *g_ui;
+  Page p(dry);
+  // Only one remote is there: show that one. The switch is for both, or none yet.
+  const bool has1 = u.host->RemoteConnected(SPOTLIGHT_1), has2 = u.host->RemoteConnected(SPOTLIGHT_2);
+  const bool single = has1 != has2;
+  if (single) u.model = has1 ? SPOTLIGHT_1 : SPOTLIGHT_2;
+  if (u.model == SPOTLIGHT_1 && u.key == 2) u.key = 0;              // it has no action button
+  if (u.capture >= 0 && u.captureModel != u.model) u.capture = -1;  // that remote has gone
+  p.shape = std::to_wstring(u.pane) + L" " + std::to_wstring(u.model) + L" " + std::to_wstring(int(u.fx)) + L"\n";
+  if (u.pane != PANE_GENERAL) Permissions(p, false);
+  switch (u.pane) {
+    case PANE_BUTTONS: ButtonsPage(p, single); break;
+    case PANE_EFFECTS: EffectsPage(p, single); break;
+    case PANE_POINTER: PointerPage(p); break;
+    case PANE_TALK: TalkPage(p); break;
+    case PANE_GENERAL: GeneralPage(p, single); break;
+    default: HelpPage(p); break;
+  }
+  p.view_.frame = NSMakeRect(0, 0, kWidth, p.y + kMargin - 14);
+  return p;
+}
+
+// ---------------------------------------------------------------- the window
+void ShowStatus() {
+  Ui& u = *g_ui;
+  const int level = u.host->StatusLevel();
+  u.dot.image = Symbol(level == 1 ? @"checkmark.circle.fill" : level == 2 ? @"exclamationmark.triangle.fill" : @"magnifyingglass", 12);
+  u.dot.contentTintColor = level == 1 ? NSColor.systemGreenColor : level == 2 ? NSColor.systemOrangeColor : NSColor.secondaryLabelColor;
+  u.status.stringValue = Ns(u.host->StatusLine());
+  u.status.toolTip = u.status.stringValue;
+}
+
+// The page as tall as it needs to be; it only scrolls if the screen is too small.
+void Fit(bool animate) {
+  Ui& u = *g_ui;
+  NSWindow* w = u.window;
+  NSScreen* screen = w.screen ?: NSScreen.mainScreen;
+  const CGFloat chrome = [w frameRectForContentRect:NSMakeRect(0, 0, kWidth, 0)].size.height;
+  const CGFloat most = screen ? screen.visibleFrame.size.height - chrome - kFooter : 2000;
+  const CGFloat want = std::min(u.page.frame.size.height, std::max(most, CGFloat(300)));
+  NSRect f = [w frameRectForContentRect:NSMakeRect(0, 0, kWidth, want + kFooter)];
+  f.origin = NSMakePoint(w.frame.origin.x, NSMaxY(w.frame) - f.size.height);
+  if (screen && w.visible) f.origin.y = std::max(f.origin.y, screen.visibleFrame.origin.y);
+  if (NSEqualRects(f, w.frame)) return;
+  if (!animate || !w.visible || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return [w setFrame:f display:YES];
+  // Not setFrame:display:animate:, which would make the spotlight wait until it is done.
+  [NSAnimationContext runAnimationGroup:^(NSAnimationContext* c) {
+    c.duration = 0.2;
+    [w.animator setFrame:f display:YES];
+  }];
+}
+
+NSView* Find(NSView* in, NSString* id) {
+  if ([in.identifier isEqual:id]) return in;
+  for (NSView* v in in.subviews)
+    if (NSView* f = Find(v, id)) return f;
+  return nil;
+}
+
+// A page that is no longer shown. Its controls and what they do hold on to each other.
+void Forget(NSView* v) {
+  if ([v isKindOfClass:NSControl.class])
+    if (FLAction* a = ((NSControl*)v).target; [a isKindOfClass:FLAction.class]) a.what = nullptr;
+  for (NSView* s in v.subviews) Forget(s);
+}
+
+void Take(Page& p, bool animate) {
+  Ui& u = *g_ui;
+  NSResponder* first = u.window.firstResponder;
+  NSString* focus = [first isKindOfClass:NSView.class] ? ((NSView*)first).identifier : nil;
+  NSView* old = u.page;
+  const NSPoint at = u.scroll.contentView.bounds.origin;
+  const bool same = p.shape.substr(0, p.shape.find(L' ')) == u.shape.substr(0, u.shape.find(L' '));
+  u.page = p.view_;
+  u.sync = std::move(p.sync);
+  u.live = std::move(p.live);
+  u.shape = std::move(p.shape);
+  u.scroll.documentView = u.page;
+  Fit(animate);
+  [u.scroll.contentView scrollToPoint:same ? at : NSZeroPoint];
+  [u.scroll reflectScrolledClipView:u.scroll.contentView];
+  [u.window recalculateKeyViewLoop];
+  if (u.capture >= 0) focus = Ns(L"act." + std::to_wstring(u.capture) + L".key");
+  else if ([focus hasSuffix:@".key"]) focus = [focus substringToIndex:focus.length - 4];  // back to its menu
+  if (NSView* v = focus ? Find(u.page, focus) : nil) [u.window makeFirstResponder:v];
+  if (old) dispatch_async(dispatch_get_main_queue(), ^{
+    Forget(old);  // only now: a control in it may be in the middle of telling us about a click
+  });
+}
+
+void Refresh() {
+  Ui& u = *g_ui;
+  if (u.applying) return;
+  ShowStatus();
+  if (u.busy > 0) {
+    u.stale = true;
+  } else {
+    u.stale = false;
+    if (BuildPage(true).shape != u.shape) {
+      Page p = BuildPage(false);
+      return Take(p, true);
+    }
+  }
+  for (const auto& f : u.sync) f();
+}
+
+void ShowPane(int pane) {
+  Ui& u = *g_ui;
+  u.pane = (pane + PANE_COUNT) % PANE_COUNT;
+  u.capture = -1;
+  u.busy = 0;
+  EndPreview();
+  u.window.title = Ns(PaneName(u.pane));
+  u.window.toolbar.selectedItemIdentifier = Ns(L"pane." + std::to_wstring(u.pane));
+  Settings& s = u.host->Prefs();
+  if (s.pane != u.pane) {
+    s.pane = u.pane;
+    Changed();
+  } else {
+    Refresh();
+  }
+}
+
+// What a press on the remote types is meant for the slides, not for this window.
+bool FromRemote(NSEvent* e) {
+  if (e.type != NSEventTypeKeyDown && e.type != NSEventTypeKeyUp) return false;
+  if (CGEventRef c = e.CGEvent)
+    if (CGEventGetIntegerValueField(c, kCGEventSourceUserData) == int64_t(FREELIGHT_KEY)) return true;
+  const unsigned short k = e.keyCode;
+  const bool paging = k == 0x7B || k == 0x7C || k == 0x74 || k == 0x79;  // left, right, page up and down
+  return paging && ((g_ui->host->RemoteButtons(SPOTLIGHT_1) | g_ui->host->RemoteButtons(SPOTLIGHT_2)) & (BTN_BACK | BTN_NEXT));
+}
+
+void MakeWindow(MacUiHost* host) {
+  g_ui = new Ui();
+  Ui& u = *g_ui;
+  u.host = host;
+  u.pane = Clamp(host->Prefs().pane, 0, PANE_COUNT - 1);
+  u.model = Model(Clamp(host->Prefs().model, 0, MODEL_COUNT - 1));  // the one shown last, unless only the other is there
+  u.owner = [[FLSettingsOwner alloc] init];
+  // Without the buttons for the Dock and for full size, as settings windows have it.
+  u.window = [[FLSettingsWindow alloc] initWithContentRect:NSMakeRect(0, 0, kWidth, 500)
+                                                 styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:YES];
+  NSWindow* w = u.window;
+  w.releasedWhenClosed = NO;
+  w.restorable = NO;
+  w.delegate = u.owner;
+  // Where the user is now, also above a program that fills the screen.
+  w.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+  w.animationBehavior = NSWindowAnimationBehaviorDocumentWindow;
+  NSToolbar* t = [[NSToolbar alloc] initWithIdentifier:@"settings"];
+  t.delegate = u.owner;
+  t.allowsUserCustomization = NO;
+  t.displayMode = NSToolbarDisplayModeIconAndLabel;
+  w.toolbarStyle = NSWindowToolbarStylePreference;
+  w.toolbar = t;
+
+  NSView* root = w.contentView;
+  const NSRect b = root.bounds;
+  u.scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, kFooter, b.size.width, b.size.height - kFooter)];
+  u.scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  u.scroll.drawsBackground = NO;
+  u.scroll.hasVerticalScroller = YES;
+  u.scroll.autohidesScrollers = YES;
+  u.scroll.scrollerStyle = NSScrollerStyleOverlay;  // does not take room from the page
+  [root addSubview:u.scroll];
+
+  NSBox* line = [[NSBox alloc] initWithFrame:NSMakeRect(0, kFooter - 1, b.size.width, 1)];
+  line.boxType = NSBoxSeparator;
+  line.autoresizingMask = NSViewWidthSizable;
+  [root addSubview:line];
+  NSTextField* saved = [NSTextField labelWithString:Ns(std::wstring(Tr(L"Saved automatically", L"Wird sofort gespeichert")) + L" · " +
+                                                       Tr(L"Version ", L"Version ") + APP_VERSION)];
+  saved.font = Small();
+  saved.textColor = NSColor.secondaryLabelColor;
+  [saved sizeToFit];
+  const CGFloat sw = saved.frame.size.width, sh = saved.frame.size.height;
+  saved.frame = NSMakeRect(kWidth - kMargin - sw, round((kFooter - 1 - sh) / 2), sw, sh);
+  [root addSubview:saved];
+  u.dot = [[NSImageView alloc] initWithFrame:NSMakeRect(kMargin, round((kFooter - 1 - 16) / 2), 16, 16)];
+  u.dot.accessibilityElement = NO;
+  [root addSubview:u.dot];
+  u.status = [NSTextField labelWithString:@"X"];
+  u.status.font = [NSFont systemFontOfSize:12];
+  u.status.lineBreakMode = NSLineBreakByTruncatingTail;
+  u.status.identifier = @"status";
+  [u.status sizeToFit];
+  const CGFloat th = u.status.frame.size.height;
+  u.status.frame = NSMakeRect(kMargin + 20, round((kFooter - 1 - th) / 2), kWidth - 2 * kMargin - 20 - sw - 16, th);
+  [root addSubview:u.status];
+
+  BuildPage(true);  // finds out which remote is shown
+  if (const Effect light = host->Prefs().keys[u.model].light; light != Effect::None) u.fx = light;
+  Page p = BuildPage(false);
+  w.title = Ns(PaneName(u.pane));
+  t.selectedItemIdentifier = Ns(L"pane." + std::to_wstring(u.pane));
+  ShowStatus();
+  Take(p, false);
+  w.initialFirstResponder = nil;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- Objective-C side
+@implementation FLAction
+- (void)run:(id)sender {
+  if (!g_ui) return;
+  const std::function<void()> f = self.what;  // the page may be gone before it returns
+  if (f) f();
+}
+@end
+
+@implementation FLSettingsWindow
+- (void)sendEvent:(NSEvent*)e {
+  if (g_ui && FromRemote(e)) return;
+  [super sendEvent:e];
+}
+- (BOOL)performKeyEquivalent:(NSEvent*)e {
+  if (!g_ui || g_ui->capture >= 0) return [super performKeyEquivalent:e];
+  const NSEventModifierFlags m = e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift);
+  if (e.keyCode == 0x30 && (m & ~NSEventModifierFlagShift) == NSEventModifierFlagControl) {  // Ctrl+Tab: the next page
+    ShowPane(g_ui->pane + (m & NSEventModifierFlagShift ? -1 : 1));
+    return YES;
+  }
+  if (m == NSEventModifierFlagCommand) {
+    if ([e.charactersIgnoringModifiers isEqual:@"w"]) {
+      [self performClose:nil];
+      return YES;
+    }
+    if ([e.charactersIgnoringModifiers isEqual:@","]) return YES;  // it is open
+  }
+  return [super performKeyEquivalent:e];
+}
+- (void)cancelOperation:(id)sender {  // Esc
+  [self performClose:nil];
+}
+- (void)keyDown:(NSEvent*)e {
+  if (e.keyCode == 0x35) return [self cancelOperation:nil];
+  [super keyDown:e];
+}
+@end
+
+@implementation FLSettingsOwner
+- (NSArray<NSToolbarItemIdentifier>*)toolbarAllowedItemIdentifiers:(NSToolbar*)t {
+  NSMutableArray* a = [NSMutableArray array];
+  for (int i = 0; i < PANE_COUNT; ++i) [a addObject:Ns(L"pane." + std::to_wstring(i))];
+  return a;
+}
+- (NSArray<NSToolbarItemIdentifier>*)toolbarDefaultItemIdentifiers:(NSToolbar*)t {
+  return [self toolbarAllowedItemIdentifiers:t];
+}
+- (NSArray<NSToolbarItemIdentifier>*)toolbarSelectableItemIdentifiers:(NSToolbar*)t {
+  return [self toolbarAllowedItemIdentifiers:t];
+}
+- (NSToolbarItem*)toolbar:(NSToolbar*)t itemForItemIdentifier:(NSToolbarItemIdentifier)id willBeInsertedIntoToolbar:(BOOL)flag {
+  NSToolbarItem* i = [[NSToolbarItem alloc] initWithItemIdentifier:id];
+  const int p = [id substringFromIndex:5].intValue;
+  i.label = Ns(PaneName(p));
+  i.image = [NSImage imageWithSystemSymbolName:PaneSymbol(p) accessibilityDescription:i.label];
+  i.target = self;
+  i.action = @selector(pane:);
+  i.tag = p;
+  return i;
+}
+- (void)pane:(NSToolbarItem*)i {
+  if (g_ui) ShowPane(int(i.tag));
+}
+// Another window has the keyboard now: a key that is pressed there is not meant for us.
+- (void)windowDidResignKey:(NSNotification*)n {
+  if (g_ui) EndCapture();
+}
+- (void)windowWillClose:(NSNotification*)n {
+  if (!g_ui) return;
+  EndPreview();
+  Ui* u = g_ui;
+  g_ui = nullptr;
+  u->window.delegate = nil;
+  // macOS leaves an app without windows in front. Whoever was there before gets the keyboard back.
+  if (NSApp.active && u->before && !u->before.terminated) {
+    if (@available(macOS 14.0, *)) {
+      [NSApp yieldActivationToApplication:u->before];
+      [u->before activateFromApplication:NSRunningApplication.currentApplication options:0];
+    } else {
+      [u->before activateWithOptions:0];
+    }
+  }
+  dispatch_async(dispatch_get_main_queue(), ^{
+    Forget(u->page);  // only now: the window may be in the middle of a click
+    delete u;
+  });
+}
+@end
+
+// ---------------------------------------------------------------- outside
+// Does a button of a connected remote show it, or has it been tried?
+bool WantsMagnifier(MacUiHost* host) {
+  if (host->MagnifierMissing()) return true;
+  const Settings& s = host->Prefs();
+  for (Model m : {SPOTLIGHT_2, SPOTLIGHT_1}) {
+    if (!host->RemoteConnected(m)) continue;
+    const KeyPrefs& k = s.keys[m];
+    if (k.light == Effect::Magnifier || (m == SPOTLIGHT_2 && k.second == Effect::Magnifier)) return true;
+    for (int g = 0; g < (m == SPOTLIGHT_1 ? int(G_ACTION) : int(G_COUNT)); ++g)
+      if (HoldEffect(k.act[g]) == Effect::Magnifier) return true;
+  }
+  return false;
+}
+
+NSAlert* SettingsResetQuestion() {
+  NSAlert* a = [[NSAlert alloc] init];
+  a.alertStyle = NSAlertStyleWarning;
+  a.messageText = Ns(Tr(L"Go back to the factory settings?", L"Auf Werkseinstellungen zurücksetzen?"));
+  a.informativeText = Ns(Tr(L"Your buttons, effects, colours, timer and vibration are lost. This cannot be undone.",
+                            L"Deine Tasten, Effekte, Farben, der Timer und die Vibration gehen verloren. "
+                            L"Das lässt sich nicht rückgängig machen."));
+  NSButton* reset = [a addButtonWithTitle:Ns(Tr(L"Reset", L"Zurücksetzen"))];
+  NSButton* cancel = [a addButtonWithTitle:Ns(Tr(L"Cancel", L"Abbrechen"))];
+  reset.hasDestructiveAction = YES;
+  reset.keyEquivalent = @"";  // Return must not do it
+  cancel.keyEquivalent = @"\033";
+  return a;
+}
+
+void SettingsResetAnswer(NSModalResponse answer) {
+  if (!g_ui || answer != NSAlertFirstButtonReturn) return;
+  g_ui->host->ResetSettings();
+  if (g_ui) Refresh();
+}
+
+NSWindow* MakeSettingsWindow(MacUiHost* host) {
+  if (!g_ui) MakeWindow(host);
+  return g_ui->window;
+}
+
+void ShowSettingsWindow(MacUiHost* host) {
+  NSRunningApplication* front = NSWorkspace.sharedWorkspace.frontmostApplication;
+  const bool fresh = !g_ui;
+  NSWindow* w = MakeSettingsWindow(host);
+  if (front && ![front isEqual:NSRunningApplication.currentApplication]) g_ui->before = front;
+  if (fresh) {
+    // On the screen with the pointer, a little above the middle.
+    NSScreen* s = NSScreen.mainScreen;
+    for (NSScreen* o in NSScreen.screens)
+      if (NSMouseInRect(NSEvent.mouseLocation, o.frame, NO)) s = o;
+    const NSRect v = s.visibleFrame;
+    const NSSize z = w.frame.size;
+    [w setFrameOrigin:NSMakePoint(round(NSMidX(v) - z.width / 2), round(std::max(v.origin.y, NSMinY(v) + (v.size.height - z.height) * 0.6)))];
+  } else {
+    Refresh();
+  }
+  // The user has just asked for it, in our menu or by starting the app once more.
+  [NSApp activateIgnoringOtherApps:YES];
+  [w makeKeyAndOrderFront:nil];
+  [w orderFrontRegardless];
+  Fit(false);
+}
+
+void RefreshSettingsWindow() {
+  if (g_ui) Refresh();
+}
+
+void RepaintSettingsWindow() {
+  if (!g_ui) return;
+  for (const auto& f : g_ui->live) f();
+}
+
+void CloseSettingsWindow() {
+  if (!g_ui) return;
+  if (NSWindow* sheet = g_ui->window.attachedSheet) [g_ui->window endSheet:sheet];
+  [g_ui->window close];
+}
