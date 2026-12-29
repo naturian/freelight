@@ -130,9 +130,10 @@ void Settings::Load() {
     // Older versions stored the action button as a number.
     static const KeyAction old[] = {KeyAction::Default, KeyAction::NextEffect, KeyAction::BlackScreen,
                                     KeyAction::ClearDrawing};
+    const int number = GetInt(sec, L"ActionButton", -1, p);
     for (int g = 0; g < G_COUNT; ++g) {
       const KeyAction fallback =
-          g == G_ACTION2 ? old[Clamp(GetInt(sec, L"ActionButton", 0, p), 0, 3)] : dk.act[g];
+          g == G_ACTION2 && number >= 0 ? old[Clamp(number, 0, 3)] : dk.act[g];
       k.act[g] = action(kGestureKeys[g], fallback);
     }
   }

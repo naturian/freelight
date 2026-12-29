@@ -37,18 +37,28 @@ int main() {
   // timer: one letter per alert
   TalkTimer t;
   const double M = 60000;
-  auto run = [&](double from, double to) {
+  auto run = [&](double from, double to, bool showing = true) {
     for (double at = from; at <= to; at += 500)
-      if (const auto a = t.Tick(at)) log += (a == TalkTimer::End ? "E" : "R") + std::to_string(int(at / M)) + " ";
+      if (const auto a = t.Tick(at, showing)) log += (a == TalkTimer::End ? "E" : a == TalkTimer::Gone ? "G" : "R") + std::to_string(int(at / M)) + " ";
   };
   run(0, 5 * M); is("timer off: silent", "");
-  t.Set(30, 5, 1, 0); t.Start(0); run(0, 40 * M); is("reminders and the end, once each", "R25 R29 E30 ");
-  t.Set(10, 0, 0, 0); t.Start(0); run(0, 20 * M); is("only the end", "E10 ");
-  t.Set(5, 5, 10, 0); t.Start(0); run(0, 6 * M); is("reminders longer than the talk", "E5 ");
-  t.Set(60, 5, 0, 0); t.Start(0); run(0, 20 * M); t.Set(23, 5, 0, 20 * M); run(20 * M, 30 * M);
+  t.Set(30, 5, 1, 0); t.Start(0, true); run(0, 40 * M); is("reminders and the end, once each", "R25 R29 E30 ");
+  t.Set(10, 0, 0, 0); t.Start(0, true); run(0, 20 * M); is("only the end", "E10 ");
+  t.Set(5, 5, 10, 0); t.Start(0, true); run(0, 6 * M); is("reminders longer than the talk", "E5 ");
+  t.Set(60, 5, 0, 0); t.Start(0, true); run(0, 20 * M); t.Set(23, 5, 0, 20 * M); run(20 * M, 30 * M);
   is("shortened while running: no false reminder", "E23 ");
-  t.Set(30, 5, 0, 0); t.Start(0); run(0, M); run(50 * M, 51 * M); is("the PC slept through it", "E50 ");
+  t.Set(30, 5, 0, 0); t.Start(0, true); run(0, M); run(50 * M, 51 * M); is("the PC slept through it", "E50 ");
   t.Stop(); run(0, 40 * M); is("stopped", "");
+  auto next = [&](double at, bool showing = true) { log += t.Next(at, showing) ? "start " : "- "; };
+  TalkTimer fresh;
+  t = fresh; next(0, false); next(0); next(M); is("starts with the first Next in a presentation", "- start - ");
+  t.Stop(); next(2 * M); is("stopped by hand: stays off in this presentation", "- ");
+  run(2 * M, 10 * M, false); next(20 * M); is("... but not in the next one", "start ");
+  run(20 * M, 23 * M); run(23 * M, 30 * M, false); next(33 * M); is("closed after a rehearsal: new timer for the talk", "G26 start ");
+  run(33 * M, 40 * M); run(40 * M, 42 * M, false); run(42 * M, 70 * M); is("a short break in between changes nothing", "R58 E63 ");
+  t = fresh; t.Start(0, false); run(0, 60 * M, false); is("by hand without a presentation", "R25 E30 G40 ");
+  t = fresh; t.Start(0, false); run(0, 5 * M, false); run(5 * M, 20 * M); next(20 * M); run(20 * M, 40 * M, false);
+  is("by hand before the presentation: ends with it", "- G23 ");
   // breathing: phases in order, and never a jump in size
   float size = 0, jump = 0;
   int last = -1;

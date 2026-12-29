@@ -44,6 +44,7 @@ enum : UINT_PTR {
   TIMER_TALK,
   TIMER_BREATH,
   TIMER_BUZZ,
+  TIMER_BUZZ_END,
   TIMER_FEEL,
 };
 
@@ -162,6 +163,7 @@ struct Remote {
   KeyAction repeat = KeyAction::Default;
   // Set by a press: holding the highlight button shows this instead of the usual effect.
   Effect holdFx = Effect::None;
+  Effect usual = Effect::None;  // the usual effect, to notice when it is changed in Settings
 
   // The light press, when it is left to the remote: it is held while the remote moves the
   // pointer (its gyro reports constantly while the button is down).
@@ -194,7 +196,7 @@ class App : public UiHost {
   bool RemoteConnected(Model m) override { return r_[m].p.Connected(); }
   std::wstring TimerLine() override;
   bool TimerRunning() override { return talk_.Running(); }
-  void ToggleTimer() override { talk_.Running() ? StopTimer() : StartTimer(true); }
+  void ToggleTimer() override { talk_.Running() ? StopTimer() : StartTimer(); }
   double BreathMs() override { return breathStart_ < 0 ? -1 : NowMs() - breathStart_; }
   void ToggleBreath() override;
   void ResetSettings(HWND owner) override;
@@ -224,11 +226,13 @@ class App : public UiHost {
   void ShowNav(Remote& r, LPARAM bits);
   void Do(Remote& r, KeyAction a);
   void ArmLens();
-  void StartTimer(bool byHand);
+  void StartTimer();
+  void TimerStarted();
   void StopTimer();
   void OnTalkTick();
   void OnBreathTick();
   void StopBreath();
+  void OnSlideButton(bool next);
   void Buzz(int pulses, uint8_t wave = kWaveSharp);
   void NextPulse();
   void OnRawInput(HRAWINPUT h);
@@ -250,12 +254,12 @@ class App : public UiHost {
   Remote r_[MODEL_COUNT] = {Remote(SPOTLIGHT_2), Remote(SPOTLIGHT_1)};
 
   TalkTimer talk_;
-  bool timerByHand_ = false;  // not started by a presentation, so it does not end with one
   int talkShown_ = 0;         // minute shown in the tray
   double breathStart_ = -1, breathEnd_ = -1e9;
   Breath::Phase breathPhase_ = Breath::Done;
   int pulses_ = 0;            // still to send
   uint8_t pulseWave_ = 0;
+  double buzzUntil_ = -1;     // vibration stays on in the remote for the pulses
   int feltStrength_ = -1;     // vibration strength the remote last demonstrated
   double screenChanged_ = -1e9;  // when a key or click last changed what is on the screen
   int keyLogs_ = 0;
@@ -289,7 +293,6 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS*) {
 
 int App::Run(HINSTANCE inst, bool background, Effect demo) {
   inst_ = inst;
-  AdoptLimelightSettings();
   s_.Load();
   feltStrength_ = s_.hapticStrength;
   talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
@@ -493,7 +496,8 @@ Presenter::Config App::PresenterConfig(Model m) const {
     c.holdFromMotion = oneFromMotion_;
   }
   // "Never" is about presses: the timer and the breathing exercise need the vibration.
-  c.hapticEnabled = s_.haptics != HapticMode::Off || s_.timerOn || talk_.Running() || breathStart_ >= 0;
+  c.hapticEnabled = s_.haptics != HapticMode::Off || s_.timerOn || talk_.Running() || breathStart_ >= 0 ||
+                    NowMs() < buzzUntil_;
   c.hapticLevel = s_.hapticStrength;
   c.pressure = s_.pressure;
   c.lightFromMotion = s_.lightFromMotion;
@@ -510,9 +514,12 @@ void App::ApplySettings() {
   for (Remote& r : r_) {
     bool reachable = false;
     for (KeyAction a : s_.keys[r.model].act) reachable |= HoldEffect(a) == r.holdFx;
-    if (s_.paused || !reachable || s_.keys[r.model].light == r.holdFx) r.holdFx = Effect::None;
+    const Effect light = s_.keys[r.model].light;
+    if (s_.paused || !reachable || light != r.usual) r.holdFx = Effect::None;
+    r.usual = light;
   }
   talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
+  if (!s_.timerOn) talk_.Forget();
   if (s_.hapticStrength != feltStrength_) SetTimer(hwnd_, TIMER_FEEL, 400, nullptr);  // let it be felt
   for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
   UpdateEffect();
@@ -719,10 +726,14 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
 }
 
 // Lights the button up in Settings for a moment (a short press is over in 45 ms).
-// Called for every press of a slide button, taken over or not.
+// Every press of a slide button, taken over or not: the talk goes on.
+void App::OnSlideButton(bool next) {
+  StopBreath();
+  if (next && s_.timerOn && talk_.Next(NowMs(), PresentationRunning())) TimerStarted();
+}
+
 void App::ShowNav(Remote& r, LPARAM bits) {
-  StopBreath();  // the talk goes on
-  if ((bits & BTN_NEXT) && s_.timerOn && !talk_.Running() && PresentationRunning()) StartTimer(false);
+  OnSlideButton((bits & BTN_NEXT) != 0);
   r.navLit = bits;
   r.navUntil = NowMs() + 250;
   r.seen |= bits;
@@ -731,9 +742,12 @@ void App::ShowNav(Remote& r, LPARAM bits) {
 }
 
 // ------------------------------------------------------------- timer, breathing
-void App::StartTimer(bool byHand) {
-  talk_.Start(NowMs());
-  timerByHand_ = byHand;
+void App::StartTimer() {
+  talk_.Start(NowMs(), PresentationRunning());
+  TimerStarted();
+}
+
+void App::TimerStarted() {
   Log("app: timer started, %d min", s_.talkMinutes);
   SetTimer(hwnd_, TIMER_TALK, 500, nullptr);
   ApplySettings();
@@ -742,7 +756,6 @@ void App::StartTimer(bool byHand) {
 
 void App::StopTimer() {
   talk_.Stop();
-  KillTimer(hwnd_, TIMER_TALK);
   ApplySettings();
 }
 
@@ -759,19 +772,20 @@ std::wstring App::TimerLine() {
 }
 
 void App::OnTalkTick() {
-  const TalkTimer::Alert a = talk_.Tick(NowMs());
+  const TalkTimer::Alert a = talk_.Tick(NowMs(), PresentationRunning());
+  if (!talk_.Busy()) KillTimer(hwnd_, TIMER_TALK);
+  if (a == TalkTimer::Gone) {
+    Log("app: timer stopped, the presentation is over");
+    ApplySettings();
+  }
+  if (!talk_.Running()) return;
   if (a != TalkTimer::None) {
     Log("app: timer %s", a == TalkTimer::End ? "is over" : "reminder");
     StopBreath();
     Buzz(a == TalkTimer::End ? 4 : 2);
   }
-  const double left = talk_.Left(NowMs());
-  if (left < -3 * 3600000. || (left < -5000 && !timerByHand_ && !PresentationRunning())) {
-    StopTimer();
-    return;
-  }
   RepaintSettingsWindow();
-  const int minute = int(left / 60000);
+  const int minute = int(talk_.Left(NowMs()) / 60000);
   if (minute != talkShown_) {
     talkShown_ = minute;
     UpdateTray();
@@ -820,6 +834,11 @@ void App::OnBreathTick() {
 void App::Buzz(int pulses, uint8_t wave) {
   pulses_ = pulses;
   pulseWave_ = wave;
+  if (s_.haptics == HapticMode::Off) {
+    buzzUntil_ = NowMs() + pulses * 380 + 1500;
+    for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
+    SetTimer(hwnd_, TIMER_BUZZ_END, UINT(pulses * 380 + 1550), nullptr);
+  }
   NextPulse();
 }
 
@@ -891,7 +910,7 @@ void App::Do(Remote& r, KeyAction a) {
     case KeyAction::Mute: SendKeyTap(VK_VOLUME_MUTE); break;
     case KeyAction::PlayPause: SendKeyTap(VK_MEDIA_PLAY_PAUSE); break;
     case KeyAction::ClearDrawing: overlay_.ClearInk(); break;
-    case KeyAction::RestartTimer: StartTimer(true); break;
+    case KeyAction::RestartTimer: StartTimer(); break;
     case KeyAction::Breathe:
       if (NowMs() - breathEnd_ > 900) ToggleBreath();  // else this very press has just ended it
       break;
@@ -1031,6 +1050,8 @@ void App::OnRawInput(HRAWINPUT h) {
       }
       if (sure && (kb.VKey == VK_LEFT || kb.VKey == VK_PRIOR)) ShowNav(*r, BTN_BACK);
       if (sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT)) ShowNav(*r, BTN_NEXT);
+      // Whoever sent it: the slides move on, and that is what the timer waits for.
+      if (!sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT) && PresentationRunning()) OnSlideButton(true);
     }
     switch (kb.VKey) {
       case VK_ESCAPE:
@@ -1246,6 +1267,10 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
         case TIMER_BUZZ:
           NextPulse();
           break;
+        case TIMER_BUZZ_END:
+          KillTimer(hwnd_, TIMER_BUZZ_END);
+          for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
+          break;
         case TIMER_FEEL:
           KillTimer(hwnd_, TIMER_FEEL);
           feltStrength_ = s_.hapticStrength;
@@ -1387,6 +1412,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
   const std::wstring cmd = cmdLine ? cmdLine : L"";
   auto has = [&](const wchar_t* flag) { return cmd.find(flag) != std::wstring::npos; };
 
+  if (!has(L"--quit")) AdoptLimelightSettings();
   if (has(L"--diagnostics")) return RunDiagnostics();
   if (has(L"--quit")) return QuitRunningInstance();
 

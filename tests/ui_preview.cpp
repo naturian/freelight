@@ -199,7 +199,7 @@ static void Save(HWND h, const std::wstring& file) {
     Gdiplus::Bitmap b(bmp, nullptr);
     CLSID png;
     CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
-    b.Save(file.c_str(), &png);
+    b.Save(file.c_str(), &png, nullptr);
   }
   DeleteObject(bmp);
   DeleteDC(dc);

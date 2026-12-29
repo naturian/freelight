@@ -5,7 +5,8 @@
 
 class TalkTimer {
  public:
-  enum Alert { None = 0, Reminder, End };
+  enum Alert { None = 0, Reminder, End, Gone };  // Gone: it has stopped by itself
+  static constexpr double kGone = 3 * 60000.;    // a presentation closed this long is over
 
   // Length and reminders (minutes before the end, 0 = off). A change while the timer is
   // running does not set off the reminders it skips.
@@ -16,17 +17,36 @@ class TalkTimer {
     remind_[1] = remind2;
     if (running_) last_ = Left(now);
   }
-  void Start(double now) {
+  // showing: a presentation is on the screen. The timer then belongs to it and ends with it.
+  void Start(double now, bool showing) {
     running_ = true;
+    had_ = showing;
+    byHand_ = !showing;
+    seen_ = now;
     start_ = now;
     last_ = Left(now);
   }
-  void Stop() { running_ = false; }
+  // Next was pressed: starts the timer once per presentation. True if it did.
+  bool Next(double now, bool showing) {
+    if (running_ || had_ || !showing) return false;
+    Start(now, true);
+    return true;
+  }
+  void Stop() { running_ = false; }  // stays off for the rest of this presentation
+  void Forget() { had_ = running_; }
+  bool Busy() const { return running_ || had_; }  // needs Tick
   bool Running() const { return running_; }
   double Left(double now) const { return start_ + minutes_ * 60000. - now; }  // < 0: over time
 
   // What has come due since the last call. If several have (the PC slept), the last one counts.
-  Alert Tick(double now) {
+  Alert Tick(double now, bool showing) {
+    if (showing) {
+      seen_ = now;
+      if (running_) had_ = true, byHand_ = false;
+    } else if (!byHand_ && now - seen_ > kGone) {
+      had_ = false;
+      if (running_) return Stop(), Gone;
+    }
     if (!running_) return None;
     const double left = Left(now);
     Alert a = None;
@@ -34,13 +54,16 @@ class TalkTimer {
       if (m > 0 && last_ > m * 60000. && left <= m * 60000.) a = Reminder;
     if (last_ > 0 && left <= 0) a = End;
     last_ = left;
+    if (byHand_ && left < -10 * 60000.) return Stop(), Gone;
     return a;
   }
 
  private:
   bool running_ = false;
+  bool had_ = false;     // this presentation has had its timer
+  bool byHand_ = false;  // started without a presentation
   int minutes_ = 30, remind_[2] = {5, 0};
-  double start_ = 0, last_ = 0;
+  double start_ = 0, last_ = 0, seen_ = 0;
 };
 
 // A short lead-in, then six slow breaths: 4 s in, 2 s hold, 6 s out. 75 seconds in all.
