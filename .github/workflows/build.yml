@@ -7,7 +7,7 @@ name: build
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, linux]
   pull_request:
   release:
     types: [published]
@@ -45,6 +45,34 @@ jobs:
         with:
           name: Freelight
           path: out/
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: cmake -B build && cmake --build build -j4
+
+      - name: Tests with the simulated remote
+        run: ctest --test-dir build --output-on-failure -j6
+
+      # The simulated remote is plugged into the kernel as a HID device, so this uses the real
+      # way to the hardware, /dev/hidraw*.
+      - name: Tests through the Linux kernel
+        run: |
+          sudo modprobe uhid || (sudo apt-get update -q && sudo apt-get install -y -q linux-modules-extra-$(uname -r) && sudo modprobe uhid)
+          sudo timeout 240 build/test_linux build/virtual_remote
+
+      - name: udev rules
+        run: udevadm verify linux/70-freelight.rules || udevadm --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            build/freelight-probe
+            linux/70-freelight.rules
 
   test-on-windows:
     needs: build

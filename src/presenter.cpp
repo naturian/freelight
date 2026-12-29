@@ -6,8 +6,8 @@
 
 using namespace hidpp;
 
-void Presenter::Start(HWND notify) {
-  hwnd_ = notify;
+void Presenter::Start(Sink sink) {
+  sink_ = std::move(sink);
   th_ = std::thread([this] { Run(); });
 }
 
@@ -281,7 +281,9 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
 }
 
 void Presenter::Run() {
+#ifdef _WIN32
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+#endif
   while (true) {
     bool doRescan = false, doReconfigure = false, gone = false, pauseReq = false,
          resumeReq = false, cfgDirty = false, doCheck = false;
@@ -369,7 +371,9 @@ void Presenter::Run() {
     RestoreDevice();
     Disconnect();
   }
+#ifdef _WIN32
   CoUninitialize();
+#endif
 }
 
 // Which USB / Bluetooth ids belong to this remote. The Spotlight 1 has its own receiver.

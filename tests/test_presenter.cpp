@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Runs the real Presenter / HID++ code against the simulated remote in mock_hid.cpp.
-//   ./build.sh test   (cross-compiles; run the exe on Windows or under Wine)
+//   ./build.sh test   (cross-compiles; run the exe on Windows or under Wine), or with cmake on Linux
 #include <cstdio>
 
 #include "../src/presenter.h"
@@ -20,21 +20,22 @@ int g_failures = 0;
     }                                                                   \
   } while (0)
 
-LRESULT CALLBACK Wnd(HWND h, UINT msg, WPARAM w, LPARAM l) {
-  if (msg == WM_APP_PRESENTER) {
-    g_events.push_back({w, l});
-    return 0;
-  }
-  return DefWindowProcW(h, msg, w, l);
+// Events come from the presenter's threads; they are looked at between two Pump calls.
+std::mutex g_arrived;
+std::vector<std::pair<WPARAM, LPARAM>> g_new;
+void Collect(WPARAM w, LPARAM l) {
+  std::lock_guard<std::mutex> lk(g_arrived);
+  g_new.push_back({w, l});
 }
 
 void Pump(int ms) {
   const double end = NowMs() + ms;
-  while (NowMs() < end) {
-    MSG msg;
-    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+  do {
     Sleep(5);
-  }
+    std::lock_guard<std::mutex> lk(g_arrived);
+    g_events.insert(g_events.end(), g_new.begin(), g_new.end());
+    g_new.clear();
+  } while (NowMs() < end);
 }
 
 bool WaitFor(WPARAM ev, int ms) {
@@ -80,14 +81,6 @@ int main(int argc, char** argv) {
                       : quirky ? "Bluetooth, quirky remote (hard press not flagged, events "
                                  "tagged, first command dropped)"
                                : "Bluetooth");
-  WNDCLASSW wc{};
-  wc.lpfnWndProc = Wnd;
-  wc.hInstance = GetModuleHandleW(nullptr);
-  wc.lpszClassName = L"PresenterTest";
-  RegisterClassW(&wc);
-  HWND hwnd = CreateWindowW(L"PresenterTest", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
-                            wc.hInstance, nullptr);
-
   // Over Bluetooth the light press is left to the remote (the app sees it as pointer
   // motion); behind this receiver, which a mouse also uses, it is taken over as before.
   const bool motion = !rx;
@@ -99,7 +92,7 @@ int main(int argc, char** argv) {
     Presenter s;
     Presenter::Config sc;
     s.Configure(sc);
-    s.Start(hwnd);
+    s.Start(Collect);
     CHECK(WaitFor(PE_CONNECTED, 45000));
     CHECK(s.DeviceName() == L"Spotlight 2");
     CHECK(s.Transport() == 1);
@@ -150,13 +143,13 @@ int main(int argc, char** argv) {
     mock::SetSpotlight1(true);
     Presenter two;  // must leave the other remote alone
     two.Configure(Presenter::Config());
-    two.Start(nullptr);
+    two.Start(Presenter::Sink());
     Presenter s(SPOTLIGHT_1);
     Presenter::Config sc;
     sc.divertTap = true;
     sc.divertKeys = {0x00DC};
     s.Configure(sc);
-    s.Start(hwnd);
+    s.Start(Collect);
     const WPARAM tag = WPARAM(SPOTLIGHT_1) << 8;
     CHECK(WaitFor(PE_CONNECTED | tag, 8000));
     CHECK(s.Transport() == 1 && s.Battery() == 70);
@@ -309,7 +302,7 @@ int main(int argc, char** argv) {
   Presenter p;
   Presenter::Config c;
   p.Configure(c);
-  p.Start(hwnd);
+  p.Start(Collect);
   CHECK(WaitFor(PE_CONNECTED, 6000));
   CHECK(p.Connected());
   CHECK(p.Transport() == (rx ? 1 : 2));

@@ -1,6 +1,8 @@
-// Freelight - a lightweight, local companion app for the Logitech Spotlight 2.
+// Freelight - a lightweight, local companion app for the Logitech Spotlight 1 and 2.
 // SPDX-License-Identifier: MIT
 #pragma once
+
+#ifdef _WIN32
 
 #ifndef UNICODE
 #define UNICODE
@@ -27,6 +29,9 @@
 #include <shlobj.h>
 #include <dwmapi.h>
 #include <shellscalingapi.h>
+#else
+#include "port.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -43,6 +48,7 @@
 #define APP_VERSION L"1.2.0"
 #define APP_MAIN_CLASS L"FreelightMainWindow"
 
+#ifdef _WIN32
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
@@ -64,15 +70,19 @@ enum : UINT {
   WM_APP_SETTINGS_EDITED,        // the settings window changed something
   WM_APP_QUIT,                   // installer / --quit
 };
+#endif
 
 // Marks key presses that Freelight sends, so that its own window can ignore them.
 constexpr ULONG_PTR FREELIGHT_KEY = 0x46524545;
 
+#ifdef _WIN32
 // Keys that share their scan code with the number pad and need the "extended" mark.
 inline bool IsExtendedKey(WORD vk) {
   return (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE || vk == VK_DIVIDE ||
          vk == VK_NUMLOCK || vk == VK_SNAPSHOT || vk == VK_APPS || (vk >= VK_BROWSER_BACK && vk <= VK_LAUNCH_APP2);
 }
+
+#endif
 
 // The two remotes Freelight knows. They can be used at the same time.
 enum Model : int { SPOTLIGHT_2 = 0, SPOTLIGHT_1 = 1, MODEL_COUNT = 2 };
@@ -104,6 +114,7 @@ enum ButtonMask : LPARAM {
 template <class T>
 inline T Clamp(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+#ifdef _WIN32
 inline double NowMs() {
   static LARGE_INTEGER freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }();
   LARGE_INTEGER c;
@@ -126,8 +137,17 @@ inline std::string Narrow(const std::wstring& w) {
   WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), s.data(), n, nullptr, nullptr);
   return s;
 }
+#else
+inline double NowMs() {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+// UTF-8 to and from wchar_t, which holds a whole character here.
+std::wstring Widen(const std::string& s);
+std::string Narrow(const std::wstring& w);
+#endif
 
-// %LOCALAPPDATA%\Freelight (logs) and %APPDATA%\Freelight (settings)
+// %LOCALAPPDATA%\Freelight (logs) and %APPDATA%\Freelight (settings); on Linux
+// ~/.local/state/freelight and ~/.config/freelight
 std::wstring AppDataDir(bool roaming);
 
 // Interface language: German on a German Windows, English everywhere else.

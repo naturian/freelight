@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include "settings.h"
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <climits>
+#include <cstdlib>
+#endif
+
 static const char* kEffectKeys[] = {"none", "spotlight", "squarelight", "magnifier", "laser", "draw"};
 static const wchar_t* kEffectNames[] = {L"Nothing", L"Spotlight", L"Squarelight", L"Magnifier",
                                         L"Laser dot", L"Draw"};
@@ -65,21 +73,49 @@ const wchar_t* ActionLabel(Gesture g, KeyAction a) {
     default: return L"?";
   }
 }
+// The name of a key, in the interface language.
+static std::wstring KeyName(UINT vk) {
+  switch (vk) {
+    case VK_VOLUME_MUTE: return Tr(L"Mute", L"Ton aus");
+    case VK_VOLUME_DOWN: return Tr(L"Volume down", L"Leiser");
+    case VK_VOLUME_UP: return Tr(L"Volume up", L"Lauter");
+  }
+#ifdef _WIN32
+  LONG scan = LONG(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)) << 16;
+  if (IsExtendedKey(WORD(vk))) scan |= 1 << 24;
+  wchar_t name[64] = {};
+  if (scan && GetKeyNameTextW(scan, name, 64) > 0) return name;
+#else
+  switch (vk) {
+    case VK_BACK: return Tr(L"Backspace", L"Rücktaste");
+    case VK_TAB: return L"Tab";
+    case VK_RETURN: return Tr(L"Enter", L"Eingabe");
+    case VK_ESCAPE: return L"Esc";
+    case VK_SPACE: return Tr(L"Space", L"Leertaste");
+    case VK_PRIOR: return Tr(L"Page Up", L"Bild auf");
+    case VK_NEXT: return Tr(L"Page Down", L"Bild ab");
+    case VK_END: return Tr(L"End", L"Ende");
+    case VK_HOME: return Tr(L"Home", L"Pos 1");
+    case VK_LEFT: return Tr(L"Left", L"Links");
+    case VK_UP: return Tr(L"Up", L"Oben");
+    case VK_RIGHT: return Tr(L"Right", L"Rechts");
+    case VK_DOWN: return Tr(L"Down", L"Unten");
+    case VK_SNAPSHOT: return Tr(L"Print Screen", L"Druck");
+    case VK_INSERT: return Tr(L"Insert", L"Einfg");
+    case VK_DELETE: return Tr(L"Delete", L"Entf");
+  }
+  if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) return std::wstring(1, wchar_t(vk));
+  if (vk >= VK_F1 && vk <= VK_F24) return L"F" + std::to_wstring(vk - VK_F1 + 1);
+#endif
+  return Tr(L"Key ", L"Taste ") + std::to_wstring(vk);
+}
+
 std::wstring ChordName(uint16_t chord) {
   std::wstring t;
   if (chord & CHORD_CTRL) t += Tr(L"Ctrl + ", L"Strg + ");
   if (chord & CHORD_ALT) t += L"Alt + ";
   if (chord & CHORD_SHIFT) t += Tr(L"Shift + ", L"Umschalt + ");
-  const UINT vk = chord & 0xFF;
-  LONG scan = LONG(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)) << 16;
-  if (IsExtendedKey(WORD(vk))) scan |= 1 << 24;
-  wchar_t name[64] = {};
-  const wchar_t* media = vk == VK_VOLUME_MUTE ? Tr(L"Mute", L"Ton aus") : vk == VK_VOLUME_DOWN ? Tr(L"Volume down", L"Leiser")
-                         : vk == VK_VOLUME_UP ? Tr(L"Volume up", L"Lauter") : nullptr;
-  if (media) t += media;
-  else if (scan && GetKeyNameTextW(scan, name, 64) > 0) t += name;
-  else t += Tr(L"Key ", L"Taste ") + std::to_wstring(vk);
-  return t;
+  return t + KeyName(chord & 0xFF);
 }
 
 std::wstring ActionText(const KeyPrefs& k, Gesture g) {
@@ -110,7 +146,11 @@ Effect EffectFromKey(const std::string& s, Effect fallback) {
   return fallback;
 }
 
+#ifdef _WIN32
 std::wstring Settings::Path() { return AppDataDir(true) + L"\\settings.ini"; }
+#else
+std::wstring Settings::Path() { return AppDataDir(true) + L"/settings.ini"; }
+#endif
 
 static int GetInt(const wchar_t* sec, const wchar_t* key, int def, const std::wstring& path) {
   return int(GetPrivateProfileIntW(sec, key, def, path.c_str()));
@@ -309,6 +349,7 @@ void Settings::Save() const {
   PutInt(L"Laser", L"TargetCid", laserDstCid, p);
 }
 
+#ifdef _WIN32
 void AdoptLimelightSettings() {
   const std::wstring to = Settings::Path();
   std::wstring from = to;
@@ -345,3 +386,32 @@ void SetAutostart(bool on) {
   }
   RegCloseKey(k);
 }
+#else
+void AdoptLimelightSettings() {}  // Limelight only exists for Windows
+
+// Starting with the session: a .desktop file in ~/.config/autostart.
+static std::string AutostartFile() {
+  std::string dir = Narrow(AppDataDir(true));
+  return dir.substr(0, dir.rfind('/')) + "/autostart/freelight.desktop";
+}
+
+bool AutostartEnabled() { return access(AutostartFile().c_str(), F_OK) == 0; }
+
+void SetAutostart(bool on) {
+  const std::string file = AutostartFile();
+  if (!on) {
+    unlink(file.c_str());
+    return;
+  }
+  char exe[PATH_MAX] = {};
+  if (readlink("/proc/self/exe", exe, sizeof exe - 1) <= 0) return;
+  // An AppImage unpacks itself somewhere else every time: start the file the user has.
+  const char* image = getenv("APPIMAGE");
+  mkdir(file.substr(0, file.rfind('/')).c_str(), 0700);
+  FILE* f = fopen(file.c_str(), "wb");
+  if (!f) return;
+  fprintf(f, "[Desktop Entry]\nType=Application\nName=Freelight\nIcon=freelight\nExec=\"%s\" --background\n",
+          image && *image ? image : exe);
+  fclose(f);
+}
+#endif

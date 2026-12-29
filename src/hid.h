@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Minimal Windows HID access: enumerate collections and talk to one with
-// overlapped I/O on a dedicated reader thread.
+// Minimal HID access: enumerate collections and talk to one, with a reader thread of its own.
+// hid.cpp for Windows, hid_linux.cpp for Linux, tests/mock_hid.cpp for the simulated remote.
 #pragma once
 #include "common.h"
 
@@ -11,6 +11,7 @@ struct HidInfo {
   uint16_t vid = 0, pid = 0, usagePage = 0, usage = 0;
   uint16_t inLen = 0, outLen = 0;
   std::wstring product;
+  uint8_t reportId = 0;  // Linux: only reports with this number belong to the collection
 };
 
 // All present HID collections for a vendor (0 = every vendor).

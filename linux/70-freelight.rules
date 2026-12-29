@@ -1,0 +1,8 @@
+# Lets the person at the computer use the Logitech Spotlight remotes without being root.
+# Copy to /etc/udev/rules.d/ (or /usr/lib/udev/rules.d/ in a package), then:
+#   sudo udevadm control --reload && sudo udevadm trigger
+# Receivers: Logi Bolt (Spotlight 2) and the Spotlight's own. Bluetooth: Spotlight 2 and 1.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53e", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B506.*", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B503.*", TAG+="uaccess"

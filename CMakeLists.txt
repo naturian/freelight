@@ -1,0 +1,35 @@
+# Linux build. Windows is built with bauen.bat or build.sh.
+cmake_minimum_required(VERSION 3.16)
+project(Freelight CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+find_package(Threads REQUIRED)
+
+# Everything without a window: talking to the remotes, settings, press and timer logic.
+set(CORE src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp)
+add_library(freelight_core STATIC ${CORE} src/hid_linux.cpp)
+target_link_libraries(freelight_core PUBLIC Threads::Threads)
+
+add_executable(freelight-probe linux/probe.cpp)
+target_link_libraries(freelight-probe freelight_core -static-libstdc++ -static-libgcc)
+install(TARGETS freelight-probe DESTINATION bin)
+install(FILES linux/70-freelight.rules DESTINATION lib/udev/rules.d)
+
+enable_testing()
+add_executable(test_presenter tests/test_presenter.cpp tests/mock_hid.cpp ${CORE})
+target_link_libraries(test_presenter Threads::Threads)
+foreach(mode bluetooth receiver quirky slow one)
+  add_test(NAME presenter-${mode} COMMAND test_presenter ${mode})
+endforeach()
+add_executable(test_nav tests/test_nav.cpp src/log.cpp)
+add_test(NAME nav COMMAND test_nav)
+add_executable(test_linux tests/test_linux.cpp)
+target_link_libraries(test_linux freelight_core)
+add_test(NAME linux COMMAND test_linux)
+# Needs root and the uhid module: sudo build/test_linux build/virtual_remote
+add_executable(virtual_remote tests/virtual_remote.cpp tests/mock_hid.cpp src/log.cpp)
+target_link_libraries(virtual_remote Threads::Threads)

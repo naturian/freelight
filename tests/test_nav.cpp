@@ -3,7 +3,9 @@
 #include <cstdio>
 #include <string>
 
+#ifdef _WIN32
 #include "../src/cursor.h"
+#endif
 #include "../src/nav.h"
 #include "../src/talk.h"
 
@@ -66,6 +68,7 @@ int main() {
   log += ClockReached(1438, 2, 1439) ? "1" : "0";
   log += ClockReached(10, 11, -1) ? "1 " : "0 ";
   is("alarm at 14:50: on time, only once, not after a long sleep, past midnight", "100001110 ");
+#ifdef _WIN32
   // Windows' pointer speed while the button is held: every level faster than the one before,
   // wherever the user's own speed is, and the middle one leaves it alone.
   bool rises = true;
@@ -77,6 +80,7 @@ int main() {
   log += rises ? "rises " : "no ";
   for (int l : {0, 4, 9}) log += std::to_string(pointerspeed::Adjusted(10, pointerspeed::Factor(l))) + " ";
   is("pointer speed levels", "rises 4 10 17 ");
+#endif
   // breathing: phases in order, and never a jump in size
   float size = 0, jump = 0;
   int last = -1;

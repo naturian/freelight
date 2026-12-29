@@ -46,7 +46,15 @@ class Presenter {
   };
 
   explicit Presenter(Model model = SPOTLIGHT_2) : model_(model) {}
-  void Start(HWND notify);
+  // Events (PresenterEvent | model << 8, value) go to sink, from threads of our own.
+  using Sink = std::function<void(WPARAM, LPARAM)>;
+  void Start(Sink sink);
+#ifdef _WIN32
+  void Start(HWND notify) {  // ... or as WM_APP_PRESENTER messages to a window
+    if (!notify) return Start(Sink());
+    Start([notify](WPARAM w, LPARAM l) { PostMessageW(notify, WM_APP_PRESENTER, w, l); });
+  }
+#endif
   void Stop();
   void Configure(const Config& c);
   void PlayHaptic(uint8_t waveform);
@@ -102,12 +110,12 @@ class Presenter {
   void ReadBattery();
   void OnNotify(const uint8_t* r, size_t n);
   void OnGone();
-  void Post(WPARAM ev, LPARAM v) { if (hwnd_) PostMessageW(hwnd_, WM_APP_PRESENTER, ev | WPARAM(model_) << 8, v); }
+  void Post(WPARAM ev, LPARAM v) { if (sink_) sink_(ev | WPARAM(model_) << 8, v); }
   bool Mine(uint16_t pid) const;
   void LetGo(LPARAM bits);  // these buttons can no longer report their release
 
   const Model model_;
-  HWND hwnd_ = nullptr;
+  Sink sink_;
   std::thread th_;
   mutable std::mutex m_;
   std::condition_variable cv_;
