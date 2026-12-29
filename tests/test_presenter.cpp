@@ -106,6 +106,22 @@ int main(int argc, char** argv) {
     CHECK(s.HasHaptics());
     CHECK(s.HasPressure());
     CHECK(s.ReceiverShared());
+    // An alarm uses the waveform that vibrates, and leaves it time to finish.
+    size_t from;
+    {
+      std::lock_guard<std::mutex> lk(mock::m);
+      from = mock::fromHost.size();
+    }
+    s.PlayAlarm(2);
+    double first = 0, second = 0;
+    for (const double end = NowMs() + 5000; NowMs() < end && !second; Pump(10)) {
+      std::lock_guard<std::mutex> lk(mock::m);
+      for (; from < mock::fromHost.size(); ++from) {
+        const auto& q = mock::fromHost[from];
+        if (q[2] == 20 && (q[3] >> 4) == 4 && q[4] == 14) (first ? second : first) = NowMs();
+      }
+    }
+    CHECK(first && second - first >= 850);
     CHECK(s.Battery() == 83);
     CHECK(Rep(0x01A8) == 1);
     CHECK(mock::ForceValue() == 200);

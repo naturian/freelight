@@ -55,7 +55,7 @@ void Presenter::StopAlarm() {
 bool Presenter::Pulse(uint8_t waveform, bool strong, bool wait) {
   const uint8_t ih = idxHaptic_.load(), iv = idxVibrate_.load();
   if (!dev_ || (!ih && !iv)) return false;
-  uint8_t p[3] = {waveform, 0, 0};
+  uint8_t p[3] = {strong ? alarmWave_ : waveform, 0, 0};
   if (!ih) {  // Spotlight 1: length (0 to 10), fixed 0xE8, intensity
     std::lock_guard<std::mutex> lk(m_);
     if (!cfg_.hapticEnabled) return false;
@@ -71,10 +71,11 @@ bool Presenter::Pulse(uint8_t waveform, bool strong, bool wait) {
 // then get lost or run together, so each one waits until the one before has arrived.
 void Presenter::RunAlarm() {
   int sent = 0, misses = 0;
+  const auto apart = std::chrono::milliseconds(idxHaptic_.load() ? 900 : 420);  // that one lasts longer
   while (misses < 3) {
     {
       std::unique_lock<std::mutex> lk(m_);
-      if (sent) cv_.wait_for(lk, std::chrono::milliseconds(420), [this] { return quit_ || pauseReq_ || gone_ || !alarm_; });
+      if (sent) cv_.wait_for(lk, apart, [this] { return quit_ || pauseReq_ || gone_ || !alarm_; });
       if (quit_ || pauseReq_ || gone_ || alarm_ <= 0) break;
     }
     if (!Pulse(0, true, true)) {
@@ -421,6 +422,13 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   controls_ = dev_->ReadControls(false);
   idxVibrate_ = idxHaptic_.load() ? uint8_t(0) : dev_->FeatureIndex(F_PRESENTER);
   hasHaptics_ = idxHaptic_.load() || idxVibrate_.load();
+  // Tried in the hand: of the Spotlight 2's waveforms 0 to 14 only "ringing" (14) is a
+  // vibration, the others are single or repeated clicks. "Completed" (7) if there is no 14.
+  alarmWave_ = 7;
+  if (idxHaptic_.load()) {
+    Reply caps = dev_->Call(idxHaptic_.load(), 0, {});
+    if (caps.ok && (caps.d[6] & 0x40)) alarmWave_ = 14;  // bit mask in bytes 4 to 7
+  }
   idxSpeed_ = dev_->FeatureIndex(F_POINTER_SPEED);
   hasSpeed_ = idxSpeed_.load() != 0;
   speedApplied_ = -1;

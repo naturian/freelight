@@ -88,6 +88,7 @@ class Presenter {
   uint8_t DivertFlags(uint16_t cid, bool on, bool motion = false) const;
   void ApplySpeed(int level);
   bool Pulse(uint8_t waveform, bool strong, bool wait);
+  uint8_t alarmWave_ = 0;  // Spotlight 2: the waveform that really vibrates
   void RunAlarm();
   void ReadForceButtons();
   bool EnableForceButtons();  // false = could not be delivered, try again

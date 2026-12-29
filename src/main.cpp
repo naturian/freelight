@@ -1144,7 +1144,7 @@ void App::UpdateTimerWindow() {
 // Vibrates in every connected remote, whichever is in the hand, or only in one.
 void App::Buzz(int pulses, uint8_t wave, Remote* only) {
   if (s_.haptics == HapticMode::Off) {
-    const int ms = pulses * 500 + 4000;  // resting remotes take a moment
+    const int ms = pulses * 1000 + 4000;  // resting remotes take a moment
     buzzUntil_ = NowMs() + ms;
     for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
     SetTimer(hwnd_, TIMER_BUZZ_END, UINT(ms) + 50, nullptr);

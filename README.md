@@ -131,7 +131,7 @@ What we learned about the remotes (Logitech documents none of it):
 - Behind a Bolt receiver, the hard press is only reported after feature `0x19C0`, function 6,
   parameters `(0, 3, 0)`. The remote forgets this when the receiver is unplugged.
 - Force: `0x19C0` functions 1 (range), 2 (read), 3 (set). Vibration: `0x19B0` functions 2
-  (strength) and 4 (play).
+  (strength) and 4 (play). Of its waveforms, only 14 is a real vibration; 0 to 13 are clicks.
 - The real laser is control `0x00FC`, Action held. Taking that control over does not switch the
   laser off.
 - Pointer speed is feature `0x2205` on both: function 0 reads, 1 sets, `0x10` to `0x19`, delivered
