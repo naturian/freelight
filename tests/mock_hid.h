@@ -27,6 +27,9 @@ void ForgetHardPress();   // the remote stopped reporting the hard press (nobody
 void ForgetSetup();
 void AnnounceReconnect();
 void SetReceiverMode(bool on);
+void SetOutOfRange(bool on);  // behind a receiver
+void SetSpotlight1(bool on);  // on its own receiver
 void SetQuirky(bool on);
+void SetLatency(int ms);  // how long the remote takes to answer a request
 int DeliberateDrops();
 }  // namespace mock

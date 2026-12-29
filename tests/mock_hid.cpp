@@ -13,7 +13,8 @@ namespace mock {
 
 std::mutex m;
 std::condition_variable cv;
-std::deque<std::vector<uint8_t>> toHost;
+std::deque<std::pair<double, std::vector<uint8_t>>> toHost;  // due time, report
+int latency = 0;  // ms before the remote answers a request
 std::vector<std::vector<uint8_t>> fromHost;  // every request the host wrote
 std::map<uint16_t, uint8_t> reporting;       // cid -> flags as last set
 std::map<uint16_t, uint16_t> remaps;
@@ -21,6 +22,8 @@ std::map<uint16_t, uint8_t> lastFlags;
 int dropped = 0;
 double lastWrite = -1e9;
 bool replyAsIndex01 = true;  // the real device answers 0xFF requests as device 0x01
+std::atomic<bool> outOfRange{false};  // the receiver cannot reach the remote
+bool one = false;            // simulate a Spotlight 1 on its own receiver
 bool receiver = false;       // simulate a Logi Bolt receiver instead of Bluetooth
 // "Quirky" remote: lists the hard press without the divertable flag, tags its button
 // events with a non-zero software ID, and drops the first command that diverts the
@@ -34,6 +37,7 @@ bool droppedHardOnce = false;
 const uint16_t kForceDef = 200, kForceMin = 40, kForceMax = 400, kForceUnset = 0xFFFF;
 const uint16_t kForceSecond = 0x0190;
 uint16_t forceCur = kForceUnset;
+bool forceReporting = false;  // switched on with 0x19C0 function 6 (button, 3)
 uint16_t hardAs = 0x01A8;  // the control the remote reports for a hard press
 bool needsDefaultForce = false;  // hard press only fires once the force is at most default
 int deliberateDrops = 0;
@@ -55,12 +59,27 @@ struct Ctl {
 const Ctl kCtls[] = {{0x00D8, 0x0130, 1, 0x02}, {0x01A8, 0x0130, 1, 0x02}, {0x00D9, 0x0030, 0, 0},
                      {0x00DA, 0x0030, 0, 0},    {0x00DB, 0x0030, 0, 0},    {0x00DC, 0x0030, 0, 0},
                      {0x01B0, 0x0030, 0, 0},    {0x00FB, 0x00A0, 2, 0},    {0x00FC, 0x00A0, 2, 0}};
+// The Spotlight 1, as read from a real one.
+const Feat kFeats1[] = {{0, 0x0000}, {1, 0x0001}, {2, 0x0003}, {3, 0x0005}, {4, 0x1D4B}, {6, 0x1000},
+                        {7, 0x1B04}, {9, 0x1A00}, {10, 0x2205}};
+const Ctl kCtls1[] = {{0x0050, 0x0034, 0, 0}, {0x00D8, 0x0134, 0, 0}, {0x00DF, 0x0034, 0, 0},
+                      {0x00D9, 0x0034, 0, 0}, {0x00DA, 0x0134, 0, 0}, {0x00DB, 0x0034, 0, 0},
+                      {0x00DC, 0x0134, 0, 0}};
+std::vector<Feat> Feats() {
+  return one ? std::vector<Feat>(std::begin(kFeats1), std::end(kFeats1))
+             : std::vector<Feat>(std::begin(kFeats), std::end(kFeats));
+}
+std::vector<Ctl> Ctls() {
+  return one ? std::vector<Ctl>(std::begin(kCtls1), std::end(kCtls1))
+             : std::vector<Ctl>(std::begin(kCtls), std::end(kCtls));
+}
+uint8_t Slot() { return one ? 1 : kSlot; }
 const char* kName = "Spotlight 2";
 
-void Push(std::vector<uint8_t> r) {
+void Push(std::vector<uint8_t> r, int delay = 0) {
   {
     std::lock_guard<std::mutex> lk(m);
-    toHost.push_back(std::move(r));
+    toHost.push_back({NowMs() + delay, std::move(r)});
   }
   cv.notify_all();
 }
@@ -74,7 +93,7 @@ void Reply(const uint8_t* req, std::initializer_list<uint8_t> data) {
   size_t i = 4;
   for (uint8_t v : data)
     if (i < 20) r[i++] = v;
-  Push(r);
+  Push(r, latency);
 }
 
 void Error(const uint8_t* req, uint8_t code) {
@@ -85,7 +104,7 @@ void Error(const uint8_t* req, uint8_t code) {
   r[3] = req[2];
   r[4] = req[3];
   r[5] = code;
-  Push(r);
+  Push(r, latency);
 }
 
 void Rx10Error(const uint8_t* q, uint8_t code) {  // HID++ 1.0 error from the receiver
@@ -122,22 +141,23 @@ void HandleMouse(const uint8_t* q) {  // a mouse paired on the same receiver
 void Handle(const uint8_t* q) {
   if (q[0] != 0x11) return;  // the Spotlight 2 ignores short reports
   if (receiver) {
-    if (q[1] == kOtherSlot) return HandleMouse(q);
-    if (q[1] != kSlot) return Rx10Error(q, 0x08);  // empty slot: unknown device
+    if (q[1] == kOtherSlot && !one) return HandleMouse(q);
+    if (q[1] == Slot() && outOfRange) return Rx10Error(q, 0x09);
+    if (q[1] != Slot()) return Rx10Error(q, 0x08);  // empty slot: unknown device
   } else if (q[1] != 0xFF && q[1] != 0x01) {
     return;  // nobody else on this link
   }
   const uint8_t feat = q[2], fn = q[3] >> 4;
   const uint8_t* p = q + 4;
   uint16_t id = 0xFFFF;
-  for (auto& f : kFeats)
+  for (auto& f : Feats())
     if (f.idx == feat) id = f.id;
   switch (id) {
     case 0x0000:
       if (fn == 0) {
         const uint16_t want = uint16_t((p[0] << 8) | p[1]);
         uint8_t idx = 0;
-        for (auto& f : kFeats)
+        for (auto& f : Feats())
           if (f.id == want) idx = f.idx;
         if (quirky && want == 0x19C0) idx = 0;
         Reply(q, {idx, 0, 0});
@@ -163,9 +183,11 @@ void Handle(const uint8_t* q) {
         r[3] = q[3];
         const size_t off = p[0];
         for (size_t i = 0; off + i < strlen(kName) && i < 16; ++i) r[4 + i] = uint8_t(kName[off + i]);
-        Push(r);
+        Push(r, latency);
       }
       return;
+    case 0x1000:
+      return Reply(q, {70, 50, 0});
     case 0x1004:
       if (fn == 1) Reply(q, {83, 4, 0});
       return;
@@ -191,12 +213,17 @@ void Handle(const uint8_t* q) {
         forceCur = v;
         return Reply(q, {});
       }
+      if (fn == 6) {
+        forceReporting = p[1] == 3;
+        return Reply(q, {p[0], p[1]});
+      }
       return Error(q, 7);
     case 0x1B04: {
-      if (fn == 0) return Reply(q, {uint8_t(sizeof kCtls / sizeof kCtls[0])});
+      const auto ctls = Ctls();
+      if (fn == 0) return Reply(q, {uint8_t(ctls.size())});
       if (fn == 1) {
-        if (p[0] >= sizeof kCtls / sizeof kCtls[0]) return Error(q, 2);
-        const Ctl& c = kCtls[p[0]];
+        if (p[0] >= ctls.size()) return Error(q, 2);
+        const Ctl& c = ctls[p[0]];
         const uint16_t flags = (quirky && c.cid == 0x01A8) ? 0x0200 : c.flags;
         return Reply(q, {uint8_t(c.cid >> 8), uint8_t(c.cid), 0, 0, uint8_t(flags & 0xFF), 0,
                          c.group, c.gmask, uint8_t(flags >> 8)});
@@ -221,6 +248,7 @@ void Handle(const uint8_t* q) {
         lastFlags[cid] = f;
         const uint16_t rm = uint16_t((p[3] << 8) | p[4]);
         if (rm) remaps[cid] = rm;
+        if (one) return Reply(q, {});  // carries it out, but answers with zeros only
         return Reply(q, {p[0], p[1], p[2], p[3], p[4]});
       }
       return;
@@ -234,8 +262,8 @@ void Handle(const uint8_t* q) {
 void PressButtons(std::initializer_list<uint16_t> cids) {
   std::vector<uint8_t> r(20, 0);
   r[0] = 0x11;
-  r[1] = receiver ? kSlot : 0x01;
-  r[2] = 11;
+  r[1] = receiver ? Slot() : 0x01;
+  r[2] = one ? 7 : 11;
   r[3] = quirky ? 0x05 : 0x00;
   size_t i = 4;
   for (uint16_t c : cids) {
@@ -253,7 +281,9 @@ void Press(int force) {
     // Like the user's Spotlight 2 over Bluetooth: while the light press is taken over, the
     // remote never reports the hard press.
     const bool lightTakenKillsHard = !receiver && !quirky;
+    // Seen on a real Spotlight 2: only a light press until a host switched reporting on.
     const bool hard = force > 0 && force >= threshold && (reporting[hardAs] & 0x01) &&
+                      (quirky || forceReporting) &&
                       (!needsDefaultForce || forceCur <= kForceDef) &&
                       !(lightTakenKillsHard && (reporting[0x00D8] & 0x01));
     if (hard) cids.push_back(hardAs);  // like the real remote: the hard level alone
@@ -261,8 +291,8 @@ void Press(int force) {
   }
   std::vector<uint8_t> r(20, 0);
   r[0] = 0x11;
-  r[1] = receiver ? kSlot : 0x01;
-  r[2] = 11;
+  r[1] = receiver ? Slot() : 0x01;
+  r[2] = one ? 7 : 11;
   r[3] = quirky ? 0x05 : 0x00;
   for (size_t i = 0; i < cids.size(); ++i) {
     r[4 + 2 * i] = uint8_t(cids[i] >> 8);
@@ -302,6 +332,7 @@ void ForgetSetup() {
   reporting.clear();
   remaps.clear();
   lastFlags.clear();
+  forceReporting = false;
   forceCur = kForceUnset;
 }
 
@@ -309,7 +340,7 @@ void AnnounceReconnect() {
   if (receiver) {  // the receiver reports the link coming up (short 0x41 notification)
     std::vector<uint8_t> r(7, 0);
     r[0] = 0x10;
-    r[1] = kSlot;
+    r[1] = Slot();
     r[2] = 0x41;
     r[3] = 0x10;
     r[4] = 0x06;  // presenter, link established (bit 6 clear)
@@ -325,7 +356,10 @@ void AnnounceReconnect() {
 }
 
 void SetReceiverMode(bool on) { receiver = on; }
+void SetOutOfRange(bool on) { outOfRange = on; }
+void SetSpotlight1(bool on) { one = receiver = on; }
 void SetQuirky(bool on) { quirky = on; }
+void SetLatency(int ms) { latency = ms; }
 int DeliberateDrops() { return deliberateDrops; }
 
 }  // namespace mock
@@ -344,6 +378,11 @@ std::vector<HidInfo> EnumerateHid(uint16_t, bool) {
     HidInfo lg = kb;
     lg.path = L"\\\\?\\hid#vid_046d&pid_c548&mi_02&col03#8&bb&0&0002#{4d1e55b2}";
     lg.usagePage = 0xFF00; lg.usage = 0x0002; lg.inLen = 20; lg.outLen = 20;
+    if (mock::one)
+      for (HidInfo* i : {&kb, &dj, &sh, &lg}) {
+        i->pid = 0xC53E;
+        i->path.replace(i->path.find(L"c548"), 4, L"c53e");
+      }
     return {kb, dj, sh, lg};
   }
   HidInfo kb;
@@ -387,12 +426,19 @@ void HidChannel::ReaderLoop() {
     std::vector<uint8_t> r;
     {
       std::unique_lock<std::mutex> lk(mock::m);
-      mock::cv.wait_for(lk, std::chrono::milliseconds(50),
+      mock::cv.wait_for(lk, std::chrono::milliseconds(5),
                         [this] { return closing_ || !mock::toHost.empty(); });
       if (closing_) break;
       if (mock::toHost.empty()) continue;
-      r = mock::toHost.front();
-      mock::toHost.pop_front();
+      auto it = std::find_if(mock::toHost.begin(), mock::toHost.end(),
+                             [](const auto& e) { return e.first <= NowMs(); });
+      if (it == mock::toHost.end()) {
+        lk.unlock();
+        Sleep(2);
+        continue;
+      }
+      r = it->second;
+      mock::toHost.erase(it);
     }
     if (onReport_) onReport_(r.data(), r.size());
   }

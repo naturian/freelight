@@ -117,7 +117,7 @@ std::string Reply::Describe() const {
   return b;
 }
 
-double Device::lastWrite_ = 0;
+std::atomic<double> Device::lastWrite_{0};
 
 bool IsSpotlightPid(uint16_t pid) { return pid == 0xB506 || pid == 0xB503; }
 bool IsReceiverPid(uint16_t pid) {
@@ -169,6 +169,7 @@ void Device::OnReport(const uint8_t* r, size_t n) {
       }
       if (n >= 6 && r[1] == pDev_ && r[2] == 0x8F && r[3] == pFeat_ && r[4] == pFnSw_) {
         reply_ = Reply{};
+        reply_.fromReceiver = true;
         reply_.error = r[5] ? r[5] : 0xFF;
         done_ = true;
         cv_.notify_all();
@@ -179,12 +180,18 @@ void Device::OnReport(const uint8_t* r, size_t n) {
   if (onNotify_) onNotify_(r, n);
 }
 
+static uint8_t NextSwId() {
+  static std::atomic<uint8_t> n{0};
+  return uint8_t(0x08 | (n++ & 0x07));
+}
+
 Reply Device::CallDev(uint8_t dev, uint8_t feat, uint8_t fn, const uint8_t* params, size_t n,
                       int timeoutMs, const uint8_t* expect, size_t expectLen) {
   std::lock_guard<std::mutex> callLock(callMutex_);
   const double since = NowMs() - lastWrite_;
   if (since < 35) Sleep(DWORD(35 - since));
-  uint8_t buf[20] = {kLong, dev, feat, uint8_t((fn << 4) | kSwId)};
+  if (viaReceiver) timeoutMs = std::max(timeoutMs, kReceiverTimeoutMs);
+  uint8_t buf[20] = {kLong, dev, feat, uint8_t((fn << 4) | NextSwId())};
   if (params && n) memcpy(buf + 4, params, std::min<size_t>(n, 16));
   {
     std::lock_guard<std::mutex> lk(m_);
@@ -236,7 +243,7 @@ bool Device::Send(uint8_t featIdx, uint8_t fn, std::initializer_list<uint8_t> pa
   std::lock_guard<std::mutex> callLock(callMutex_);
   const double since = NowMs() - lastWrite_;
   if (since < 35) Sleep(DWORD(35 - since));
-  uint8_t buf[20] = {kLong, devIdx, featIdx, uint8_t((fn << 4) | kSwId)};
+  uint8_t buf[20] = {kLong, devIdx, featIdx, uint8_t((fn << 4) | NextSwId())};
   size_t i = 4;
   for (uint8_t v : params)
     if (i < 20) buf[i++] = v;
@@ -251,6 +258,7 @@ uint8_t Device::FeatureIndex(uint16_t id) {
   if (it != features_.end()) return it->second;
   const uint8_t p[2] = {uint8_t(id >> 8), uint8_t(id & 0xFF)};
   Reply r = CallDev(devIdx, 0x00, 0, p, 2, 450);
+  if (r.timeout && !r.writeFailed) r = CallDev(devIdx, 0x00, 0, p, 2, 450);
   const uint8_t idx = r.ok ? r.d[0] : 0;
   if (r.ok || r.error) features_[id] = idx;  // cache definitive answers only
   return idx;
@@ -344,6 +352,7 @@ std::vector<Control> Device::ReadControls(bool withReporting) {
   const int count = std::min<int>(r.d[0], 64);
   for (int i = 0; i < count; ++i) {
     Reply c = Call(idx, 1, {uint8_t(i)});
+    if (c.timeout && !c.writeFailed) c = Call(idx, 1, {uint8_t(i)});
     if (!c.ok) continue;
     Control k;
     k.cid = uint16_t((c.d[0] << 8) | c.d[1]);
@@ -374,8 +383,9 @@ Reply Device::SetCidReporting(uint16_t cid, uint8_t flags, uint16_t remap) {
   }
   const uint8_t p[5] = {uint8_t(cid >> 8), uint8_t(cid & 0xFF), flags, uint8_t(remap >> 8),
                         uint8_t(remap & 0xFF)};
-  // The reply echoes the CID. The remote sometimes takes over half a second to answer.
-  return CallDev(devIdx, idx, 3, p, sizeof p, 700, p, 2);
+  // The remote sometimes takes over half a second to answer. The Spotlight 2 repeats the CID
+  // in its answer, the Spotlight 1 sends only zeros, so there is nothing to compare here.
+  return CallDev(devIdx, idx, 3, p, sizeof p, 700);
 }
 
 Reply Device::GetCidReporting(uint16_t cid) {

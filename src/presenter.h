@@ -23,6 +23,9 @@ class Presenter {
     bool divertSoft = true;
     bool divertHard = true;
     bool divertAction = false;
+    bool divertTap = false;     // short taps on the highlight button are reported to us
+    bool holdFromMotion = false;  // no hard press: leave the hold to the remote all the same
+    std::set<uint16_t> divertKeys;  // back / next, short or held, that have an action
     bool laserOn = false;
     uint16_t laserSrc = 0, laserDst = 0;
     bool hapticEnabled = true;
@@ -31,13 +34,15 @@ class Presenter {
     uint16_t hardCid = 0;  // the hard press arrives as this control too (0 = only 0x01A8)
     bool operator==(const Config& o) const {
       return divertSoft == o.divertSoft && divertHard == o.divertHard &&
-             divertAction == o.divertAction && laserOn == o.laserOn && laserSrc == o.laserSrc &&
+             divertAction == o.divertAction && divertTap == o.divertTap &&
+             holdFromMotion == o.holdFromMotion && divertKeys == o.divertKeys && laserOn == o.laserOn && laserSrc == o.laserSrc &&
              laserDst == o.laserDst && hapticEnabled == o.hapticEnabled &&
              hapticLevel == o.hapticLevel && pressure == o.pressure && hardCid == o.hardCid &&
              lightFromMotion == o.lightFromMotion;
     }
   };
 
+  explicit Presenter(Model model = SPOTLIGHT_2) : model_(model) {}
   void Start(HWND notify);
   void Stop();
   void Configure(const Config& c);
@@ -47,7 +52,8 @@ class Presenter {
   // The remote is being used (the app saw it move the pointer): check its setup now.
   void Activity();
   // Release the device so another program (the diagnostics tool) can use it.
-  void Pause(bool pause);
+  void Pause(bool pause, bool wait = true);
+  void WaitPaused();
 
   bool Connected() const { return connected_.load(); }
   int Transport() const { return transport_.load(); }  // 0 none, 1 Bolt receiver, 2 Bluetooth
@@ -74,13 +80,17 @@ class Presenter {
   void QuickCheck();
   uint8_t DivertFlags(uint16_t cid, bool on) const;
   void ReadForceButtons();
+  bool EnableForceButtons();  // false = could not be delivered, try again
   void ApplyPressure(int level, bool always);
   bool CheckPressure(int level);
   void ReadBattery();
   void OnNotify(const uint8_t* r, size_t n);
   void OnGone();
-  void Post(WPARAM ev, LPARAM v) { if (hwnd_) PostMessageW(hwnd_, WM_APP_PRESENTER, ev, v); }
+  void Post(WPARAM ev, LPARAM v) { if (hwnd_) PostMessageW(hwnd_, WM_APP_PRESENTER, ev | WPARAM(model_) << 8, v); }
+  bool Mine(uint16_t pid) const;
+  void LetGo(LPARAM bits);  // these buttons can no longer report their release
 
+  const Model model_;
   HWND hwnd_ = nullptr;
   std::thread th_;
   mutable std::mutex m_;
@@ -116,13 +126,14 @@ class Presenter {
     uint16_t applied = 0;  // what the remote reported back after we set it
   };
   std::vector<ForceButton> force_;
+  bool forceReportingOn_ = false;
   int pressureApplied_ = -1;
   // Writes a force value in the layout the remote reads back (fresh = a read just done).
   hidpp::Reply WriteForce(ForceButton& f, uint16_t value, const hidpp::Reply* fresh);
 
   // read from reader threads
   std::atomic<uint8_t> devIdx_{0xFF}, idxReprog_{0}, idxHaptic_{0}, idxBattery_{0},
-      idxWireless_{0}, idxForce_{0};
+      idxWireless_{0}, idxForce_{0}, idxVibrate_{0};
   std::atomic<bool> viaReceiver_{false}, unifiedBattery_{true};
   std::atomic<LPARAM> buttons_{0};
   std::atomic<uint16_t> hardCid_{0};  // extra control that means "hard press" (finder)

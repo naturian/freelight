@@ -234,6 +234,7 @@ struct Overlay::Impl {
   OverlayParams sParams;
   bool sParamsDirty = true;
   bool sClearInk = false;
+  bool sRefreshLens = false;
   std::wstring sToast;
   bool sToastDirty = false;
   bool sDisplayChanged = true;
@@ -295,6 +296,10 @@ struct Overlay::Impl {
         for (auto& d : dims)
           if (d) d->holeValid = false, d->tileKey = 0;
       }
+    }
+    if (sRefreshLens) {
+      sRefreshLens = false;
+      snapValid = false;
     }
     if (sClearInk) {
       sClearInk = false;
@@ -1042,6 +1047,15 @@ void Overlay::SetEffect(Effect e) {
     std::lock_guard<std::mutex> lk(impl_->m);
     if (impl_->sEffect == e) return;
     impl_->sEffect = e;
+  }
+  SetEvent(impl_->wake);
+}
+
+void Overlay::RefreshLens() {
+  if (!impl_) return;
+  {
+    std::lock_guard<std::mutex> lk(impl_->m);
+    impl_->sRefreshLens = true;
   }
   SetEvent(impl_->wake);
 }

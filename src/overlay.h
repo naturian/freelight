@@ -22,6 +22,7 @@ class Overlay {
   void SetParams(const OverlayParams& p);
   void SetEffect(Effect e);
   void ClearInk();
+  void RefreshLens();  // the screen has changed: take a new picture for the magnifier
   void Toast(const std::wstring& text);
   void DisplayChanged();
   bool HasInk() const { return hasInk_.load(); }

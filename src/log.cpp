@@ -3,6 +3,12 @@
 
 #include <cstdarg>
 
+int g_german = -1;
+bool German() {
+  if (g_german < 0) g_german = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN ? 1 : 0;
+  return g_german == 1;
+}
+
 std::wstring AppDataDir(bool roaming) {
   PWSTR base = nullptr;
   std::wstring dir;

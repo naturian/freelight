@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "diag.h"
 
+#include <io.h>
 #include <cstdarg>
 #include <map>
 #include <set>
@@ -31,8 +32,16 @@ void Out(const char* fmt, ...) {
   vsnprintf(buf, sizeof buf, fmt, ap);
   va_end(ap);
   std::lock_guard<std::mutex> lk(g_out);
-  fputs(buf, stdout);
-  fflush(stdout);
+  // A console gets UTF-16, so that umlauts survive whatever its code page is.
+  const HANDLE con = HANDLE(_get_osfhandle(_fileno(stdout)));
+  DWORD mode = 0, done = 0;
+  if (GetConsoleMode(con, &mode)) {
+    const std::wstring w = Widen(buf);
+    WriteConsoleW(con, w.c_str(), DWORD(w.size()), &done, nullptr);
+  } else {
+    fputs(buf, stdout);
+    fflush(stdout);
+  }
   if (g_report) {
     fputs(buf, g_report);
     fflush(g_report);
@@ -69,7 +78,7 @@ bool Yes(const char* prompt) {
     std::string a = Ask(prompt);
     if (a == "y" || a == "yes" || a == "j" || a == "ja") return true;
     if (a == "n" || a == "no" || a == "nee") return false;
-    Out("  Please type y or n and press Enter.\n");
+    Out(Tr("  Please type y or n and press Enter.\n", "  Bitte j oder n eingeben und Enter drücken.\n"));
   }
 }
 
@@ -173,7 +182,7 @@ void Undo() {
   for (auto& u : g_findUndo) {
     const uint16_t cid = u.first;
     uint8_t p[6] = {uint8_t(cid >> 8), uint8_t(cid & 0xFF), u.second.first, 0, 0, u.second.second};
-    g_dev->CallDev(g_dev->devIdx, g_reprogIdx.load(), 3, p, u.second.second ? 6 : 5, 450, p, 2);
+    g_dev->CallDev(g_dev->devIdx, g_reprogIdx.load(), 3, p, u.second.second ? 6 : 5, 450);
   }
   g_findUndo.clear();
 }
@@ -199,6 +208,8 @@ void OnEvent(const uint8_t* r, size_t n) {
     Out("  [%7.3f s] message: %s\n", t, Hex(r, std::min<size_t>(n, 7)).c_str());
     return;
   }
+  // A late answer to one of our own requests is not something the remote reported.
+  if (r[2] == 0xFF ? (n >= 5 && IsOurSwId(r[4])) : IsOurSwId(r[3])) return;
   const uint8_t idx = g_reprogIdx.load();
   if (idx && r[2] == idx && (r[3] >> 4) == 0) {
     bool any = false;
@@ -265,14 +276,15 @@ BOOL WINAPI CtrlHandler(DWORD) {
 }
 
 // ------------------------------------------------------------------ connect
-bool Connect() {
-  Out("\nLooking for Logitech HID interfaces...\n");
+bool Connect(bool quiet = false) {
+  if (!quiet) Out(Tr("\nLooking for Logitech HID interfaces...\n", "\nSuche Logitech-Geräte ...\n"));
   std::vector<HidInfo> infos = EnumerateHid(0x046D, true);
   if (infos.empty()) {
-    Out("  No Logitech HID devices found. Is the remote paired and awake (press a button)?\n");
+    if (!quiet) Out(Tr("  No Logitech HID devices found. Is the remote paired and awake (press a button)?\n",
+             "  Kein Logitech-Gerät gefunden. Ist der Spotlight gekoppelt und wach (Taste drücken)?\n"));
     return false;
   }
-  for (auto& i : infos)
+  if (!quiet) for (auto& i : infos)
     Out("  pid %04X  usage %04X:%04X  in %2u out %2u  %-24s\n", i.pid, i.usagePage, i.usage,
         i.inLen, i.outLen, Narrow(i.product).c_str());
   std::vector<HidInfo> longs;
@@ -299,13 +311,13 @@ bool Connect() {
     }
     auto d = std::make_unique<Device>();
     if (!d->Open(L, S, OnEvent, nullptr)) {
-      Out("  pid %04X: cannot open (in use?)\n", L.pid);
+      if (!quiet) Out("  pid %04X: cannot open (in use?)\n", L.pid);
       continue;
     }
     std::string name;
-    Out("  Asking pid %04X (%s)...\n", L.pid, d->viaReceiver ? "receiver" : "direct/Bluetooth");
+    if (!quiet) Out("  Asking pid %04X (%s)...\n", L.pid, d->viaReceiver ? "receiver" : "direct/Bluetooth");
     if (d->Locate(&name)) {
-      Out("  Found '%s' as device index 0x%02X via %s.\n", name.c_str(), d->devIdx,
+      Out(Tr("  Found '%s' as device index 0x%02X via %s.\n", "  Gefunden: '%s', Gerät 0x%02X über %s.\n"), name.c_str(), d->devIdx,
           d->viaReceiver ? "USB receiver" : "Bluetooth");
       g_dev = std::move(d);
       g_reprogIdx = g_dev->FeatureIndex(F_REPROG_V4);
@@ -313,7 +325,7 @@ bool Connect() {
     }
     d->Close();
   }
-  Out("  No Spotlight answered. Press a button on the remote to wake it, then try again.\n");
+  if (!quiet) Out(Tr("  No Spotlight answered.\n", "  Kein Spotlight hat geantwortet.\n"));
   return false;
 }
 
@@ -411,9 +423,10 @@ void Watch() {
   if (g_controls.empty()) g_controls = g_dev->ReadControls(true);
   Out("\n");
   const bool pressure = Pressure(true);  // like Limelight does
-  Out("\nSetting the buttons to report here (temporarily)...\n"
-      "  (The light press is left to the remote, like Limelight does: taking it over stops\n"
-      "  the remote from reporting the hard press.)\n");
+  Out(Tr("\nSetting the buttons to report here (temporarily)...\n"
+         "  (The light press is left to the remote, like Limelight does.)\n",
+         "\nDie Tasten melden sich jetzt vorübergehend hier ...\n"
+         "  (Den leichten Druck zeigt diese Liste nicht, er bleibt beim Spotlight.)\n"));
   g_dev->SetCidReporting(CID_HIGHLIGHT_SOFT, 0x22, 0);
   Sleep(40);
   std::vector<uint16_t> cids = {CID_HIGHLIGHT_HARD};  // always, like the app
@@ -435,25 +448,30 @@ void Watch() {
         back.c_str());
     Sleep(40);
   }
-  Out("\nNow press: lightly, then HARD, then let go. Then Next, Back, the action button,\n"
-      "and long presses. (Slides will not change while this runs.)\n"
-      "Press Enter here when you are done.\n\n");
+  Out(Tr("\nNow press: lightly, then HARD, then let go. Then Next, Back, the action button,\n"
+         "and long presses. (Slides will not change while this runs.)\n"
+         "Press Enter here when you are done.\n\n",
+         "\nDrück jetzt die Highlight-Taste leicht, dann FEST, dann loslassen. Danach Weiter,\n"
+         "Zurück, die Action-Taste und jede Taste einmal lang. (Folien wechseln dabei nicht.)\n"
+         "Wenn du fertig bist, hier Enter drücken.\n\n"));
   g_seen = 0;
   g_t0 = NowMs();
   char line[64];
   fgets(line, sizeof line, stdin);
-  Out("\nSummary: hard press %s.\n", (g_seen & 2) ? "SEEN" : "not seen");
+  Out(Tr("\nSummary: hard press %s.\n", "\nErgebnis: fester Druck %s.\n"),
+      (g_seen & 2) ? Tr("SEEN", "ERKANNT") : Tr("not seen", "nicht erkannt"));
   if (!(g_seen & 2))
-    Out("If you did press hard: try option 3, the Hard press finder.%s\n",
+    Out(Tr("If you did press hard: try option 3, the Hard press finder.%s\n",
+           "Falls du fest gedrückt hast: Punkt 3 probieren, Festen Druck suchen.%s\n"),
         pressure ? "" : " (This remote does not let Limelight set how hard the hard press is.)");
-  Out("Restoring the buttons...\n");
+  Out(Tr("Restoring the buttons...\n", "Tasten werden zurückgestellt ...\n"));
   for (uint16_t cid : g_diverted) {
     const bool level = cid == CID_HIGHLIGHT_SOFT || cid == CID_HIGHLIGHT_HARD;
     g_dev->SetCidReporting(cid, uint8_t(0x02 | (level ? 0x20 : RawValid(cid))), 0);
     Sleep(40);
   }
   g_diverted.clear();
-  Out("Done.\n");
+  Out(Tr("Done.\n", "Fertig.\n"));
 }
 
 // ------------------------------------------------------------------ hard press finder
@@ -479,13 +497,13 @@ uint16_t Be16(const uint8_t* p) { return uint16_t((p[0] << 8) | p[1]); }
 bool Divert(uint16_t cid, uint8_t flags, std::string& note, uint8_t flags2 = 0) {
   const uint8_t idx = g_reprogIdx.load();
   uint8_t p[6] = {uint8_t(cid >> 8), uint8_t(cid & 0xFF), flags, 0, 0, flags2};
-  Reply r = g_dev->CallDev(g_dev->devIdx, idx, 3, p, flags2 ? 6 : 5, 450, p, 2);
+  Reply r = g_dev->CallDev(g_dev->devIdx, idx, 3, p, flags2 ? 6 : 5, 450);
   Sleep(40);
-  if (r.ok) {
+  if (r.ok || r.timeout) {
     auto& u = g_findUndo[cid];
     u.first |= uint8_t(0x02 | (flags & 0x20) | (flags & 0x80));
     if (flags2) u.second |= 0x02;
-    return true;
+    if (r.ok) return true;
   }
   char b[96];
   snprintf(b, sizeof b, "%s%04X flags %02X%s refused: %s", note.empty() ? "" : "; ", cid, flags,
@@ -535,7 +553,7 @@ void Reset() {  // put every control (and the force setting) back the way it was
   for (auto& u : g_findUndo) {
     const uint16_t cid = u.first;
     uint8_t p[6] = {uint8_t(cid >> 8), uint8_t(cid & 0xFF), u.second.first, 0, 0, u.second.second};
-    g_dev->CallDev(g_dev->devIdx, g_reprogIdx.load(), 3, p, u.second.second ? 6 : 5, 450, p, 2);
+    g_dev->CallDev(g_dev->devIdx, g_reprogIdx.load(), 3, p, u.second.second ? 6 : 5, 450);
     Sleep(40);
   }
   g_findUndo.clear();
@@ -624,7 +642,7 @@ void Fingerprint() {
 
 void HardPressFinder() {
   using namespace finder;
-  Out("\n=== Hard press finder ===\n");
+  Out(Tr("\n=== Hard press finder ===\n", "\n=== Festen Druck suchen ===\n"));
   Undo();
   g_controls = g_dev->ReadControls(true);
   g_fi = g_dev->FeatureIndex(F_FORCE_BUTTON);
@@ -644,6 +662,7 @@ void HardPressFinder() {
       if (f.mx > f.mn && f.def >= f.mn && f.def <= f.mx) g_force.push_back(f);
     }
   }
+  for (auto& f : g_force) g_dev->Call(g_fi, 6, {f.i, kForceReportingOn, 0});
   g_hapticOrig = g_hi ? g_dev->Call(g_hi, 1, {}) : Reply{};
   Fingerprint();
 
@@ -655,16 +674,16 @@ void HardPressFinder() {
                // 4 vibration off, 5 needs a change in Limelight, 6 both levels taken over
   };
   const std::vector<Step> steps = {
-      {"Limelight's setup (light press left alone)", "the light press shows nothing here",
+      {Tr("Limelight's setup (light press left alone)", "Normale Einstellung von Limelight"), Tr("the light press shows nothing here", "leichter Druck zeigt hier nichts an"),
        [](std::string& n) { return Motion(n); }, 0},
-      {"Pressure set to the remote's default", nullptr,
+      {Tr("Pressure set to the remote's default", "Druckkraft auf Werkseinstellung"), nullptr,
        [](std::string& n) { return Motion(n) && Force(0, n); }, 1},
-      {"Pressure set to the lightest", nullptr,
+      {Tr("Pressure set to the lightest", "Druckkraft ganz leicht"), nullptr,
        [](std::string& n) { return Motion(n) && Force(1, n); }, 2},
-      {"Both levels taken over (Limelight 1.0.3)", nullptr,
+      {Tr("Both levels taken over (Limelight 1.0.3)", "Beide Stufen übernommen (Limelight 1.0.3)"), nullptr,
        [](std::string& n) { return Base(n); }, 6},
-      {"Motion sent to the app, like Options+",
-       "the pointer will not move during this step",
+      {Tr("Motion sent to the app, like Options+", "Bewegung an die App, wie Options+"),
+       Tr("the pointer will not move during this step", "der Zeiger bewegt sich dabei nicht"),
        [](std::string& n) {
          const bool a = Divert(CID_HIGHLIGHT_SOFT, 0x33, n);
          const bool b = Divert(CID_HIGHLIGHT_HARD, 0x33, n);
@@ -672,7 +691,7 @@ void HardPressFinder() {
          return a && b;
        },
        5},
-      {"Every button reported", "press only the highlight button",
+      {Tr("Every button reported", "Alle Tasten gemeldet"), Tr("press only the highlight button", "nur die Highlight-Taste drücken"),
        [](std::string& n) {
          const bool ok = Motion(n);
          for (auto& k : g_controls)  // virtual ones too: the hard press might be one
@@ -682,7 +701,7 @@ void HardPressFinder() {
          return ok;
        },
        3},
-      {"Key analytics reports on", nullptr,
+      {Tr("Key analytics reports on", "Zusatzmeldungen eingeschaltet"), nullptr,
        [](std::string& n) {
          const bool a = Divert(CID_HIGHLIGHT_SOFT, 0x23, n, 0x03);
          const bool b = Divert(CID_HIGHLIGHT_HARD, 0x23, n, 0x03);
@@ -690,7 +709,7 @@ void HardPressFinder() {
          return a && b;
        },
        5},
-      {"Forced motion reports on the hard press", nullptr,
+      {Tr("Forced motion reports on the hard press", "Bewegungsdaten beim festen Druck"), nullptr,
        [](std::string& n) {
          const bool a = Divert(CID_HIGHLIGHT_SOFT, 0x23, n);
          const bool b = Divert(CID_HIGHLIGHT_HARD, 0xE3, n);
@@ -698,7 +717,7 @@ void HardPressFinder() {
          return a && b;
        },
        5},
-      {"Vibration switched off", nullptr,
+      {Tr("Vibration switched off", "Vibration ausgeschaltet"), nullptr,
        [](std::string& n) {
          if (!g_hi) return false;
          const bool ok = Motion(n);
@@ -708,19 +727,23 @@ void HardPressFinder() {
        4},
   };
 
-  Out("\nI'll try %zu ways of setting up the remote. In EACH step, when it says NOW:\n"
-      "press the highlight button HARD - all the way - hold it for a second, then let go.\n"
-      "Each step listens for 9 seconds and moves on by itself. Nothing is changed\n"
-      "permanently.\n",
+  Out(Tr("\nI'll try %zu ways of setting up the remote. In EACH step, when it says NOW:\n"
+         "press the highlight button HARD - all the way - hold it for a second, then let go.\n"
+         "Each step listens for 9 seconds and moves on by itself. Nothing is changed\n"
+         "permanently.\n",
+         "\nIch probiere %zu Einstellungen durch. Bei JEDEM Schritt, sobald JETZT erscheint:\n"
+         "Highlight-Taste ganz durchdrücken, eine Sekunde halten, loslassen.\n"
+         "Jeder Schritt wartet 9 Sekunden und geht von selbst weiter. Nichts wird\n"
+         "dauerhaft verändert.\n"),
       steps.size());
-  Ask("Press Enter to start... ");
+  Ask(Tr("Press Enter to start... ", "Enter zum Starten ... "));
 
   std::vector<std::string> results(steps.size());
   int found = -1;
   uint16_t foundCid = 0;
   for (size_t i = 0; i < steps.size() && found < 0; ++i) {
     const Step& st = steps[i];
-    Out("\nStep %zu of %zu: %s\n", i + 1, steps.size(), st.name);
+    Out(Tr("\nStep %zu of %zu: %s\n", "\nSchritt %zu von %zu: %s\n"), i + 1, steps.size(), st.name);
     g_t0 = NowMs();
     std::string note;
     if (!st.apply(note)) {
@@ -730,7 +753,8 @@ void HardPressFinder() {
       continue;
     }
     if (!note.empty()) Out("  (%s)\n", note.c_str());
-    Out("  NOW: press the highlight button HARD, hold it, let go%s%s%s\n", st.note ? " (" : "",
+    Out(Tr("  NOW: press the highlight button HARD, hold it, let go%s%s%s\n",
+           "  JETZT: Highlight-Taste FEST drücken, halten, loslassen%s%s%s\n"), st.note ? " (" : "",
         st.note ? st.note : "", st.note ? ")" : "");
     const Rec rec = Listen(9);
     // Controls that might be the hard press arriving as something else: not the light
@@ -743,20 +767,20 @@ void HardPressFinder() {
     extra.erase(CID_HIGHLIGHT_HARD);
     char b[200];
     if (rec.hard) {
-      snprintf(b, sizeof b, "HARD PRESS SEEN");
+      snprintf(b, sizeof b, "%s", Tr("HARD PRESS SEEN", "FESTER DRUCK ERKANNT"));
       found = int(i);
     } else if (st.save == 3 && !others.empty()) {
-      snprintf(b, sizeof b, "HARD PRESS SEEN as %s", Cids(others).c_str());
+      snprintf(b, sizeof b, Tr("HARD PRESS SEEN as %s", "FESTER DRUCK ERKANNT als %s"), Cids(others).c_str());
       found = int(i);
       foundCid = *others.begin();
     } else if (rec.light) {
-      snprintf(b, sizeof b, "light only%s%s", extra.empty() ? "" : ", also ", Cids(extra).c_str());
+      snprintf(b, sizeof b, Tr("light only%s%s", "nur leichter Druck%s%s"), extra.empty() ? "" : Tr(", also ", ", dazu "), Cids(extra).c_str());
     } else if (!extra.empty()) {
-      snprintf(b, sizeof b, "only %s", Cids(extra).c_str());
+      snprintf(b, sizeof b, Tr("only %s", "nur %s"), Cids(extra).c_str());
     } else if (rec.raw) {
-      snprintf(b, sizeof b, "motion only");
+      snprintf(b, sizeof b, "%s", Tr("motion only", "nur Bewegung"));
     } else {
-      snprintf(b, sizeof b, "no hard press");
+      snprintf(b, sizeof b, "%s", Tr("no hard press", "kein fester Druck"));
     }
     results[i] = b;
     if (rec.raw) results[i] += ", motion x" + std::to_string(rec.raw);
@@ -770,12 +794,14 @@ void HardPressFinder() {
     g_dev->Call(g_hi, 2, {uint8_t(g_hapticOrig.d[0] & 1),
                           g_hapticOrig.d[1] ? g_hapticOrig.d[1] : uint8_t(60)});
 
-  Out("\n=== Hard press finder: results ===\n");
+  Out(Tr("\n=== Hard press finder: results ===\n", "\n=== Festen Druck suchen: Ergebnis ===\n"));
   for (size_t i = 0; i < steps.size(); ++i)
     Out(" %zu %-46s %s\n", i + 1, steps[i].name, results[i].empty() ? "-" : results[i].c_str());
   if (found < 0) {
-    Out("\nNothing made the remote report the hard press. Please send a photo of this\n"
-        "screen (from \"=== Hard press finder ===\" down) to the Limelight developer.\n");
+    Out(Tr("\nNothing made the remote report the hard press. Please send a photo of this\n"
+           "screen (from \"=== Hard press finder ===\" down) to the Limelight developer.\n",
+           "\nMit keiner Einstellung kam der feste Druck an. Ein Foto dieses Fensters hilft\n"
+           "dem Limelight-Entwickler bei der Suche.\n"));
     return;
   }
   Settings s;
@@ -783,7 +809,8 @@ void HardPressFinder() {
   s.Sanitize();
   switch (steps[found].save) {
     case 0:
-      Out("\nThe hard press works with Limelight's own setup right now.\n");
+      Out(Tr("\nThe hard press works with Limelight's own setup right now.\n",
+             "\nDer feste Druck funktioniert bereits mit den normalen Einstellungen.\n"));
       return;
     case 1:
       s.pressure = 2;  // Medium = the remote's default
@@ -801,13 +828,16 @@ void HardPressFinder() {
       s.lightFromMotion = false;
       break;
     default:
-      Out("\n*** Found a way (step %d), but Limelight needs a small change to use it.\n"
-          "Please send a photo of this screen to the Limelight developer. ***\n",
+      Out(Tr("\n*** Found a way (step %d), but Limelight needs a small change to use it.\n"
+             "Please send a photo of this screen to the Limelight developer. ***\n",
+             "\n*** Schritt %d funktioniert, dafür muss Limelight aber angepasst werden.\n"
+             "Bitte schick ein Foto dieses Fensters an den Limelight-Entwickler. ***\n"),
           found + 1);
       return;
   }
   s.Save();
-  Out("\n*** Found it (step %d) and saved it: Limelight uses it from now on. ***\n", found + 1);
+  Out(Tr("\n*** Found it (step %d) and saved it: Limelight uses it from now on. ***\n",
+         "\n*** Gefunden (Schritt %d) und gespeichert. Limelight nutzt das ab jetzt. ***\n"), found + 1);
 }
 
 // ------------------------------------------------------------------ vibration
@@ -828,7 +858,7 @@ void Vibration() {
       Reply r = g_dev->Call(pc, 1, {5, 0xE8, 0x80});
       Out("  -> %s\n", r.Describe().c_str());
     } else {
-      Out("This remote reports no vibration feature.\n");
+      Out(Tr("This remote reports no vibration feature.\n", "Dieses Gerät meldet keine Vibration.\n"));
     }
     return;
   }
@@ -845,13 +875,13 @@ void Vibration() {
     if (mask & (1u << w)) waves.push_back(w);
   if (waves.empty()) waves = {0, 1, 4, 5, 7, 12};
   for (int w : waves) {
-    Out("  playing %2d (%s)...", w, WaveName(w));
+    Out(Tr("  playing %2d (%s)...", "  Vibration %2d (%s) ..."), w, WaveName(w));
     Reply r = g_dev->Call(hi, 4, {uint8_t(w)});
     Out(" %s\n", r.Describe().c_str());
     Sleep(1100);
   }
   if (state.ok) g_dev->Call(hi, 2, {uint8_t(state.d[0] & 1), state.d[1] ? state.d[1] : uint8_t(60)});
-  Out("Did you feel them? (Note which ones you liked.)\n");
+  Out(Tr("Did you feel them? (Note which ones you liked.)\n", "Hast du die Vibrationen gespürt?\n"));
 }
 
 // ------------------------------------------------------------------ laser
@@ -865,17 +895,24 @@ bool SaveLaser(uint16_t src, uint16_t dst) {
   s.Save();
   Out("\n*** Found it! Saved: %s%s%04X. ***\n", ControlName(src), dst ? " -> laser function " : "",
       dst);
-  Out("Limelight will now switch the real laser on. You can turn it off any time with\n"
-      "\"Real laser\" in the tray menu or in Settings.\n");
+  Out(Tr("Limelight will now switch the real laser on. You can turn it off any time with\n"
+         "\"Real laser\" in the tray menu.\n",
+         "Limelight schaltet den echten Laser jetzt ein. Abschalten kannst du ihn jederzeit mit\n"
+         "\"Echter Laser\" im Menü neben der Uhr.\n"));
   return true;
 }
 
 void LaserFinder() {
-  Out("\n=== Laser finder ===\n"
-      "The Spotlight 2 has a real laser diode, but how Logi Options+ switches it on is not\n"
-      "documented anywhere. Let's find it together: you press a button, I ask what happened.\n"
-      "Nothing is changed permanently - everything is undone when this window closes.\n"
-      "Point the remote at a wall (never at eyes).\n\n");
+  Out(Tr("\n=== Laser finder ===\n"
+         "Holding the action button of the Spotlight 2 always switches on its real laser. This\n"
+         "looks for a way to put the laser on another button: you press, I ask what happened.\n"
+         "Nothing is changed permanently - everything is undone when this window closes.\n"
+         "Point the remote at a wall (never at eyes).\n\n",
+         "\n=== Laser-Test ===\n"
+         "Beim Spotlight 2 schaltet die Action-Taste den echten Laser ein, wenn du sie hältst.\n"
+         "Hier wird probiert, ob er auch auf eine andere Taste passt: Du drückst, ich frage.\n"
+         "Nichts wird dauerhaft verändert.\n"
+         "Nur auf eine Wand zielen, nie auf Augen.\n\n"));
   g_controls = g_dev->ReadControls(true);
   auto has = [](uint16_t cid) {
     for (auto& k : g_controls)
@@ -889,14 +926,17 @@ void LaserFinder() {
       g_dev->SetCidReporting(k.cid, uint8_t(0x02 | RawValid(k.cid)), 0);
       Sleep(40);
     }
-  Out("Step 1: plain mode.\n");
-  if (Yes("  Hold the highlight button LIGHTLY for 2 seconds. Did the laser light up? [y/n] "))
+  Out(Tr("Step 1: plain mode.\n", "Schritt 1: ohne Änderung.\n"));
+  if (Yes(Tr("  Hold the highlight button LIGHTLY for 2 seconds. Did the laser light up? [y/n] ",
+             "  Highlight-Taste 2 Sekunden LEICHT halten. Leuchtet der Laser? [j/n] ")))
     return (void)SaveLaser(CID_HIGHLIGHT_SOFT, 0);
-  if (Yes("  Now press the highlight button HARD and hold. Did the laser light up? [y/n] "))
+  if (Yes(Tr("  Now press the highlight button HARD and hold. Did the laser light up? [y/n] ",
+             "  Highlight-Taste FEST drücken und halten. Leuchtet der Laser? [j/n] ")))
     return (void)SaveLaser(CID_HIGHLIGHT_HARD, 0);
   if (has(CID_ACTION) &&
-      Yes("  Press and hold the small ACTION button. Did the laser light up? [y/n] "))
-    return (void)SaveLaser(CID_ACTION, 0);
+      Yes(Tr("  Press and hold the small ACTION button. Did the laser light up? [y/n] ",
+             "  Kleine ACTION-Taste halten. Leuchtet der Laser? [j/n] ")))
+    Out(Tr("  That is what the remote always does by itself.\n", "  Das macht der Spotlight 2 immer von selbst.\n"));
 
   // 2) Remap a button to one of the laser functions.
   std::vector<std::pair<uint16_t, uint16_t>> tries;
@@ -915,7 +955,7 @@ void LaserFinder() {
           if (t.first == src.cid && t.second == dst.cid) dup = true;
         if (!dup) tries.push_back({src.cid, dst.cid});
       }
-  Out("\nStep 2: trying %zu button -> laser mappings.\n", tries.size());
+  Out(Tr("\nStep 2: trying %zu button -> laser mappings.\n", "\nSchritt 2: %zu Zuordnungen von Taste zu Laser.\n"), tries.size());
   for (auto& t : tries) {
     Reply r = g_dev->SetCidReporting(t.first, uint8_t(0x02 | RawValid(t.first)), t.second);
     if (!r.ok) {
@@ -924,15 +964,16 @@ void LaserFinder() {
     }
     g_remapped.push_back(t.first);
     char q[256];
-    snprintf(q, sizeof q, "  Mapped %s -> %s.\n  Press and hold %s for 2 seconds. Laser? [y/n] ",
+    snprintf(q, sizeof q, Tr("  Mapped %s -> %s.\n  Press and hold %s for 2 seconds. Laser? [y/n] ",
+                "  Zugeordnet: %s -> %s.\n  %s 2 Sekunden halten. Leuchtet der Laser? [j/n] "),
              ControlName(t.first), ControlName(t.second), ControlName(t.first));
     const bool ok = Yes(q);
     g_dev->SetCidReporting(t.first, 0x00, t.first);
     g_remapped.pop_back();
     if (ok) return (void)SaveLaser(t.first, t.second);
   }
-  Out("\nNo luck this time. Your report is saved on the Desktop as \"Limelight report.txt\".\n"
-      "Send it to whoever maintains Limelight (or open an issue) so the laser can be added.\n");
+  Out(Tr("\nNo other button works. The report is saved on the Desktop as \"Limelight report.txt\".\n",
+         "\nKeine andere Taste geht. Der Bericht liegt auf dem Desktop: \"Limelight report.txt\".\n"));
   Report();
 }
 
@@ -946,7 +987,7 @@ int RunDiagnostics() {
   freopen_s(&f, "CONIN$", "r", stdin);
 #endif
   SetConsoleOutputCP(CP_UTF8);
-  SetConsoleTitleW(L"Limelight diagnostics");
+  SetConsoleTitleW(Tr(L"Limelight diagnostics", L"Limelight – Diagnose"));
   SetConsoleCtrlHandler(CtrlHandler, TRUE);
 
   PWSTR desk = nullptr;
@@ -957,9 +998,10 @@ int RunDiagnostics() {
   }
   SYSTEMTIME st;
   GetLocalTime(&st);
-  Out("Limelight %s diagnostics - %04d-%02d-%02d %02d:%02d\n", Narrow(APP_VERSION).c_str(),
+  Out(Tr("Limelight %s diagnostics - %04d-%02d-%02d %02d:%02d\n", "Limelight %s Diagnose - %04d-%02d-%02d %02d:%02d\n"),
+      Narrow(APP_VERSION).c_str(),
       st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
-  Out("Report file: %s\n", Narrow(g_reportPath).c_str());
+  Out(Tr("Report file: %s\n", "Bericht: %s\n"), Narrow(g_reportPath).c_str());
 
   // Ask the running Limelight to let go of the remote while we work.
   HWND main = FindWindowW(APP_MAIN_CLASS, nullptr);
@@ -967,21 +1009,38 @@ int RunDiagnostics() {
     DWORD_PTR res = 0;
     SendMessageTimeoutW(main, WM_APP_PAUSE_DEVICE, GetCurrentProcessId(), 0, SMTO_ABORTIFHUNG,
                         6000, &res);
-    Out("Limelight paused its connection to the remote.\n");
+    Out(Tr("Limelight paused its connection to the remote.\n",
+           "Limelight ist pausiert, solange dieses Fenster offen ist.\n"));
   }
 
   for (;;) {
     if (!g_dev && !Connect()) {
-      if (!Yes("\nTry again? [y/n] ")) break;
+      // A sleeping remote only answers after a button press: keep looking meanwhile.
+      Out(Tr("Press any button on the remote. Looking for it for 30 seconds...\n",
+             "Drück eine Taste am Spotlight. Ich suche 30 Sekunden lang ...\n"));
+      const double end = NowMs() + 30000;
+      while (!g_dev && NowMs() < end) {
+        Sleep(700);
+        Connect(true);
+      }
+      if (g_dev) continue;
+      if (!Yes(Tr("\nTry again? [y/n] ", "\nNochmal versuchen? [j/n] "))) break;
       continue;
     }
-    Out("\nWhat would you like to do?\n"
-        "  1  Device report (safe, read-only)\n"
-        "  2  Watch the buttons (see what each press sends)\n"
-        "  3  Hard press finder (when the hard press does nothing)\n"
-        "  4  Test vibration\n"
-        "  5  Laser finder (switch the real laser on)\n"
-        "  6  Quit\n");
+    Out(Tr("\nWhat would you like to do?\n"
+           "  1  Device report (safe, read-only)\n"
+           "  2  Watch the buttons (see what each press sends)\n"
+           "  3  Hard press finder (when the hard press does nothing)\n"
+           "  4  Test vibration\n"
+           "  5  Laser finder (put the real laser on another button)\n"
+           "  6  Quit\n",
+           "\nWas möchtest du tun?\n"
+           "  1  Gerätebericht (liest nur)\n"
+           "  2  Tasten beobachten (zeigt, was jeder Druck sendet)\n"
+           "  3  Festen Druck suchen (wenn festes Drücken nichts bewirkt)\n"
+           "  4  Vibration testen\n"
+           "  5  Laser-Test (echten Laser auf eine andere Taste legen)\n"
+           "  6  Beenden\n"));
     const std::string a = Ask("> ");
     if (a == "1") Report();
     else if (a == "2") Watch();
@@ -998,7 +1057,8 @@ int RunDiagnostics() {
     PostMessageW(main, WM_APP_RELOAD_SETTINGS, 0, 0);
     PostMessageW(main, WM_APP_RESUME_DEVICE, 0, 0);
   }
-  Out("\nAll changes undone. You can close this window.\n");
+  Out(Tr("\nAll changes undone. You can close this window.\n",
+         "\nAlles zurückgestellt. Du kannst das Fenster schließen.\n"));
   if (g_report) fclose(g_report);
   Sleep(1200);
   return 0;

@@ -40,7 +40,7 @@
 #include <vector>
 
 #define APP_NAME L"Limelight"
-#define APP_VERSION L"1.0.4"
+#define APP_VERSION L"1.0.4-fix9"
 #define APP_MAIN_CLASS L"LimelightMainWindow"
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -65,6 +65,13 @@ enum : UINT {
   WM_APP_QUIT,                   // installer / --quit
 };
 
+// Marks key presses that Limelight sends, so that its own window can ignore them.
+constexpr ULONG_PTR LIMELIGHT_KEY = 0x4C494D45;
+
+// The two remotes Limelight knows. They can be used at the same time.
+enum Model : int { SPOTLIGHT_2 = 0, SPOTLIGHT_1 = 1, MODEL_COUNT = 2 };
+
+// WM_APP_PRESENTER: wParam = PresenterEvent | Model << 8.
 enum PresenterEvent : WPARAM {
   PE_BUTTONS = 1,      // lParam = ButtonMask
   PE_CONNECTED,        // lParam = transport (1 = Bolt receiver, 2 = Bluetooth)
@@ -77,7 +84,14 @@ enum PresenterEvent : WPARAM {
 enum ButtonMask : LPARAM {
   BTN_SOFT = 1 << 0,    // highlight button, light press   (CID 0x00D8)
   BTN_HARD = 1 << 1,    // highlight button, hard press    (CID 0x01A8)
-  BTN_ACTION = 1 << 2,  // action button                   (CID 0x01B0, when diverted)
+  BTN_ACTION = 1 << 2,  // action button, double press     (CID 0x01B0, when diverted)
+  BTN_BACK = 1 << 3,       // back, short press            (CID 0x00DB, when diverted)
+  BTN_BACK_HOLD = 1 << 4,  // back, held                   (CID 0x00DC, when diverted)
+  BTN_NEXT = 1 << 5,       // next, short press            (CID 0x00D9, when diverted)
+  BTN_TAP = 1 << 7,        // highlight, short tap         (CID 0x0050, when diverted)
+  BTN_DOUBLETAP = 1 << 8,  // highlight, very quick double tap (CID 0x00DF, Spotlight 1)
+  BTN_ACTION_SHORT = 1 << 9,  // action button, short press (CID 0x00FB, when diverted)
+  BTN_NEXT_HOLD = 1 << 6,  // next, held                   (CID 0x00DA, when diverted)
 };
 
 template <class T>
@@ -108,6 +122,12 @@ inline std::string Narrow(const std::wstring& w) {
 
 // %LOCALAPPDATA%\Limelight (logs) and %APPDATA%\Limelight (settings)
 std::wstring AppDataDir(bool roaming);
+
+// Interface language: German on a German Windows, English everywhere else.
+extern int g_german;  // -1 = ask Windows, 0 / 1 = fixed (tests)
+bool German();
+inline const wchar_t* Tr(const wchar_t* en, const wchar_t* de) { return German() ? de : en; }
+inline const char* Tr(const char* en, const char* de) { return German() ? de : en; }
 
 // Simple thread-safe logger -> %LOCALAPPDATA%\Limelight\limelight.log
 void LogInit();

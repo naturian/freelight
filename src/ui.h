@@ -14,12 +14,11 @@ struct UiHost {
   virtual void TryEffect(Effect e) = 0;     // toggle an effect on/off (like the hotkeys)
   virtual void Preview(Effect e) = 0;       // live preview while a slider is dragged (None = stop)
   virtual void OpenDiagnostics() = 0;
-  virtual bool HasHaptics() = 0;
-  virtual bool HasActionButton() = 0;
-  virtual bool HasPressure() = 0;          // the remote lets us set how hard the hard press is
-  virtual LPARAM RemoteButtons() = 0;      // BTN_* bits pressed right now
-  virtual LPARAM RemoteSeen() = 0;         // BTN_* bits pressed at least once so far
-  virtual bool RemoteConnected() = 0;
+  virtual bool HasActionButton(Model m) = 0;
+  virtual bool HasPressure(Model m) = 0;          // the remote lets us set how hard the hard press is
+  virtual LPARAM RemoteButtons(Model m) = 0;      // BTN_* bits pressed right now
+  virtual LPARAM RemoteSeen(Model m) = 0;         // BTN_* bits pressed at least once so far
+  virtual bool RemoteConnected(Model m) = 0;
   virtual bool Autostart() = 0;
   virtual void SetAutostartPref(bool on) = 0;
 };

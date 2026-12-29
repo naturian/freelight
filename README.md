@@ -27,7 +27,8 @@ no cloud. It talks to the remote directly over Logitech's HID++ protocol, the sa
 - Double-tap the highlight button to **click** a link or a video.
 - Works over **Bluetooth** and the **Logi Bolt** USB receiver, keeps working after the remote
   sleeps and wakes up, handles multiple monitors and mixed DPI.
-- Keyboard shortcuts so you can use the effects without the remote (e.g. in online meetings).
+- Hold or double-press **Back** and **Next** for actions of your choice (first slide, black screen,
+  volume, ...).
 - Battery level in the tray tooltip. Follows Windows light/dark mode.
 
 ## Install
@@ -60,9 +61,7 @@ Limelight lives in the notification area next to the clock. Left-click the icon 
 
 Release the button and the effect fades away. Next and Back change slides as usual.
 
-**Keyboard (no remote needed):** `Ctrl+Alt+F1` Spotlight · `F2` Squarelight · `F3` Magnifier ·
-`F4` Laser dot · `F5` Draw · `F6` Clear drawing · `Esc` stops. Each shortcut toggles the effect;
-it follows your mouse.
+`Esc` ends an effect that was started from Settings and clears drawings.
 
 Everything else — sizes, how much the screen is dimmed, zoom level, laser and pen colours,
 vibration strength, hiding the pointer — is in Settings, and the effect previews live while you

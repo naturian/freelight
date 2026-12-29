@@ -91,6 +91,96 @@ int main(int argc, char** argv) {
   // Over Bluetooth the light press is left to the remote (the app sees it as pointer
   // motion); behind this receiver, which a mouse also uses, it is taken over as before.
   const bool motion = !rx;
+  if (argc > 1 && strcmp(argv[1], "slow") == 0) {
+    // Measured on a real Spotlight 2 behind a Bolt receiver: 550-750 ms per answer.
+    printf("slow answers through a receiver\n");
+    mock::SetReceiverMode(true);
+    mock::SetLatency(700);
+    Presenter s;
+    Presenter::Config sc;
+    s.Configure(sc);
+    s.Start(hwnd);
+    CHECK(WaitFor(PE_CONNECTED, 45000));
+    CHECK(s.DeviceName() == L"Spotlight 2");
+    CHECK(s.Transport() == 1);
+    CHECK(s.HasHaptics());
+    CHECK(s.HasPressure());
+    CHECK(s.ReceiverShared());
+    CHECK(s.Battery() == 83);
+    CHECK(Rep(0x01A8) == 1);
+    CHECK(mock::ForceValue() == 200);
+    s.Stop();
+    printf("\n%s\n", g_failures ? "FAILED" : "PASSED");
+    return g_failures ? 1 : 0;
+  }
+  if (argc > 1 && strcmp(argv[1], "one") == 0) {
+    printf("Spotlight 1 on its own receiver\n");
+    mock::SetSpotlight1(true);
+    Presenter two;  // must leave the other remote alone
+    two.Configure(Presenter::Config());
+    two.Start(nullptr);
+    Presenter s(SPOTLIGHT_1);
+    Presenter::Config sc;
+    sc.divertTap = true;
+    sc.divertKeys = {0x00DC};
+    s.Configure(sc);
+    s.Start(hwnd);
+    const WPARAM tag = WPARAM(SPOTLIGHT_1) << 8;
+    CHECK(WaitFor(PE_CONNECTED | tag, 8000));
+    CHECK(s.Transport() == 1 && s.Battery() == 70);
+    CHECK(s.HasHaptics() && !s.HasPressure() && !s.HasActionButton());
+    CHECK(!s.LightFromMotion() && !two.Connected());
+    CHECK(Rep(0x00D8) == 1 && Rep(0x0050) == 1 && Rep(0x00DF) == 1 && Rep(0x00DC) == 1);
+    CHECK(Rep(0x01A8) == 0xEE && Rep(0x00D9) == 0xEE && Rep(0x00DB) == 0xEE);
+    g_events.clear();
+    for (uint16_t cid : {0x0050, 0x00D8, 0x00DF, 0x00DC}) {
+      mock::PressButtons({cid});
+      Pump(120);
+      mock::PressButtons({});
+      Pump(120);
+    }
+    std::vector<LPARAM> got;
+    for (auto& e : g_events)
+      if (e.first == (PE_BUTTONS | tag) && e.second) got.push_back(e.second);
+    CHECK((got == std::vector<LPARAM>{BTN_TAP, BTN_SOFT, BTN_DOUBLETAP, BTN_BACK_HOLD}));
+    size_t before;
+    {
+      std::lock_guard<std::mutex> lk(mock::m);
+      before = mock::fromHost.size();
+    }
+    s.PlayHaptic(0);
+    Pump(250);
+    int buzz = 0, again = 0;
+    {
+      std::lock_guard<std::mutex> lk(mock::m);
+      for (size_t i = before; i < mock::fromHost.size(); ++i) {
+        const auto& q = mock::fromHost[i];
+        if (q[2] == 9 && (q[3] >> 4) == 1 && q[5] == 0xE8 && q[6] > 100) ++buzz;
+        if (q[2] == 7 && (q[3] >> 4) == 3) ++again;
+      }
+    }
+    CHECK(buzz == 1);
+    CHECK(again == 0);  // set up once, not over and over
+    printf("settings changed while the remote is out of range\n");
+    mock::SetOutOfRange(true);
+    sc.divertKeys = {0x00DA};  // next held is new, back held is given up
+    s.Configure(sc);
+    Pump(600);
+    CHECK(Rep(0x00DA) == 0xEE && Rep(0x00DC) == 1);
+    mock::SetOutOfRange(false);
+    mock::AnnounceReconnect();
+    Pump(1500);
+    CHECK(Rep(0x00DA) == 1 && Rep(0x00DC) == 0);
+    sc.holdFromMotion = true;
+    s.Configure(sc);
+    Pump(400);
+    CHECK(s.LightFromMotion() && Rep(0x00D8) == 0);
+    s.Stop();
+    two.Stop();
+    CHECK(Rep(0x00D8) == 0 && Rep(0x0050) == 0 && Rep(0x00DF) == 0 && Rep(0x00DA) == 0);
+    printf("\n%s\n", g_failures ? "FAILED" : "PASSED");
+    return g_failures ? 1 : 0;
+  }
   printf("connect\n");
   Presenter p;
   Presenter::Config c;
@@ -259,6 +349,33 @@ int main(int argc, char** argv) {
   Pump(400);
   CHECK(Rep(0x00FB) == 0);  // handed back
 
+  printf("back and next\n");
+  CHECK(Rep(0x00DC) == 0xEE);  // untouched without an action
+  c.divertKeys = {0x00DC, 0x00D9};
+  p.Configure(c);
+  Pump(400);
+  CHECK(Rep(0x00DC) == 1 && Rep(0x00D9) == 1);
+  CHECK(Rep(0x00DB) == 0xEE && Rep(0x00DA) == 0xEE);
+  g_events.clear();
+  mock::PressButtons({0x00DC});
+  Pump(150);
+  mock::PressButtons({});
+  Pump(150);
+  mock::PressButtons({0x00D9});
+  Pump(150);
+  mock::PressButtons({});
+  Pump(150);
+  b = Buttons();
+  CHECK(b.size() == 4 && b[0] == BTN_BACK_HOLD && b[1] == 0 && b[2] == BTN_NEXT && b[3] == 0);
+  mock::ForgetSetup();
+  mock::AnnounceReconnect();
+  Pump(1500);
+  CHECK(Rep(0x00DC) == 1 && Rep(0x00D9) == 1);  // set up again after sleep
+  c.divertKeys.clear();
+  p.Configure(c);
+  Pump(400);
+  CHECK(Rep(0x00DC) == 0 && Rep(0x00D9) == 0);  // handed back
+
   printf("haptics\n");
   size_t before;
   {
@@ -302,6 +419,13 @@ int main(int argc, char** argv) {
   CHECK(Rep(0x00D8) == (motion ? 0 : 1));
   CHECK(Rep(0x01A8) == 1);
   if (!quirky) CHECK(mock::ForceValue() == 200);  // pressure sent again
+  g_events.clear();
+  mock::Press(300);  // hard press reporting was switched on again too
+  Pump(150);
+  mock::Press(0);
+  Pump(150);
+  b = Buttons();
+  CHECK(b.size() == 2 && b[0] == BTN_HARD && b[1] == 0);
 
   printf("pause / resume (diagnostics)\n");
   p.Pause(true);

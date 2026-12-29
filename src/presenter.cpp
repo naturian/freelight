@@ -62,18 +62,23 @@ void Presenter::Activity() {
   cv_.notify_all();
 }
 
-void Presenter::Pause(bool pause) {
+void Presenter::Pause(bool pause, bool wait) {
   std::unique_lock<std::mutex> lk(m_);
   if (pause) {
     pauseReq_ = true;
     resumeReq_ = false;
     cv_.notify_all();
-    pausedCv_.wait_for(lk, std::chrono::seconds(4), [this] { return paused_.load(); });
+    if (wait) pausedCv_.wait_for(lk, std::chrono::seconds(4), [this] { return paused_.load(); });
   } else {
     resumeReq_ = true;
     pauseReq_ = false;
     cv_.notify_all();
   }
+}
+
+void Presenter::WaitPaused() {
+  std::unique_lock<std::mutex> lk(m_);
+  pausedCv_.wait_for(lk, std::chrono::seconds(4), [this] { return paused_.load(); });
 }
 
 std::wstring Presenter::DeviceName() const {
@@ -89,6 +94,29 @@ void Presenter::OnGone() {
   cv_.notify_all();
 }
 
+// hardAlias: a control the hard press arrives as on some remotes (0 = none).
+static LPARAM ButtonBit(uint16_t cid, uint16_t hardAlias) {
+  if (hardAlias && cid == hardAlias) return BTN_HARD;
+  switch (cid) {
+    case CID_HIGHLIGHT_SOFT: return BTN_SOFT;
+    case CID_HIGHLIGHT_HARD: return BTN_HARD;
+    case CID_ACTION: return BTN_ACTION;
+    case CID_LASER_SHORT: return BTN_ACTION_SHORT;
+    case CID_TAP: return BTN_TAP;
+    case CID_DOUBLETAP: return BTN_DOUBLETAP;
+    case CID_BACK: return BTN_BACK;
+    case CID_BACK_HOLD: return BTN_BACK_HOLD;
+    case CID_NEXT: return BTN_NEXT;
+    case CID_NEXT_HOLD: return BTN_NEXT_HOLD;
+  }
+  return 0;
+}
+
+void Presenter::LetGo(LPARAM bits) {
+  const LPARAM prev = buttons_.fetch_and(~bits);
+  if (prev & bits) Post(PE_BUTTONS, prev & ~bits);
+}
+
 // Runs on HID reader threads: keep it short.
 void Presenter::OnNotify(const uint8_t* r, size_t n) {
   if (n < 4) return;
@@ -97,7 +125,7 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
     if (rx && r[1] != devIdx_.load()) return;
     const uint8_t feat = r[2], fn = uint8_t(r[3] >> 4);
     if (feat == 0xFF) return;  // an error report for some request
-    if ((r[3] & 0x0F) == kSwId) return;  // a late answer to one of our own requests
+    if (IsOurSwId(r[3])) return;  // a late answer to one of our own requests
     // Button events normally carry software ID 0, but only our own ID is ruled out (as
     // in foco and Projecteur): a remote that tags its events differently would
     // otherwise look completely dead.
@@ -106,13 +134,10 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
       LPARAM mask = 0;
       for (int i = 0; i < 4; ++i) {
         const uint16_t cid = uint16_t((r[4 + 2 * i] << 8) | r[5 + 2 * i]);
-        const uint16_t alt = hardCid_.load();
-        if (cid == CID_HIGHLIGHT_SOFT) mask |= BTN_SOFT;
-        else if (cid == CID_HIGHLIGHT_HARD || (alt && cid == alt)) mask |= BTN_HARD;
-        else if (cid == CID_ACTION) mask |= BTN_ACTION;
+        mask |= ButtonBit(cid, hardCid_.load());
       }
       const LPARAM prev = buttons_.exchange(mask);
-      if ((mask & BTN_SOFT) && !(prev & (BTN_SOFT | BTN_HARD))) {
+      if (mask & ~prev) {
         // A light press just started, so the remote is awake: let the worker make sure
         // the hard press is still set up before the button is pressed all the way.
         {
@@ -122,9 +147,10 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
         cv_.notify_all();
       }
       if (prev != mask) {
-        Log("presenter: buttons %s%s%s%s (%02X %02X %02X %02X %02X %02X)",
+        Log("presenter: buttons %s%s%s%s%s%s (%02X %02X %02X %02X %02X %02X)",
             (mask & BTN_SOFT) ? "light " : "", (mask & BTN_HARD) ? "hard " : "",
-            (mask & BTN_ACTION) ? "action " : "", mask ? "" : "released", r[3], r[4], r[5],
+            (mask & BTN_ACTION) ? "action " : "", (mask & (BTN_BACK | BTN_BACK_HOLD)) ? "back " : "",
+            (mask & (BTN_NEXT | BTN_NEXT_HOLD)) ? "next " : "", mask ? "" : "released", r[3], r[4], r[5],
             r[6], r[7], r[8]);
         Post(PE_BUTTONS, mask);
       }
@@ -134,11 +160,12 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
     const uint8_t iw = idxWireless_.load();
     if (iw && feat == iw && fn == 0) {  // the device (re)connected: it forgot our setup
       Log("presenter: wireless status event -> reconfigure");
+      LetGo(~LPARAM(0));
       Reconfigure();
       return;
     }
     const uint8_t ib = idxBattery_.load();
-    if (ib && feat == ib && fn == 0 && (r[3] & 0x0F) != kSwId) {
+    if (ib && feat == ib && fn == 0) {
       battery_ = r[4];
       charging_ = unifiedBattery_.load() ? (r[6] == 1 || r[6] == 2) : (r[6] == 1 || r[6] == 4);
       Post(PE_BATTERY, r[4] | (charging_ ? 0x100 : 0));
@@ -146,7 +173,7 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
     }
     // Anything else (not a late reply of ours) is logged a few times: if a remote reports
     // its buttons some other way, this is where it shows up.
-    if ((r[3] & 0x0F) != kSwId && otherMessages_.fetch_add(1) < 40) {
+    if (otherMessages_.fetch_add(1) < 40) {
       char hex[64] = {};
       for (size_t i = 0; i < std::min<size_t>(n, 12); ++i)
         snprintf(hex + i * 3, sizeof hex - i * 3, "%02X ", r[i]);
@@ -156,6 +183,13 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
     if (r[2] == 0x41) {  // receiver: device connection notification
       const bool linkUp = !(r[4] & 0x40);
       const bool ours = r[1] == devIdx_.load();
+      if (ours && !linkUp) LetGo(~LPARAM(0));  // out of range: no release will come
+      if (!ours && linkUp && connected_.load() && !receiverShared_.exchange(true)) {
+        // Another device woke up here: from now on pointer motion could be its own.
+        std::lock_guard<std::mutex> lk(m_);
+        cfgDirty_ = true;
+        cv_.notify_all();
+      }
       Log("presenter: receiver says device %d link %s", r[1], linkUp ? "up" : "down");
       if (linkUp && (ours || !connected_.load())) {
         std::lock_guard<std::mutex> lk(m_);
@@ -179,7 +213,7 @@ void Presenter::Run() {
       std::unique_lock<std::mutex> lk(m_);
       cv_.wait_for(lk, std::chrono::milliseconds(1000), [this] {
         return quit_ || rescan_ || reconfigure_ || gone_ || pauseReq_ || resumeReq_ ||
-               !hapticQueue_.empty() || cfgDirty_ || checkReq_;
+               !hapticQueue_.empty() || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
       });
       if (quit_) break;
       doRescan = rescan_;
@@ -223,7 +257,7 @@ void Presenter::Run() {
     const double now = NowMs();
     if (!dev_) {
       // Retry quickly at first, then back off; device arrival triggers a rescan anyway.
-      const double interval = failedAttempts_ < 5 ? 3000 : 12000;
+      const double interval = failedAttempts_ < 5 ? 3000 : failedAttempts_ < 20 ? 12000 : 60000;
       if (doRescan || now - lastAttempt_ > interval) TryConnect();
       continue;
     }
@@ -239,8 +273,17 @@ void Presenter::Run() {
       ApplyConfig(false);
     }
     for (uint8_t wf : haptics) {
+      uint8_t vibrate = 0;
       const uint8_t ih = idxHaptic_.load();
-      if (ih) dev_->Send(ih, 4, {wf});
+      const uint8_t iv = idxVibrate_.load();
+      if (ih) {
+        dev_->Send(ih, 4, {wf});
+      } else if (iv) {  // Spotlight 1: length, fixed 0xE8, intensity
+        std::lock_guard<std::mutex> lk(m_);
+        if (cfg_.hapticEnabled)
+          vibrate = uint8_t(25 + Clamp(cfg_.hapticLevel, 0, 100) * 230 / 100);
+      }
+      if (vibrate) dev_->Send(iv, 1, {uint8_t(wf == 0 ? 2 : 0), 0xE8, vibrate});
     }
     if (retryAt_ && NowMs() >= retryAt_) {
       Log("presenter: retrying the button setup");
@@ -258,12 +301,18 @@ void Presenter::Run() {
   CoUninitialize();
 }
 
+// Which USB / Bluetooth ids belong to this remote. The Spotlight 1 has its own receiver.
+bool Presenter::Mine(uint16_t pid) const {
+  const bool one = pid == 0xC53E || pid == 0xB503;
+  return one == (model_ == SPOTLIGHT_1);
+}
+
 bool Presenter::TryConnect() {
   lastAttempt_ = NowMs();
   std::vector<HidInfo> infos = EnumerateHid(0x046D, false);
   std::vector<HidInfo> longs;
   for (auto& i : infos)
-    if (i.usagePage >= 0xFF00 && i.outLen >= 20 && (IsSpotlightPid(i.pid) || IsReceiverPid(i.pid)))
+    if (i.usagePage >= 0xFF00 && i.outLen >= 20 && Mine(i.pid) && (IsSpotlightPid(i.pid) || IsReceiverPid(i.pid)))
       longs.push_back(i);
   // Bluetooth Spotlight 2 first, then Bolt receivers, then the rest.
   // Bluetooth Spotlight 2 first, then Bolt receivers; collections whose output report
@@ -302,7 +351,9 @@ bool Presenter::TryConnect() {
     }
     d->Close();
   }
-  if (failedAttempts_++ == 0) Log("presenter: no Spotlight found (%zu candidate channels)", longs.size());
+  if (failedAttempts_++ == 0) 
+    Log("presenter: no Spotlight %d found (%zu candidate channels)", model_ == SPOTLIGHT_1 ? 1 : 2,
+        longs.size());
   if (connected_.exchange(false)) Post(PE_DISCONNECTED, 0);
   return false;
 }
@@ -320,7 +371,8 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   idxWireless_ = dev_->FeatureIndex(F_WIRELESS_STATUS);
   idxForce_ = dev_->FeatureIndex(F_FORCE_BUTTON);
   controls_ = dev_->ReadControls(false);
-  hasHaptics_ = idxHaptic_.load() != 0;
+  idxVibrate_ = idxHaptic_.load() ? uint8_t(0) : dev_->FeatureIndex(F_PRESENTER);
+  hasHaptics_ = idxHaptic_.load() || idxVibrate_.load();
   bool action = false;
   for (auto& k : controls_)
     if (k.cid == CID_ACTION && (k.flags & KF_DIVERTABLE)) action = true;
@@ -350,7 +402,7 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
       Reply r = dev_->CallDev(idx, 0x00, 0, p, sizeof p, 250);
       // An answer, or "that is an older device" (1), means someone is there; "unknown
       // device" (8) is an empty slot, and a sleeping device does not answer.
-      if (r.ok || r.error == 0x01) {
+      if (r.ok || r.error == 0x01 || (r.timeout && !r.writeFailed)) {
         shared = true;
         Log("presenter: device %d also uses this receiver", idx);
       }
@@ -378,9 +430,10 @@ void Presenter::Disconnect() {
   readBackUnreliable_ = false;
   needSetup_ = false;
   force_.clear();
+  forceReportingOn_ = false;
   pressureApplied_ = -1;
   checkLogs_ = 0;
-  idxReprog_ = idxHaptic_ = idxBattery_ = idxWireless_ = idxForce_ = 0;
+  idxReprog_ = idxHaptic_ = idxBattery_ = idxWireless_ = idxForce_ = idxVibrate_ = 0;
   buttons_ = 0;
   transport_ = 0;
   battery_ = -1;
@@ -411,8 +464,9 @@ void Presenter::ApplyConfig(bool deviceForgot) {
     cfgDirty_ = false;
   }
   if (deviceForgot) {
-    diverted_.clear();
     laserApplied_ = false;
+    forceReportingOn_ = false;
+    unsupported_.clear();
   }
   auto find = [&](uint16_t cid) -> const Control* {
     for (auto& k : controls_)
@@ -425,7 +479,8 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   bool hasHard = false;
   for (auto& k : controls_)
     if (k.cid == CID_HIGHLIGHT_HARD) hasHard = true;
-  const bool motion = c.lightFromMotion && hasHard && !(dev_->viaReceiver && receiverShared_);
+  const bool motion = (c.lightFromMotion && hasHard && !(dev_->viaReceiver && receiverShared_)) ||
+                      (c.holdFromMotion && !hasHard);
   if (motion != lightFromMotion_.load())
     Log("presenter: light press %s", motion ? "left to the remote (seen as pointer motion)"
                                             : "reported over HID++");
@@ -436,16 +491,26 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   // known to work, and a missing hard press is far worse than one extra command.
   if (c.divertSoft && !motion && !(laser && c.laserSrc == CID_HIGHLIGHT_SOFT))
     want.insert(CID_HIGHLIGHT_SOFT);
-  if (c.divertHard && !(laser && c.laserSrc == CID_HIGHLIGHT_HARD)) want.insert(CID_HIGHLIGHT_HARD);
+  if (c.divertHard && (hasHard || model_ == SPOTLIGHT_2) && !(laser && c.laserSrc == CID_HIGHLIGHT_HARD))
+    want.insert(CID_HIGHLIGHT_HARD);
   // On some remotes the hard press arrives as another control (found by the hard press
   // finder in diagnostics).
-  hardCid_ = c.hardCid;
+  const uint16_t hardWas = hardCid_.exchange(c.hardCid);
   if (c.divertHard && c.hardCid && !(laser && c.laserSrc == c.hardCid)) want.insert(c.hardCid);
-  if (c.divertAction && !(laser && c.laserSrc == CID_ACTION)) {
+  if (c.divertAction && !(laser && c.laserDst && c.laserSrc == CID_ACTION)) {
     const Control* k = find(CID_ACTION);
     if (k && (k->flags & KF_DIVERTABLE)) want.insert(CID_ACTION);
   }
+  std::set<uint16_t> keys = c.divertKeys;
+  if (c.divertTap) keys.insert({uint16_t(CID_TAP), uint16_t(CID_DOUBLETAP)});
+  for (uint16_t cid : keys) {
+    const Control* k = find(cid);
+    if (k && (k->flags & KF_DIVERTABLE)) want.insert(cid);
+  }
   for (uint16_t cid : unsupported_) want.erase(cid);
+  // Set up again what is wanted; what is not wanted any more stays listed and is released.
+  if (deviceForgot)
+    for (uint16_t cid : want) diverted_.erase(cid);
 
   // 0) The light press must not stay taken over (an earlier version, or a crash, may have
   //    left it that way): that alone stops the hard press from being reported.
@@ -460,6 +525,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
     laserApplied_ = false;
   }
   // 2) Release what is no longer wanted.
+  bool missing = false;
   for (auto it = diverted_.begin(); it != diverted_.end();) {
     if (want.count(*it)) {
       ++it;
@@ -467,11 +533,16 @@ void Presenter::ApplyConfig(bool deviceForgot) {
     }
     Reply r = dev_->SetCidReporting(*it, DivertFlags(*it, false), 0);
     Log("presenter: release %04X -> %s", *it, r.Describe().c_str());
-    it = diverted_.erase(it);
+    LetGo(ButtonBit(*it, hardWas));  // if it is held right now, its release is not reported
+    if (!r.Temporary()) {
+      it = diverted_.erase(it);
+    } else {  // no answer or busy: try again a little later
+      missing = true;
+      ++it;
+    }
   }
   // 3) Divert. A command the remote drops (no answer) is retried; only confirmed ones
   //    are remembered, so anything that failed is tried again a little later.
-  bool missing = false;
   for (uint16_t cid : want) {
     if (diverted_.count(cid)) continue;
     uint8_t flags = DivertFlags(cid, true);
@@ -486,7 +557,8 @@ void Presenter::ApplyConfig(bool deviceForgot) {
         flags = uint8_t(flags & ~0x20);  // maybe it has no raw XY: try without that bit
         continue;
       }
-      if (r.error && r.error != 8) break;  // a definite "no" (8 = busy: try again)
+      if (!r.Temporary()) break;  // a definite "no"
+      if (r.fromReceiver) break;  // out of range: later
     }
     if (!r.ok) {
       // The two levels of the highlight button exist on every Spotlight 2, so a "no"
@@ -494,7 +566,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
       // are asked for again later. Anything else that is refused is left alone.
       const bool level =
           cid == CID_HIGHLIGHT_SOFT || cid == CID_HIGHLIGHT_HARD || cid == c.hardCid;
-      if (r.error && r.error != 8 && !level) {
+      if (!r.Temporary() && !level) {
         unsupported_.insert(cid);
         Log("presenter: the remote refuses %04X (%s); not asking again", cid, ControlName(cid));
       } else {
@@ -520,6 +592,8 @@ void Presenter::ApplyConfig(bool deviceForgot) {
         !g.ok ? "" : kept ? ", confirmed" : ", but reading it back says otherwise",
         secondTry ? " (second try)" : "");
   }
+  if (!forceReportingOn_) forceReportingOn_ = EnableForceButtons();
+  if (!forceReportingOn_) missing = true;
   if (missing) {
     ++retryRounds_;
     retryAt_ = retryRounds_ <= 5 ? NowMs() + 2500 : 0;  // after that: on the next press
@@ -601,10 +675,15 @@ void Presenter::QuickCheck() {
         r.Describe().c_str());
     forgot = true;
   }
-  if (forgot && c.divertAction && diverted_.count(CID_ACTION)) {
-    Reply a = dev_->GetCidReporting(CID_ACTION);
-    if (a.ok && !(a.d[2] & 0x01))
-      dev_->SetCidReporting(CID_ACTION, DivertFlags(CID_ACTION, true), 0);
+  // A remote without a hard press: look at one of its other buttons instead.
+  if (!forgot && !readBackUnreliable_ && !diverted_.empty() && !diverted_.count(CID_HIGHLIGHT_HARD) &&
+      !(c.hardCid && diverted_.count(c.hardCid))) {
+    Reply g = dev_->GetCidReporting(*diverted_.begin());
+    forgot = g.ok && !(g.d[2] & 0x01);
+  }
+  if (forgot) {  // then it has forgotten everything else as well
+    Log("presenter: setting everything up again");
+    ApplyConfig(true);
   }
 }
 
@@ -675,6 +754,22 @@ Reply Presenter::WriteForce(ForceButton& f, uint16_t value, const Reply* fresh) 
   return r;
 }
 
+// Without this the remote still feels the hard press (it clicks a second time) but reports
+// only a light press. It forgets this when it is switched off or loses the receiver.
+bool Presenter::EnableForceButtons() {
+  const uint8_t fi = idxForce_.load();
+  if (!dev_ || !fi) return true;
+  bool done = true;
+  for (auto& f : force_) {
+    Reply r = dev_->Call(fi, 6, {f.index, kForceReportingOn, 0});
+    if (r.timeout && !r.writeFailed) r = dev_->Call(fi, 6, {f.index, kForceReportingOn, 0});
+    Log("presenter: hard press reporting for force button %u -> %s", f.index,
+        r.Describe().c_str());
+    if (r.Temporary()) done = false;
+  }
+  return done;
+}
+
 void Presenter::ApplyPressure(int level, bool always) {
   const uint8_t fi = idxForce_.load();
   if (!dev_ || !fi) return;
@@ -729,7 +824,21 @@ bool Presenter::CheckPressure(int level) {
 
 void Presenter::RestoreDevice() {
   if (!dev_) return;
-  for (uint16_t cid : diverted_) dev_->SetCidReporting(cid, DivertFlags(cid, false), 0);
+  // Callers wait only a few seconds, so stop waiting for answers once it stays silent.
+  bool answers = true;
+  for (uint16_t cid : diverted_) {
+    const uint8_t flags = DivertFlags(cid, false);
+    if (!answers) {
+      dev_->Send(idxReprog_.load(), 3, {uint8_t(cid >> 8), uint8_t(cid & 0xFF), flags});
+      continue;
+    }
+    Reply r = dev_->SetCidReporting(cid, flags, 0);
+    if (r.Temporary() && !r.fromReceiver && !r.writeFailed) {
+      r = dev_->SetCidReporting(cid, flags, 0);
+      answers = !r.timeout;
+    }
+  }
+  LetGo(~LPARAM(0));
   diverted_.clear();
   if (laserApplied_) dev_->SetCidReporting(laserAppliedSrc_, 0x00, laserAppliedSrc_);
   laserApplied_ = false;

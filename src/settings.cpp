@@ -4,10 +4,66 @@
 static const char* kEffectKeys[] = {"none", "spotlight", "squarelight", "magnifier", "laser", "draw"};
 static const wchar_t* kEffectNames[] = {L"Nothing", L"Spotlight", L"Squarelight", L"Magnifier",
                                         L"Laser dot", L"Draw"};
+static const wchar_t* kEffectNamesDe[] = {L"Nichts", L"Spotlight", L"Rechteck", L"Lupe",
+                                          L"Laserpunkt", L"Stift"};
 
 const wchar_t* EffectName(Effect e) {
   int i = int(e);
-  return (i >= 0 && i < int(Effect::Count)) ? kEffectNames[i] : L"?";
+  return (i >= 0 && i < int(Effect::Count)) ? Tr(kEffectNames[i], kEffectNamesDe[i]) : L"?";
+}
+static const char* kActionKeys[] = {"default", "nothing", "click", "spotlight", "squarelight", "magnifier",
+                                    "laser", "draw", "previousslide", "nextslide", "firstslide",
+                                    "lastslide", "startshow", "continueshow", "endshow", "black",
+                                    "white", "nexteffect", "cleardrawing", "volumeup", "volumedown",
+                                    "mute", "playpause"};
+static_assert(sizeof kActionKeys / sizeof kActionKeys[0] == size_t(KeyAction::Count), "");
+static const wchar_t* kGestureKeys[] = {L"Tap", L"TapDouble", L"Back", L"BackDouble", L"BackHold",
+                                        L"Next", L"NextDouble", L"NextHold", L"Action", L"ActionDouble"};
+static_assert(sizeof kGestureKeys / sizeof kGestureKeys[0] == size_t(G_COUNT), "");
+
+const wchar_t* ActionLabel(Gesture g, KeyAction a) {
+  switch (a) {
+    case KeyAction::Default:
+      switch (g) {
+        case G_TAP: return Tr(L"Mouse click", L"Mausklick");
+        case G_BACK: return Tr(L"Previous slide", L"Vorherige Folie");
+        case G_NEXT: return Tr(L"Next slide", L"Nächste Folie");
+        case G_ACTION: return Tr(L"Start or end the show", L"Präsentation an/aus");
+        default: return Tr(L"Nothing", L"Nichts");
+      }
+    case KeyAction::Nothing: return Tr(L"Nothing", L"Nichts");
+    case KeyAction::MouseClick: return Tr(L"Mouse click", L"Mausklick");
+    case KeyAction::ToggleSpotlight: return Tr(L"Spotlight on/off", L"Spotlight an/aus");
+    case KeyAction::ToggleSquarelight: return Tr(L"Squarelight on/off", L"Rechteck an/aus");
+    case KeyAction::ToggleMagnifier: return Tr(L"Magnifier on/off", L"Lupe an/aus");
+    case KeyAction::ToggleLaser: return Tr(L"Laser dot on/off", L"Laserpunkt an/aus");
+    case KeyAction::ToggleDraw: return Tr(L"Draw on/off", L"Stift an/aus");
+    case KeyAction::PreviousSlide: return Tr(L"Previous slide", L"Vorherige Folie");
+    case KeyAction::NextSlide: return Tr(L"Next slide", L"Nächste Folie");
+    case KeyAction::FirstSlide: return Tr(L"First slide", L"Erste Folie");
+    case KeyAction::LastSlide: return Tr(L"Last slide", L"Letzte Folie");
+    case KeyAction::StartShow: return Tr(L"Start from the beginning", L"Von vorn starten");
+    case KeyAction::ContinueShow: return Tr(L"Start from this slide", L"Ab dieser Folie starten");
+    case KeyAction::EndShow: return Tr(L"End the presentation", L"Präsentation beenden");
+    case KeyAction::BlackScreen: return Tr(L"Black screen", L"Schwarzbild");
+    case KeyAction::WhiteScreen: return Tr(L"White screen", L"Weißbild");
+    case KeyAction::NextEffect: return Tr(L"Next hold effect", L"Halte-Effekt wechseln");
+    case KeyAction::ClearDrawing: return Tr(L"Clear drawing", L"Zeichnung löschen");
+    case KeyAction::VolumeUp: return Tr(L"Volume up", L"Lauter");
+    case KeyAction::VolumeDown: return Tr(L"Volume down", L"Leiser");
+    case KeyAction::Mute: return Tr(L"Mute", L"Ton aus/an");
+    case KeyAction::PlayPause: return Tr(L"Play or pause", L"Wiedergabe/Pause");
+    default: return L"?";
+  }
+}
+bool ActionOffered(Gesture g, KeyAction a) {
+  switch (a) {
+    case KeyAction::Nothing: return IsShortPress(g);  // elsewhere Default already is "nothing"
+    case KeyAction::MouseClick: return g != G_TAP;
+    case KeyAction::PreviousSlide: return g != G_BACK;
+    case KeyAction::NextSlide: return g != G_NEXT;
+    default: return true;
+  }
 }
 const char* EffectKey(Effect e) {
   int i = int(e);
@@ -56,9 +112,29 @@ static void PutColor(const wchar_t* sec, const wchar_t* key, uint32_t v, const s
 void Settings::Load() {
   const std::wstring p = Path();
   Settings d;  // defaults
-  softPress = EffectFromKey(GetStr(L"Buttons", L"LightPress", EffectKey(d.softPress), p), d.softPress);
-  hardPress = EffectFromKey(GetStr(L"Buttons", L"HardPress", EffectKey(d.hardPress), p), d.hardPress);
-  actionButton = ActionMode(GetInt(L"Buttons", L"ActionButton", int(d.actionButton), p));
+  static const wchar_t* sections[] = {L"Buttons", L"Spotlight1"};
+  for (int m = 0; m < MODEL_COUNT; ++m) {
+    const wchar_t* sec = sections[m];
+    KeyPrefs& k = keys[m];
+    const KeyPrefs& dk = d.keys[m];
+    auto action = [&](const wchar_t* key, KeyAction fallback) {
+      const std::string v = GetStr(sec, key, "", p);
+      for (int i = 0; i < int(KeyAction::Count); ++i)
+        if (_stricmp(v.c_str(), kActionKeys[i]) == 0) return KeyAction(i);
+      return fallback;
+    };
+    k.light = EffectFromKey(GetStr(sec, L"LightPress", EffectKey(dk.light), p), dk.light);
+    k.second = EffectFromKey(GetStr(sec, L"HardPress", EffectKey(dk.second), p), dk.second);
+    // Older versions stored the action button as a number.
+    static const KeyAction old[] = {KeyAction::Default, KeyAction::NextEffect, KeyAction::BlackScreen,
+                                    KeyAction::ClearDrawing};
+    for (int g = 0; g < G_COUNT; ++g) {
+      const KeyAction fallback =
+          g == G_ACTION2 ? old[Clamp(GetInt(sec, L"ActionButton", 0, p), 0, 3)] : dk.act[g];
+      k.act[g] = action(kGestureKeys[g], fallback);
+    }
+  }
+  model = Clamp(GetInt(L"Behaviour", L"SettingsRemote", 0, p), 0, MODEL_COUNT - 1);
   pressure = GetInt(L"Buttons", L"HardPressLevel", d.pressure, p);
   hardCid = GetInt(L"Buttons", L"HardPressCid", 0, p);
   lightFromMotion = GetInt(L"Buttons", L"LightPressFromMotion", 1, p) != 0;
@@ -81,6 +157,7 @@ void Settings::Load() {
   hapticStrength = GetInt(L"Behaviour", L"VibrationStrength", d.hapticStrength, p);
   paused = GetInt(L"Behaviour", L"Paused", 0, p) != 0;
   welcomed = GetInt(L"Behaviour", L"Welcomed", 0, p) != 0;
+  pane = GetInt(L"Behaviour", L"SettingsPage", 0, p);
 
   physicalLaser = GetInt(L"Laser", L"Enabled", 0, p) != 0;
   laserKnown = GetInt(L"Laser", L"Found", 0, p) != 0;
@@ -91,9 +168,10 @@ void Settings::Load() {
 
 void Settings::Sanitize() {
   auto validEffect = [](Effect e) { return int(e) >= 0 && int(e) < int(Effect::Count); };
-  if (!validEffect(softPress)) softPress = Effect::Spotlight;
-  if (!validEffect(hardPress)) hardPress = Effect::Laser;
-  if (int(actionButton) < 0 || int(actionButton) > 3) actionButton = ActionMode::Default;
+  for (KeyPrefs& k : keys) {
+    if (!validEffect(k.light)) k.light = Effect::Spotlight;
+    if (!validEffect(k.second)) k.second = Effect::Laser;
+  }
   pressure = Clamp(pressure, 0, 3);
   if (hardCid < 0 || hardCid > 0xFFFF || hardCid == 0x00D8 || hardCid == 0x01A8) hardCid = 0;
   spotRadius = Clamp(spotRadius, 80, 500);
@@ -111,9 +189,15 @@ void Settings::Sanitize() {
 
 void Settings::Save() const {
   const std::wstring p = Path();
-  PutStr(L"Buttons", L"LightPress", EffectKey(softPress), p);
-  PutStr(L"Buttons", L"HardPress", EffectKey(hardPress), p);
-  PutInt(L"Buttons", L"ActionButton", int(actionButton), p);
+  static const wchar_t* sections[] = {L"Buttons", L"Spotlight1"};
+  for (int m = 0; m < MODEL_COUNT; ++m) {
+    const wchar_t* sec = sections[m];
+    const KeyPrefs& k = keys[m];
+    PutStr(sec, L"LightPress", EffectKey(k.light), p);
+    PutStr(sec, L"HardPress", EffectKey(k.second), p);
+    for (int g = 0; g < G_COUNT; ++g) PutStr(sec, kGestureKeys[g], kActionKeys[int(k.act[g])], p);
+  }
+  PutInt(L"Behaviour", L"SettingsRemote", model, p);
   PutInt(L"Buttons", L"HardPressLevel", pressure, p);
   PutInt(L"Buttons", L"HardPressCid", hardCid, p);
   PutInt(L"Buttons", L"LightPressFromMotion", lightFromMotion, p);
@@ -136,6 +220,7 @@ void Settings::Save() const {
   PutInt(L"Behaviour", L"VibrationStrength", hapticStrength, p);
   PutInt(L"Behaviour", L"Paused", paused, p);
   PutInt(L"Behaviour", L"Welcomed", welcomed, p);
+  PutInt(L"Behaviour", L"SettingsPage", pane, p);
 
   PutInt(L"Laser", L"Enabled", physicalLaser, p);
   PutInt(L"Laser", L"Found", laserKnown, p);

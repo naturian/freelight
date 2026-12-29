@@ -25,7 +25,12 @@ namespace hidpp {
 
 constexpr uint8_t kShort = 0x10;
 constexpr uint8_t kLong = 0x11;
-constexpr uint8_t kSwId = 0x0B;
+// Every request carries a software ID that the answer repeats. We go through 8..15, so a
+// late answer to an earlier request is never taken for the answer to the current one.
+inline bool IsOurSwId(uint8_t fnSw) { return (fnSw & 0x08) != 0; }
+// Behind a Logi Bolt receiver an idle Spotlight 2 was measured to take 550-750 ms to
+// answer. (Empty slots and remotes that are not connected are refused at once.)
+constexpr int kReceiverTimeoutMs = 1500;
 
 enum : uint16_t {
   F_ROOT = 0x0000,
@@ -45,6 +50,12 @@ enum : uint16_t {
   CID_HIGHLIGHT_SOFT = 0x00D8,
   CID_HIGHLIGHT_HARD = 0x01A8,
   CID_ACTION = 0x01B0,
+  CID_TAP = 0x0050,
+  CID_DOUBLETAP = 0x00DF,
+  CID_NEXT = 0x00D9,
+  CID_NEXT_HOLD = 0x00DA,
+  CID_BACK = 0x00DB,
+  CID_BACK_HOLD = 0x00DC,
   CID_LASER_SHORT = 0x00FB,
   CID_LASER_LONG = 0x00FC,
 };
@@ -65,8 +76,15 @@ struct Reply {
   bool ok = false;
   bool timeout = false;
   bool writeFailed = false;
+  bool fromReceiver = false;  // a HID++ 1.0 error: the receiver could not deliver the request
   uint8_t error = 0;
   uint8_t d[16]{};
+  // Worth trying again later: no answer, busy, or the remote is out of range.
+  bool Temporary() const {
+    if (ok) return false;
+    if (!error) return true;
+    return fromReceiver ? error == 4 || error == 7 || error == 8 || error == 9 : error == 8;
+  }
   std::string Describe() const;
 };
 
@@ -127,12 +145,15 @@ class Device {
   uint8_t pExpect_[2]{};
   size_t pExpectLen_ = 0;
   Reply reply_;
-  static double lastWrite_;  // shared: the remote cares about spacing, not about our objects
+  static std::atomic<double> lastWrite_;  // shared: the remote cares about spacing, not about our objects
   std::map<uint16_t, uint8_t> features_;
 };
 
 bool IsSpotlightPid(uint16_t pid);
 bool IsReceiverPid(uint16_t pid);
+
+// What Logi Options+ sends (0x19C0 function 6: button, 3, 0) so that the hard press is reported.
+constexpr uint8_t kForceReportingOn = 3;
 
 // Force sensing value for a hard press "force" level (like "pressure" in Logi Options+),
 // around the remote's own default: 0 Lightest = the lowest value the remote allows,
