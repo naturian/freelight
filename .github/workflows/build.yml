@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build
-        run: cmake -B build && cmake --build build -j4
+        run: cmake -B build && cmake --build build -j4 -- -k
 
       - name: Tests with the simulated remote
         run: ctest --test-dir build --output-on-failure -j6
