@@ -29,34 +29,61 @@ int main() {
            "  sudo cp 70-freelight.rules /etc/udev/rules.d/\n"
            "  sudo udevadm control --reload && sudo udevadm trigger\n"
            "Then unplug the receiver and plug it in again. This program notices by itself.\n\n");
-  printf("Looking for the remotes. Press any of their buttons; Ctrl+C ends.\n");
+  printf(Tr("Looking for the remotes. Press any of their buttons; Ctrl+C ends.\n",
+            "Suche die Spotlights. Drück irgendeine Taste daran; Strg+C beendet.\n"));
   fflush(stdout);
   Presenter r[MODEL_COUNT] = {Presenter(SPOTLIGHT_2), Presenter(SPOTLIGHT_1)};
+  static const struct {
+    LPARAM bit;
+    const char *en, *de;
+    int models;  // 1 = Spotlight 2, 2 = Spotlight 1
+  } names[] = {{BTN_TAP, "highlight, short", "Highlight kurz", 3},
+               {BTN_SOFT, "highlight, held", "Highlight halten", 2},
+               {BTN_DOUBLETAP, "highlight, twice", "Highlight doppelt", 2},
+               {BTN_HARD, "highlight, pressed hard", "Highlight fest", 1},
+               {BTN_NEXT, "next, short", "Weiter kurz", 3},
+               {BTN_NEXT_HOLD, "next, held", "Weiter halten", 3},
+               {BTN_BACK, "back, short", "Zurück kurz", 3},
+               {BTN_BACK_HOLD, "back, held", "Zurück halten", 3},
+               {BTN_ACTION_SHORT, "action, short", "Action kurz", 1},
+               {BTN_ACTION, "action, twice", "Action doppelt", 1}};
+  LPARAM seen[MODEL_COUNT] = {};
+  int moves[MODEL_COUNT] = {};
   std::mutex m;
+  auto missing = [&](int model) {
+    std::string t;
+    for (auto& n : names)
+      if ((n.models & (model == SPOTLIGHT_1 ? 2 : 1)) && !(seen[model] & n.bit)) t += (t.empty() ? "" : ", ") + std::string(Tr(n.en, n.de));
+    if (t.empty()) printf(Tr("  All buttons work.\n", "  Alle Tasten funktionieren.\n"));
+    else printf(Tr("  Not tried yet: %s\n", "  Fehlt noch: %s\n"), t.c_str());
+  };
   auto sink = [&](WPARAM w, LPARAM l) {
     std::lock_guard<std::mutex> lk(m);
-    const Presenter& p = r[w >> 8];
-    const char* who = (w >> 8) == SPOTLIGHT_1 ? "Spotlight 1" : "Spotlight 2";
+    const int model = int(w >> 8);
+    const Presenter& p = r[model];
+    const char* who = model == SPOTLIGHT_1 ? "Spotlight 1" : "Spotlight 2";
     switch (w & 0xFF) {
       case PE_CONNECTED:
-        printf("%s: connected (%s), battery %d%%\n", who, p.Transport() == 2 ? "Bluetooth" : "USB receiver", p.Battery());
+        printf(Tr("%s: connected (%s), battery %d%%\n", "%s: verbunden (%s), Akku %d %%\n"), who,
+               p.Transport() == 2 ? "Bluetooth" : Tr("USB receiver", "USB-Empfänger"), p.Battery());
+        missing(model);
         break;
-      case PE_DISCONNECTED: printf("%s: gone\n", who); break;
-      case PE_MOVE: printf("%s: moves %d, %d\n", who, GET_X_LPARAM(l), GET_Y_LPARAM(l)); break;
-      case PE_BUTTONS: {
-        static const struct {
-          LPARAM bit;
-          const char* name;
-        } names[] = {{BTN_SOFT, "highlight held"}, {BTN_HARD, "highlight pressed hard"}, {BTN_TAP, "highlight tapped"},
-                     {BTN_DOUBLETAP, "highlight double-tapped"}, {BTN_BACK, "back"}, {BTN_BACK_HOLD, "back held"},
-                     {BTN_NEXT, "next"}, {BTN_NEXT_HOLD, "next held"}, {BTN_ACTION_SHORT, "action"},
-                     {BTN_ACTION, "action pressed twice"}};
-        printf("%s:", who);
+      case PE_DISCONNECTED: printf(Tr("%s: gone\n", "%s: weg\n"), who); break;
+      case PE_MOVE: ++moves[model]; break;
+      case PE_BUTTONS:
         for (auto& n : names)
-          if (l & n.bit) printf(" [%s]", n.name);
-        printf("%s\n", l ? "" : " let go");
+          if (l & n.bit) {
+            printf("%s: %s\n", who, Tr(n.en, n.de));
+            if (!(seen[model] & n.bit)) {
+              seen[model] |= n.bit;
+              missing(model);
+            }
+          }
+        if (!l && moves[model]) {
+          printf(Tr("  (moved while held: %d reports)\n", "  (beim Halten bewegt: %d Meldungen)\n"), moves[model]);
+          moves[model] = 0;
+        }
         break;
-      }
     }
     fflush(stdout);
   };
@@ -70,6 +97,6 @@ int main() {
   }
   while (!g_quit) Sleep(100);
   for (Presenter& p : r) p.Stop();
-  printf("\nEverything given back to the remotes.\n");
+  printf(Tr("\nEverything given back to the remotes.\n", "\nAlles an die Spotlights zurückgegeben.\n"));
   return 0;
 }
