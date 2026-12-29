@@ -12,39 +12,10 @@
 #include <thread>
 
 #include "hidpp.h"
+#include "remote_link.h"
 
-class Presenter {
+class Presenter : public RemoteLink {
  public:
-  struct Config {
-    // Leave the light press to the remote and tell it apart by the pointer moving (the
-    // app does that): on the Spotlight 2, taking the light press over stops the remote
-    // from reporting the hard press at all.
-    bool lightFromMotion = true;
-    bool divertSoft = true;
-    bool divertHard = true;
-    bool divertAction = false;
-    bool divertTap = false;     // short taps on the highlight button are reported to us
-    bool holdFromMotion = false;  // no hard press: leave the hold to the remote all the same
-    std::set<uint16_t> divertKeys;  // back / next, short or held, that have an action
-    std::set<uint16_t> moveKeys;    // ... of these, held ones that also report motion (PE_MOVE)
-    int pointerSpeed = hidpp::kSpeedDefault;  // 0..9
-    bool laserOn = false;
-    uint16_t laserSrc = 0, laserDst = 0;
-    bool hapticEnabled = true;
-    int hapticLevel = 60;
-    int pressure = 2;  // hard press force: 0 lightest, 1 soft, 2 medium, 3 firm
-    uint16_t hardCid = 0;  // the hard press arrives as this control too (0 = only 0x01A8)
-    bool operator==(const Config& o) const {
-      return divertSoft == o.divertSoft && divertHard == o.divertHard &&
-             divertAction == o.divertAction && divertTap == o.divertTap &&
-             holdFromMotion == o.holdFromMotion && divertKeys == o.divertKeys && laserOn == o.laserOn && laserSrc == o.laserSrc &&
-             laserDst == o.laserDst && hapticEnabled == o.hapticEnabled &&
-             hapticLevel == o.hapticLevel && pressure == o.pressure && hardCid == o.hardCid &&
-             lightFromMotion == o.lightFromMotion && moveKeys == o.moveKeys &&
-             pointerSpeed == o.pointerSpeed;
-    }
-  };
-
   explicit Presenter(Model model = SPOTLIGHT_2) : model_(model) {}
   // Events (PresenterEvent | model << 8, value) go to sink, from threads of our own.
   using Sink = std::function<void(WPARAM, LPARAM)>;
@@ -56,35 +27,35 @@ class Presenter {
   }
 #endif
   void Stop();
-  void Configure(const Config& c);
-  void PlayHaptic(uint8_t waveform);
+  void Configure(const Config& c) override;
+  void PlayHaptic(uint8_t waveform) override;
   // An alarm: this many strong pulses in a row, even if the remote has been resting. urgent:
   // time is up (the Spotlight 2 has a gentle and an insistent vibration).
-  void PlayAlarm(int pulses, bool urgent = false);
-  void StopAlarm();
-  void Rescan();
-  void Reconfigure();
+  void PlayAlarm(int pulses, bool urgent = false) override;
+  void StopAlarm() override;
+  void Rescan() override;
+  void Reconfigure() override;
   // The remote is being used (the app saw it move the pointer): check its setup now.
-  void Activity();
+  void Activity() override;
   // Release the device so another program (the diagnostics tool) can use it.
   void Pause(bool pause, bool wait = true);
   void WaitPaused();
 
-  bool Connected() const { return connected_.load(); }
-  int Transport() const { return transport_.load(); }  // 0 none, 1 Bolt receiver, 2 Bluetooth
-  int Battery() const { return battery_.load(); }      // -1 unknown
-  bool Charging() const { return charging_.load(); }
+  bool Connected() const override { return connected_.load(); }
+  int Transport() const override { return transport_.load(); }  // 0 none, 1 Bolt receiver, 2 Bluetooth
+  int Battery() const override { return battery_.load(); }      // -1 unknown
+  bool Charging() const override { return charging_.load(); }
   bool HasHaptics() const { return hasHaptics_.load(); }
-  bool HasActionButton() const { return hasAction_.load(); }
-  bool HasPointerSpeed() const { return hasSpeed_.load(); }
-  bool HasPressure() const { return hasPressure_.load(); }  // force needed is adjustable
+  bool HasActionButton() const override { return hasAction_.load(); }
+  bool HasPointerSpeed() const override { return hasSpeed_.load(); }
+  bool HasPressure() const override { return hasPressure_.load(); }  // force needed is adjustable
   // True while the light press is left to the remote: the app treats the remote moving the
   // pointer as "light press held".
-  bool LightFromMotion() const { return lightFromMotion_.load(); }
+  bool LightFromMotion() const override { return lightFromMotion_.load(); }
   // Behind a receiver that other devices also use, pointer motion could be theirs.
-  bool ReceiverShared() const { return receiverShared_.load(); }
-  bool Paused() const { return paused_.load(); }
-  std::wstring DeviceName() const;
+  bool ReceiverShared() const override { return receiverShared_.load(); }
+  bool Paused() const override { return paused_.load(); }
+  std::wstring DeviceName() const override;
 
  private:
   void Run();
