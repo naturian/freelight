@@ -69,41 +69,8 @@ void Image::Blit(const Image& src, int dx, int dy) {
     memcpy(px + size_t(dy + y) * w + (dx + sx0), src.px + size_t(y) * src.w + sx0, bytes);
 }
 
-static inline float Smooth01(float t) {
-  t = Clamp(t, 0.f, 1.f);
-  return t * t * (3.f - 2.f * t);
-}
-
-void MakeHoleTile(Image& tile, int halfW, int halfH, int corner, int feather, uint32_t dimPx) {
-  const int pad = 2;
-  const int tw = 2 * halfW + 2 * pad, th = 2 * halfH + 2 * pad;  // both even
-  if (!tile.Create(tw, th)) return;
-  const float cx = tw * 0.5f, cy = th * 0.5f;
-  const float r = float(std::min({corner, halfW, halfH}));
-  const float bx = float(halfW) - r, by = float(halfH) - r;
-  const float f = float(std::max(feather, 0));
-  // The shape is symmetric: compute the bottom-right quadrant and mirror it.
-  const int qw = tw / 2, qh = th / 2;
-  for (int y = qh; y < th; ++y) {
-    uint32_t* row = tile.px + size_t(y) * tw;
-    uint32_t* mrow = tile.px + size_t(th - 1 - y) * tw;
-    const float qy = (y + 0.5f - cy) - by;
-    for (int x = qw; x < tw; ++x) {
-      const float qx = (x + 0.5f - cx) - bx;
-      const float ox = std::max(qx, 0.f), oy = std::max(qy, 0.f);
-      const float d = std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.f) - r;
-      float c;  // how much dim covers this pixel
-      if (f < 1.f)
-        c = Clamp(d + 0.5f, 0.f, 1.f);
-      else
-        c = Smooth01((d + f) / f);
-      const uint32_t v = ScalePx(dimPx, c);
-      row[x] = v;
-      row[tw - 1 - x] = v;
-      mrow[x] = v;
-      mrow[tw - 1 - x] = v;
-    }
-  }
+void MakeHoleTile(Image& tile, const HoleShape& h, uint32_t dimPx) {
+  if (tile.Create(HoleTileW(h), HoleTileH(h))) DrawHoleTile(tile.px, h, dimPx);
 }
 
 void MakeDotSprite(Image& s, float radius, uint32_t rgb, bool glow, bool outline) {

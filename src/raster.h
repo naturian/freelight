@@ -3,6 +3,7 @@
 // so they can be handed straight to UpdateLayeredWindow.
 #pragma once
 #include "common.h"
+#include "look.h"
 
 struct Image {
   int w = 0, h = 0;
@@ -36,16 +37,6 @@ inline uint32_t Premul(uint32_t rgb, int a) {
   return (uint32_t(a) << 24) | (r << 16) | (g << 8) | b;
 }
 
-// Scale every channel of a premultiplied pixel by c (0..1).
-inline uint32_t ScalePx(uint32_t p, float c) {
-  if (c <= 0.f) return 0;
-  if (c >= 1.f) return p;
-  uint32_t k = uint32_t(c * 256.f + 0.5f);
-  uint32_t a = ((p >> 24) * k) >> 8, r = (((p >> 16) & 255) * k) >> 8;
-  uint32_t g = (((p >> 8) & 255) * k) >> 8, b = ((p & 255) * k) >> 8;
-  return (a << 24) | (r << 16) | (g << 8) | b;
-}
-
 // Premultiplied "over": top over bottom.
 inline uint32_t Over(uint32_t top, uint32_t bottom) {
   uint32_t ta = top >> 24;
@@ -60,9 +51,8 @@ inline uint32_t Over(uint32_t top, uint32_t bottom) {
   return ch(24) | ch(16) | ch(8) | ch(0);
 }
 
-// A tile that is fully "dim" outside a rounded rectangle and clear inside,
-// with a soft edge of `feather` pixels. A circle is halfW == halfH == corner.
-void MakeHoleTile(Image& tile, int halfW, int halfH, int corner, int feather, uint32_t dimPx);
+// A tile that is fully "dim" outside the shape and clear inside, see DrawHoleTile.
+void MakeHoleTile(Image& tile, const HoleShape& h, uint32_t dimPx);
 
 // Glowing laser dot (or a crisp pen tip when glow == false).
 void MakeDotSprite(Image& s, float radius, uint32_t rgb, bool glow, bool outline);

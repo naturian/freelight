@@ -16,25 +16,8 @@ using std::min;
 }  // namespace Gdiplus
 #include <gdiplus.h>
 
-OverlayParams OverlayParams::From(const Settings& s) {
-  OverlayParams p;
-  p.spotRadius = s.spotRadius;
-  p.dimPercent = s.dimPercent;
-  p.softness = s.softness;
-  p.squareWidth = s.squareWidth;
-  p.zoomTenths = s.zoomTenths;
-  p.lensRadius = s.lensRadius;
-  p.laserSize = s.laserSize;
-  p.penWidth = s.penWidth;
-  p.laserColor = s.laserColor;
-  p.penColor = s.penColor;
-  return p;
-}
-
 namespace {
 
-constexpr float kFadeInMs = 90.f;
-constexpr float kFadeOutMs = 150.f;
 constexpr wchar_t kLayerClass[] = L"FreelightLayer";
 
 struct Mon {
@@ -442,10 +425,7 @@ struct Overlay::Impl {
 
   // Fade a layer towards its target and push the result to the screen.
   void Step(Layer& L, float dt) {
-    if (L.target > L.alpha)
-      L.alpha = std::min(L.target, L.alpha + dt / kFadeInMs);
-    else if (L.target < L.alpha)
-      L.alpha = std::max(L.target, L.alpha - dt / kFadeOutMs);
+    L.alpha = FadeStep(L.alpha, L.target, dt);
     if (L.alpha > 0.f || L.target > 0.f) {
       if (!L.hwnd) L.hwnd = CreateLayerWindow();
       if (!L.visible) {
@@ -464,27 +444,18 @@ struct Overlay::Impl {
   }
 
   // ------------------------------------------------------------ dim (spotlight / squarelight)
-  uint32_t DimPx() const { return Premul(0x000000, P.dimPercent * 255 / 100); }
+  uint32_t DimPx() const { return Premul(0x000000, DimAlpha(P)); }
 
   Image& Tile(bool rect, float scale, uint64_t& keyOut) {
-    int halfW, halfH, corner, feather;
-    if (!rect) {
-      halfW = halfH = corner = Clamp(int(P.spotRadius * scale + 0.5f), 20, 1100);
-      feather = int(halfW * (P.softness / 100.f) * 0.45f);
-    } else {
-      halfW = Clamp(int(P.squareWidth * scale * 0.5f + 0.5f), 40, 1400);
-      halfH = Clamp(int(halfW * 0.5625f + 0.5f), 24, 1000);
-      corner = int(18 * scale + 0.5f);
-      feather = int(std::min(halfW, halfH) * (P.softness / 100.f) * 0.35f);
-    }
+    const HoleShape h = HoleFor(P, rect, scale);
     // The cache is flushed whenever the look changes, so geometry is enough for the key.
-    keyOut = uint64_t(rect ? 1 : 0) | (uint64_t(halfW & 0xFFFF) << 1) |
-             (uint64_t(halfH & 0xFFFF) << 17) | (uint64_t(feather & 0xFFFF) << 33) |
-             (uint64_t(corner & 0xFFF) << 49);
+    keyOut = uint64_t(rect ? 1 : 0) | (uint64_t(h.halfW & 0xFFFF) << 1) |
+             (uint64_t(h.halfH & 0xFFFF) << 17) | (uint64_t(h.feather & 0xFFFF) << 33) |
+             (uint64_t(h.corner & 0xFFF) << 49);
     auto& slot = tiles[keyOut];
     if (!slot) {
       slot = std::make_unique<Image>();
-      MakeHoleTile(*slot, halfW, halfH, corner, feather, DimPx());
+      MakeHoleTile(*slot, h, DimPx());
     }
     return *slot;
   }

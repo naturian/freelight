@@ -5,15 +5,8 @@
 // changed are uploaded, so the effects follow the pointer smoothly.
 #pragma once
 #include "common.h"
+#include "look.h"
 #include "settings.h"
-
-struct OverlayParams {
-  int spotRadius = 190, dimPercent = 72, softness = 30, squareWidth = 560;
-  int zoomTenths = 25, lensRadius = 170, laserSize = 14, penWidth = 6;
-  uint32_t laserColor = 0xFF2E2E, penColor = 0xFF3B30;
-  static OverlayParams From(const Settings& s);
-  bool operator==(const OverlayParams& o) const { return memcmp(this, &o, sizeof o) == 0; }
-};
 
 class Overlay {
  public:
