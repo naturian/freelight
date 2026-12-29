@@ -161,7 +161,6 @@ struct Ui {
   int pane = PANE_BUTTONS;
   Effect fx = Effect::Spotlight;  // effect shown in the Effects pane
   Model model = SPOTLIGHT_2;      // remote whose buttons are shown
-  bool autoModel = false;         // none was connected yet: show the first one that is
   int key = 0;                    // button shown in the Buttons pane: highlight, back & next, action
   float dpi = 96.f;               // includes the Windows text size setting
   float contentH = 0;
@@ -175,6 +174,7 @@ struct Ui {
   float scrollGrabY = 0, scrollGrabStart = 0;
   std::map<int, float> toggleAnim;  // widget index -> knob position 0..1
   bool animating = false;
+  bool stale = false;  // something changed while the widgets had to stay: rebuild when done
   HBITMAP back = nullptr;
   HDC backDc = nullptr;
   int backW = 0, backH = 0;
@@ -409,6 +409,11 @@ void Build() {
     add(w);
   };
 
+  // Only one remote is there: show that one. The switch is for both, or none yet.
+  const bool has1 = h->RemoteConnected(SPOTLIGHT_1), has2 = h->RemoteConnected(SPOTLIGHT_2);
+  const bool single = has1 != has2;
+  if (single) u.model = has1 ? SPOTLIGHT_1 : SPOTLIGHT_2;
+  if (u.model == SPOTLIGHT_1 && u.key == 2) u.key = 0;  // it has no action button
   const Model model = u.model;
   const bool one = model == SPOTLIGHT_1;
   KeyPrefs& keys = s.keys[model];
@@ -419,14 +424,13 @@ void Build() {
 
   if (u.pane == PANE_BUTTONS) {
     col = 1;
-    {
+    if (!single) {
       Widget w;
       w.type = W::Segmented;
       w.options = {L"Spotlight 1", L"Spotlight 2"};
       w.stacked = true;
       w.get = [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; };
       w.set = [&s, h](int i) {
-        g_ui->autoModel = false;
         s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
         if (g_ui->model == SPOTLIGHT_1 && g_ui->key == 2) g_ui->key = 0;
         h->PrefsChanged();
@@ -512,8 +516,9 @@ void Build() {
     for (int m : {int(SPOTLIGHT_2), int(SPOTLIGHT_1)}) {
       const KeyPrefs& k = s.keys[m];
       const bool first = m == SPOTLIGHT_1;
+      if (single && m != model) continue;
       auto use = [&](const wchar_t* how) {
-        used += (used.empty() ? L"" : L", ") + std::wstring(first ? L"Spotlight 1 " : L"Spotlight 2 ") + how;
+        used += (used.empty() ? L"" : L", ") + std::wstring(single ? L"" : first ? L"Spotlight 1 " : L"Spotlight 2 ") + how;
       };
       if (k.light == fx) use(first ? Tr(L"held", L"halten") : Tr(L"held lightly", L"leicht halten"));
       if (k.second == fx && !first) use(Tr(L"pressed hard", L"fest drücken"));
@@ -1355,6 +1360,7 @@ void Relayout() {
 }
 
 void Rebuild() {
+  g_ui->stale = false;
   Build();
   Relayout();
   InvalidateRect(g_ui->hwnd, nullptr, FALSE);
@@ -1661,11 +1667,13 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       InvalidateRect(hwnd, nullptr, FALSE);
       if (drag >= 0) {
         u->host->Preview(Effect::None);
+        if (u->stale) RefreshSettingsWindow();
         return 0;
       }
       if (scrolling) return 0;
       const Hit h = HitTest(xd, yv);
       if (pi != -1 && h.idx == pi && h.part == pp) Activate(pi, pp);
+      else if (u->stale) RefreshSettingsWindow();
       return 0;
     }
     case WM_CAPTURECHANGED:
@@ -1704,6 +1712,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (!more) {
         KillTimer(hwnd, 1);
         u->animating = false;
+        if (u->stale) RefreshSettingsWindow();
       }
       InvalidateRect(hwnd, nullptr, FALSE);
       return 0;
@@ -1752,13 +1761,13 @@ void ShowSettingsWindow(HINSTANCE inst, UiHost* host) {
   g_ui->inst = inst;
   g_ui->host = host;
   g_ui->pane = Clamp(host->Prefs().pane, 0, PANE_COUNT - 1);
-  // Show the remote that is there; with both or none, the one shown last.
-  const bool has1 = host->RemoteConnected(SPOTLIGHT_1), has2 = host->RemoteConnected(SPOTLIGHT_2);
-  g_ui->model = has1 != has2 ? (has1 ? SPOTLIGHT_1 : SPOTLIGHT_2) : Model(host->Prefs().model);
-  g_ui->autoModel = !has1 && !has2;
-  const Effect light = host->Prefs().keys[g_ui->model].light;
-  if (light != Effect::None) g_ui->fx = light;
+  g_ui->model = Model(host->Prefs().model);  // the one shown last, unless only the other is there
   Build();
+  const Effect light = host->Prefs().keys[g_ui->model].light;
+  if (light != Effect::None && light != g_ui->fx) {
+    g_ui->fx = light;
+    Build();
+  }
 
   // Place it on the monitor with the pointer, sized for its DPI.
   POINT pt;
@@ -1822,16 +1831,9 @@ HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark) {
 void RefreshSettingsWindow() {
   if (!g_ui) return;
   if (g_ui->dragging >= 0 || g_ui->pressed >= 0 || g_ui->animating) {
+    g_ui->stale = true;
     InvalidateRect(g_ui->hwnd, nullptr, FALSE);  // just repaint while the user is interacting
     return;
-  }
-  if (g_ui->autoModel) {
-    const bool has1 = g_ui->host->RemoteConnected(SPOTLIGHT_1), has2 = g_ui->host->RemoteConnected(SPOTLIGHT_2);
-    if (has1 != has2) {
-      g_ui->model = has1 ? SPOTLIGHT_1 : SPOTLIGHT_2;
-      if (has1 && g_ui->key == 2) g_ui->key = 0;
-      g_ui->autoModel = false;
-    }
   }
   Rebuild();  // texts that depend on the device or on other settings
 }

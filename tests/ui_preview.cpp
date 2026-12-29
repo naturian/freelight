@@ -18,6 +18,7 @@ struct FakeHost : UiHost {
   Settings s;
   LPARAM now = 0, seen = 0;
   bool connected = true, paused = false;
+  int only = -1;  // the one remote that is connected, -1 = both
   Settings& Prefs() override { return s; }
   int tried = 0, changes = 0;
   void PrefsChanged() override {
@@ -37,7 +38,7 @@ struct FakeHost : UiHost {
   bool HasPressure(Model m) override { return connected && m == SPOTLIGHT_2; }
   LPARAM RemoteButtons(Model) override { return now; }
   LPARAM RemoteSeen(Model) override { return seen; }
-  bool RemoteConnected(Model) override { return connected; }
+  bool RemoteConnected(Model m) override { return connected && (only < 0 || only == m); }
   bool timer = false;
   double breath = -1;
   int resets = 0;
@@ -131,6 +132,26 @@ static void TestInput(FakeHost& host) {
   CHECK(s.keys[0].act[G_BACK_HOLD] == KeyAction::FirstSlide);
   click(153, 144);
   CHECK(s.model == SPOTLIGHT_2);
+  printf("only one remote connected\n");
+  UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
+  s = Settings();
+  host.only = SPOTLIGHT_1;
+  RefreshSettingsWindow();  // the Spotlight 2 was shown and has gone
+  for (int i = 0; i < 40; ++i) SendMessageW(h, WM_TIMER, 1, 0);  // a switch was still moving
+  click(350, 260);
+  CHECK(s.keys[1].light == Effect::Squarelight);
+  s = Settings();
+  RefreshSettingsWindow();
+  click(153, 144);  // no switch there any more
+  CHECK(s.model == SPOTLIGHT_2);
+  click(350, 260);
+  CHECK(s.keys[1].light == Effect::Squarelight && s.keys[0].light == Effect::Spotlight);
+  host.only = SPOTLIGHT_2;
+  RefreshSettingsWindow();
+  click(350, 260);
+  CHECK(s.keys[0].light == Effect::Squarelight);
+  host.only = -1;
+  RefreshSettingsWindow();
   printf("keyboard\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
   s = Settings();
@@ -270,6 +291,12 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"docs-talk", 2, Effect::Spotlight, 144, false, false);
   shot(L"docs-talk.de", 2, Effect::Spotlight, 144, false, true);
   host.breath = -1;
+  host.only = SPOTLIGHT_1;
+  shot(L"24-nur-spotlight1", 0, Effect::Spotlight, 144, false, true);
+  shot(L"25-nur-spotlight1-effekte", 1, Effect::Magnifier, 144, false, true);
+  host.only = SPOTLIGHT_2;
+  shot(L"26-nur-spotlight2", 0, Effect::Spotlight, 144, true, true);
+  host.only = -1;
   host.connected = false;
   shot(L"10-getrennt", 0, Effect::Spotlight, 96, false, true);
   host.connected = true;

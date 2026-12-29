@@ -39,7 +39,8 @@ Siehe [Danksagung](#danksagung).
 2. Starten. Das Setup installiert nur für dein Benutzerkonto und braucht keine Administratorrechte.
 3. Windows SmartScreen meldet eventuell „Der Computer wurde durch Windows geschützt“, weil die App
    nicht signiert ist. Dann **Weitere Informationen → Trotzdem ausführen**.
-4. **Logi Options+** beenden oder deinstallieren. Sonst steuern beide gleichzeitig den Spotlight.
+4. **Logi Options+** und **Logitech Presentation** beenden oder deinstallieren. Sonst steuern mehrere
+   Programme gleichzeitig den Spotlight.
 
 Freelight sitzt neben der Uhr: Klick öffnet die Einstellungen, Rechtsklick das Menü. Einstellungen
 aus Limelight werden beim ersten Start übernommen.
@@ -66,7 +67,8 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
   eine, prüft *Hilfe → Diagnose öffnen* jede Taste einzeln.
 - **„Suche deinen Spotlight …“:** Eine Taste drücken, um das Gerät zu wecken. Der Empfänger muss
   stecken oder das Gerät in den Bluetooth-Einstellungen gekoppelt sein.
-- **Effekte flackern oder erscheinen doppelt:** Logi Options+ oder Limelight läuft noch.
+- **Effekte flackern oder erscheinen doppelt:** Logi Options+, Logitech Presentation oder Limelight
+  läuft noch.
 - **Der Mauszeiger ist weg:** Freelight neu starten, dann ist er wieder da.
 - **Protokoll:** `%LOCALAPPDATA%\Freelight\freelight.log`. Einstellungen:
   `%APPDATA%\Freelight\settings.ini`.

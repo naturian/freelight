@@ -85,6 +85,9 @@ const wchar_t* OtherRemoteApp() {
         found = L"Logi Options+";
         break;
       }
+      if (_wcsicmp(pe.szExeFile, L"LogiPresentation.exe") == 0 ||
+          _wcsicmp(pe.szExeFile, L"LogiPresentationUI.exe") == 0)
+        found = L"Logitech Presentation";
       if (_wcsicmp(pe.szExeFile, L"Limelight.exe") == 0) found = L"Limelight";
     } while (Process32NextW(snap, &pe));
   }
