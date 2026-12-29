@@ -55,16 +55,9 @@ jobs:
         run: cmake -B build && cmake --build build -j4 -- -k
 
       - name: Tests with the simulated remote
-        run: ctest --test-dir build --output-on-failure -j6
+        run: ctest --test-dir build --output-on-failure -j4 --repeat until-fail:3
 
-      - name: The same again, one at a time
-        if: always()
-        run: for i in 1 2 3; do build/test_presenter one | grep -E 'FAIL|events|PASSED'; done
-
-      # The simulated remote is plugged into the kernel as a HID device, so this uses the real
-      # way to the hardware, /dev/hidraw*.
       - name: Tests through the Linux kernel
-        if: always()
         run: |
           sudo modprobe uhid || (sudo apt-get update -q && sudo apt-get install -y -q linux-modules-extra-$(uname -r) && sudo modprobe uhid)
           sudo timeout 240 build/test_linux build/virtual_remote
