@@ -33,11 +33,11 @@ const wchar_t* ActionLabel(Gesture g, KeyAction a) {
       }
     case KeyAction::Nothing: return Tr(L"Nothing", L"Nichts");
     case KeyAction::MouseClick: return Tr(L"Mouse click", L"Mausklick");
-    case KeyAction::ToggleSpotlight: return Tr(L"Spotlight on/off", L"Spotlight an/aus");
-    case KeyAction::ToggleSquarelight: return Tr(L"Squarelight on/off", L"Rechteck an/aus");
-    case KeyAction::ToggleMagnifier: return Tr(L"Magnifier on/off", L"Lupe an/aus");
-    case KeyAction::ToggleLaser: return Tr(L"Laser dot on/off", L"Laserpunkt an/aus");
-    case KeyAction::ToggleDraw: return Tr(L"Draw on/off", L"Stift an/aus");
+    case KeyAction::HoldSpotlight: return Tr(L"Hold effect: Spotlight", L"Halte-Effekt: Spotlight");
+    case KeyAction::HoldSquarelight: return Tr(L"Hold effect: Squarelight", L"Halte-Effekt: Rechteck");
+    case KeyAction::HoldMagnifier: return Tr(L"Hold effect: Magnifier", L"Halte-Effekt: Lupe");
+    case KeyAction::HoldLaser: return Tr(L"Hold effect: Laser dot", L"Halte-Effekt: Laserpunkt");
+    case KeyAction::HoldDraw: return Tr(L"Hold effect: Draw", L"Halte-Effekt: Stift");
     case KeyAction::PreviousSlide: return Tr(L"Previous slide", L"Vorherige Folie");
     case KeyAction::NextSlide: return Tr(L"Next slide", L"Nächste Folie");
     case KeyAction::FirstSlide: return Tr(L"First slide", L"Erste Folie");
@@ -47,7 +47,7 @@ const wchar_t* ActionLabel(Gesture g, KeyAction a) {
     case KeyAction::EndShow: return Tr(L"End the presentation", L"Präsentation beenden");
     case KeyAction::BlackScreen: return Tr(L"Black screen", L"Schwarzbild");
     case KeyAction::WhiteScreen: return Tr(L"White screen", L"Weißbild");
-    case KeyAction::NextEffect: return Tr(L"Next hold effect", L"Halte-Effekt wechseln");
+    case KeyAction::NextEffect: return Tr(L"Next hold effect", L"Nächster Halte-Effekt");
     case KeyAction::ClearDrawing: return Tr(L"Clear drawing", L"Zeichnung löschen");
     case KeyAction::VolumeUp: return Tr(L"Volume up", L"Lauter");
     case KeyAction::VolumeDown: return Tr(L"Volume down", L"Leiser");

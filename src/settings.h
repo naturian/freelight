@@ -11,7 +11,7 @@ Effect EffectFromKey(const std::string& s, Effect fallback);
 // What a press does. Default = what the remote does by itself (see ActionLabel).
 enum class KeyAction : int {
   Default = 0, Nothing, MouseClick,
-  ToggleSpotlight, ToggleSquarelight, ToggleMagnifier, ToggleLaser, ToggleDraw,
+  HoldSpotlight, HoldSquarelight, HoldMagnifier, HoldLaser, HoldDraw,
   PreviousSlide, NextSlide, FirstSlide, LastSlide, StartShow, ContinueShow, EndShow,
   BlackScreen, WhiteScreen, NextEffect, ClearDrawing,
   VolumeUp, VolumeDown, Mute, PlayPause, Count
@@ -25,9 +25,9 @@ enum Gesture : int {
 };
 inline bool IsShortPress(int g) { return g == G_TAP || g == G_BACK || g == G_NEXT || g == G_ACTION; }
 
-// The effect an action switches on and off (None for every other action).
-inline Effect ToggledEffect(KeyAction a) {
-  const int i = int(a) - int(KeyAction::ToggleSpotlight);
+// The effect an action chooses for holding the highlight button (None for every other action).
+inline Effect HoldEffect(KeyAction a) {
+  const int i = int(a) - int(KeyAction::HoldSpotlight);
   return i >= 0 && i < 5 ? Effect(i + 1) : Effect::None;
 }
 // Name of an action in the menu of this press.
@@ -82,7 +82,7 @@ struct Settings {
   int model = SPOTLIGHT_2;  // remote shown last in Settings
 
   Settings() {
-    keys[SPOTLIGHT_1].act[G_TAP2] = KeyAction::ToggleMagnifier;  // it has no hard press
+    keys[SPOTLIGHT_1].act[G_TAP2] = KeyAction::HoldMagnifier;  // it has no hard press
     for (KeyPrefs& k : keys) k.act[G_BACK_HOLD] = KeyAction::FirstSlide;
   }
 

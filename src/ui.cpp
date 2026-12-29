@@ -464,7 +464,10 @@ void Build() {
       const auto on = [h, model] { return h->RemoteConnected(model); };
       action(press, G_TAP, on);
       action(twice, G_TAP2, on);
-      if (one && keys.act[G_TAP2] != KeyAction::Default && keys.act[G_TAP] != KeyAction::Nothing)
+      if (HoldEffect(keys.act[G_TAP2]) != Effect::None)
+        plain(W::Note, Tr(L"Then hold to show it. Double-press again to go back.",
+                          L"Danach halten. Nochmal doppelt drücken: zurück."));
+      else if (one && keys.act[G_TAP2] != KeyAction::Default && keys.act[G_TAP] != KeyAction::Nothing)
         plain(W::Note, Tr(L"A single press then takes effect a little later.",
                           L"Kurzes Drücken wirkt dann einen Moment später."));
     } else if (u.key == 1) {
@@ -512,7 +515,7 @@ void Build() {
       if (k.light == fx) use(first ? Tr(L"held", L"halten") : Tr(L"held lightly", L"leicht halten"));
       if (k.second == fx && !first) use(Tr(L"pressed hard", L"fest drücken"));
       for (int g = 0; g < (first ? int(G_ACTION) : int(G_COUNT)); ++g)
-        if (ToggledEffect(k.act[g]) == fx) {
+        if (HoldEffect(k.act[g]) == fx) {
           use(GestureName(Gesture(g)));
           break;
         }
@@ -1325,7 +1328,7 @@ void OpenPopup(const Widget& w) {
   const int cur = w.get();
   for (int i = 0; i < int(w.options.size()); ++i) {
     const auto group = [](KeyAction a) {
-      return a <= KeyAction::MouseClick ? 0 : a <= KeyAction::ToggleDraw ? 1 : a <= KeyAction::EndShow ? 2
+      return a <= KeyAction::MouseClick ? 0 : a <= KeyAction::HoldDraw ? 1 : a <= KeyAction::EndShow ? 2
              : a <= KeyAction::ClearDrawing ? 3 : 4;
     };
     if (i > 0 && group(w.actions[size_t(i)]) != group(w.actions[size_t(i - 1)]))

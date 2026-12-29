@@ -94,7 +94,7 @@ static void TestInput(FakeHost& host) {
   CHECK(s.model == SPOTLIGHT_1);
   click(350, 380);
   CHECK(s.keys[0].second == Effect::Laser);  // no hard press here: nothing changed
-  CHECK(s.keys[1].act[G_TAP2] == KeyAction::ToggleMagnifier && s.keys[0].act[G_TAP2] == KeyAction::Default);
+  CHECK(s.keys[1].act[G_TAP2] == KeyAction::HoldMagnifier && s.keys[0].act[G_TAP2] == KeyAction::Default);
   click(350, 260);
   CHECK(s.keys[1].light == Effect::Squarelight && s.keys[0].light == Effect::Spotlight);
   click(110, 292);  // back, in the drawing

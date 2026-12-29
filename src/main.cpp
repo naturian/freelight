@@ -131,6 +131,8 @@ struct Remote {
   LPARAM navLit = 0;
   double navUntil = 0;
   KeyAction repeat = KeyAction::Default;
+  // Set by a press: holding the highlight button shows this instead of the usual effect.
+  Effect holdFx = Effect::None;
 
   // The light press, when it is left to the remote: it is held while the remote moves the
   // pointer (its gyro reports constantly while the button is down).
@@ -208,7 +210,6 @@ class App : public UiHost {
   int keyLogs_ = 0;
   bool oneFromMotion_ = false;  // Spotlight 1: see the hold as pointer motion (until restart)
   Effect latched_ = Effect::None;  // switched on, stays without holding a button
-  bool latchedByRemote_ = false;    // ... by a press on a remote (not from Settings)
   Effect previewEffect_ = Effect::None;
   Effect shown_ = Effect::None;
   bool shownFromRemote_ = false;
@@ -447,7 +448,12 @@ void App::ApplySettings() {
   overlay_.SetParams(OverlayParams::From(s_));
   if (s_.paused) {  // pausing ends an effect that was switched on
     latched_ = Effect::None;
-    latchedByRemote_ = false;
+  }
+  // Another hold effect stays only while a button still leads there and back.
+  for (Remote& r : r_) {
+    bool reachable = false;
+    for (KeyAction a : s_.keys[r.model].act) reachable |= HoldEffect(a) == r.holdFx;
+    if (s_.paused || !reachable || s_.keys[r.model].light == r.holdFx) r.holdFx = Effect::None;
   }
   for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
   UpdateEffect();
@@ -489,24 +495,23 @@ Effect App::Desired() const {
   for (const Remote& r : r_) {
     const KeyPrefs& k = s_.keys[r.model];
     const bool two = r.model == SPOTLIGHT_2;
+    const Effect light = r.holdFx != Effect::None ? r.holdFx : k.light;
     Effect e;
     if (r.buttons & BTN_HARD) {
       e = two && laserOnHard ? Effect::None : k.second;
     } else if ((r.buttons & BTN_SOFT) || r.MotionLight()) {
       // Letting go of a hard press passes through the light press for a moment.
       if (now < r.holdHardUntil) e = two && laserOnHard ? Effect::None : k.second;
-      // An effect switched on with a button stays while the pointer is moved.
-      else if (latched_ != Effect::None) e = latched_;
-      else e = two && laserOnSoft ? Effect::None : k.light;
+      else e = two && laserOnSoft ? Effect::None : light;
     } else if (now < r.motionUntil) {
-      e = latched_ != Effect::None ? latched_ : k.light;  // HID++ not working: motion means pressed
+      e = light;  // HID++ not working: motion means pressed
     } else {
       continue;
     }
     held = true;
     if (e != Effect::None) return e;
   }
-  if (held) return latchedByRemote_ ? latched_ : Effect::None;
+  if (held) return Effect::None;
   if (previewEffect_ != Effect::None) return previewEffect_;
   return latched_;
 }
@@ -538,7 +543,7 @@ void App::UpdateEffect() {
   const Effect e = Desired();
   if (e == shown_) return;
   const bool previewing = previewEffect_ != Effect::None && e == previewEffect_ && !AnyHeld();
-  const bool fromRemote = !previewing && (latched_ == Effect::None || latchedByRemote_ || AnyHeld());
+  const bool fromRemote = !previewing && (latched_ == Effect::None || AnyHeld());
   if (shown_ == Effect::None && e != Effect::None && fromRemote && s_.recenter &&
       NowMs() - lastEffectEnd_ > 3000 && e != Effect::Draw)
     Recenter();
@@ -558,7 +563,6 @@ void App::UpdateEffect() {
 
 void App::Latch(Effect e) {
   latched_ = (latched_ == e) ? Effect::None : e;
-  latchedByRemote_ = false;
   if (latched_ != Effect::None)
     overlay_.Toast(std::wstring(EffectName(latched_)) + Tr(L"  —  Esc to stop", L"  –  Esc beendet"));
   UpdateEffect();
@@ -568,7 +572,7 @@ void App::Latch(Effect e) {
 void App::OnHold(Remote& r) {
   r.heldSince = NowMs();
   r.heldMotion = 0;
-  if (!latchedByRemote_) latched_ = Effect::None;  // the remote takes over from Settings
+  latched_ = Effect::None;  // the remote takes over from Settings
   if (s_.haptics == HapticMode::EveryPress) Haptic(r, kWaveSubtle);
 }
 
@@ -610,7 +614,7 @@ void App::OnButtons(Remote& r, LPARAM mask) {
   }
   if (down & BTN_HARD) {
     r.holdHardUntil = 0;
-    if (!latchedByRemote_) latched_ = Effect::None;
+    latched_ = Effect::None;
     Haptic(r, kWaveSharp);
   } else if ((down & BTN_SOFT) && !(old & highlight)) {
     OnHold(r);
@@ -668,10 +672,13 @@ void App::Do(Remote& r, KeyAction a) {
                         a == KeyAction::PreviousSlide || a == KeyAction::NextSlide ||
                         a == KeyAction::VolumeUp || a == KeyAction::VolumeDown;
   if (!everyday) Haptic(r, kWaveSubtle);
-  const Effect fx = ToggledEffect(a);
+  // The remote only moves the pointer while the highlight button is held, so an effect that
+  // stays on by itself would just stand still. Instead, choose what holding shows.
+  const Effect fx = HoldEffect(a);
   if (fx != Effect::None) {
-    latched_ = latched_ == fx ? Effect::None : fx;
-    latchedByRemote_ = latched_ != Effect::None;
+    const Effect light = s_.keys[r.model].light;
+    r.holdFx = r.holdFx == fx || light == fx ? Effect::None : fx;
+    overlay_.Toast(EffectName(r.holdFx != Effect::None ? r.holdFx : light));
     UpdateEffect();
     return;
   }
@@ -697,7 +704,8 @@ void App::Do(Remote& r, KeyAction a) {
       Effect& light = s_.keys[r.model].light;
       int i = 0;
       for (int k = 0; k < 5; ++k)
-        if (order[k] == light) i = k;
+        if (order[k] == (r.holdFx != Effect::None ? r.holdFx : light)) i = k;
+      r.holdFx = Effect::None;
       light = order[(i + 1) % 5];
       overlay_.Toast(EffectName(light));
       PrefsChanged();
