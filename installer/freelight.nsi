@@ -6,7 +6,7 @@ Target amd64-unicode
 !include "MUI2.nsh"
 
 !define APPNAME "Freelight"
-!define VERSION "1.2.0"
+!define VERSION "1.2.1"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Freelight"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -17,12 +17,12 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "Freelight ${VERSION}"
 
-VIProductVersion "1.2.0.0"
+VIProductVersion "1.2.1.0"
 VIAddVersionKey "ProductName" "Freelight"
 VIAddVersionKey "FileDescription" "Freelight setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "MIT License"
+VIAddVersionKey "LegalCopyright" "(c) 2026 naturian and contributors, MIT License"
 
 !define MUI_ICON "res\freelight.ico"
 !define MUI_UNICON "res\freelight.ico"
@@ -55,7 +55,7 @@ Section "Freelight" SecMain
 
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "Freelight"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "Freelight (open source)"
+  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "naturian"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\Freelight.exe"
   WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

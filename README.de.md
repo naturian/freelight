@@ -95,6 +95,11 @@ Versionen für Linux und macOS sind geplant, aber noch nicht fertig.
 
 Technische Einzelheiten und die Bauanleitung stehen in der [englischen Fassung](README.md).
 
+## Autor
+
+Freelight stammt von **[naturian](https://github.com/naturian)**. Fragen, Ideen und Fehlermeldungen gern unter
+[Issues](../../issues).
+
 ## Danksagung
 
 - **[raganapa](https://github.com/raganapa) und [Limelight](https://github.com/raganapa/limelight)**:
