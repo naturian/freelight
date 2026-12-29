@@ -34,6 +34,23 @@ CGContextRef NewBitmap(void* px, int w, int h) {
   return c;
 }
 
+// A square picture of its own, drawn by draw(pixels).
+template <class Draw>
+id SquareImage(int side, Draw&& draw) {
+  std::vector<uint32_t> px(size_t(side) * size_t(side));
+  draw(px.data());
+  const FreeBitmap b{NewBitmap(px.data(), side, side)};
+  return b.c ? CFBridgingRelease(CGBitmapContextCreateImage(b.c)) : nil;  // has its own copy
+}
+
+// Shows pictures 1:1, on whole pixels.
+CALayer* PixelLayer() {
+  CALayer* l = [CALayer layer];
+  l.magnificationFilter = l.minificationFilter = kCAFilterNearest;
+  l.edgeAntialiasingMask = 0;
+  return l;
+}
+
 id HoleImage(const OverlayParams& look, bool rect, double scale) {
   const HoleShape h = HoleFor(look, rect, float(scale));
   std::vector<uint32_t> px(size_t(HoleTileW(h)) * size_t(HoleTileH(h)));
@@ -102,6 +119,129 @@ void DimLayers::MoveTo(double x, double y) {
   if (!CGPointEqualToPoint(p, root_.position)) root_.position = p;
 }
 
+// -------------------------------------------------------------------------- laser dot, pen tip
+DotLayer::DotLayer() : layer_(PixelLayer()) { layer_.opacity = 0; }
+
+void DotLayer::Set(bool pen, const ScreenBox& screen, const OverlayParams& look) {
+  if (built_ && pen == pen_ && screen == screen_ && look == look_) return;
+  pen_ = pen, screen_ = screen, look_ = look, built_ = true;
+  const DotShape s = DotFor(look, pen, float(screen.scale));
+  side_ = s.Side();
+  layer_.contentsScale = screen.scale;
+  layer_.contents = SquareImage(side_, [&](uint32_t* px) { DrawDot(px, s); });
+  layer_.bounds = CGRectMake(0, 0, side_ / screen.scale, side_ / screen.scale);
+}
+
+void DotLayer::MoveTo(double x, double y) {
+  // An odd side puts the middle on a pixel: the one right below the point, as on Windows.
+  const double half = side_ % 2 ? 0.5 / screen_.scale : 0;
+  const CGPoint p = CGPointMake(SnapToPixel(x, screen_.scale) + half, SnapToPixel(y, screen_.scale) - half);
+  if (!CGPointEqualToPoint(p, layer_.position)) layer_.position = p;
+}
+
+// -------------------------------------------------------------------------- magnifier
+LensLayer::LensLayer() : root_(PixelLayer()) {
+  root_.opacity = 0;
+  root_.allowsGroupOpacity = YES;  // the white disc below the picture must not shine through a fade
+  disc_ = [CALayer layer];
+  disc_.masksToBounds = YES;
+  disc_.contentsGravity = kCAGravityResize;
+  disc_.magnificationFilter = kCAFilterLinear;
+  [root_ addSublayer:disc_];
+}
+
+void LensLayer::Set(const ScreenBox& screen, const OverlayParams& look) {
+  if (built_ && screen == screen_ && look == look_) return;
+  screen_ = screen, look_ = look, built_ = true;
+  shape_ = LensFor(look, float(screen.scale));
+  const double side = shape_.Side() / screen.scale, r = shape_.radius / screen.scale;
+  root_.contentsScale = disc_.contentsScale = screen.scale;
+  root_.contents = SquareImage(shape_.Side(), [&](uint32_t* px) { DrawLensFrame(px, shape_); });
+  root_.bounds = CGRectMake(0, 0, side, side);
+  disc_.frame = CGRectMake(side / 2 - r, side / 2 - r, 2 * r, 2 * r);
+  disc_.cornerRadius = r;
+}
+
+void LensLayer::SetPicture(id surface) {
+  if (disc_.contents != surface) disc_.contents = surface;
+}
+
+void LensLayer::MoveTo(double x, double y) {
+  const CGPoint p = CGPointMake(SnapToPixel(x, screen_.scale), SnapToPixel(y, screen_.scale));
+  root_.position = p;
+  // The point below the pointer stays where it is, everything around it moves outwards.
+  const double zoom = std::max(look_.zoomTenths / 10., 1.), r = shape_.radius / screen_.scale / zoom;
+  disc_.contentsRect = CGRectMake((p.x - r) / screen_.w, (p.y - r) / screen_.h, 2 * r / screen_.w, 2 * r / screen_.h);
+}
+
+// -------------------------------------------------------------------------- ink
+InkLayers::InkLayers() : root_([CALayer layer]) {
+  root_.allowsGroupOpacity = NO;  // the tiles do not overlap, see DimLayers
+}
+
+void InkLayers::Set(const ScreenBox& screen) {
+  Clear();
+  screen_ = screen;
+  across_ = (int(std::ceil(screen.w * screen.scale)) + kTile - 1) / kTile;
+  down_ = (int(std::ceil(screen.h * screen.scale)) + kTile - 1) / kTile;
+}
+
+void InkLayers::Line(double x0, double y0, double x1, double y1, double width, uint32_t rgb) {
+  const double s = screen_.scale;
+  x0 *= s, x1 *= s;
+  y0 = (screen_.h - y0) * s, y1 = (screen_.h - y1) * s;  // rows are counted from the top
+  const double halfW = std::max(1., width * s * 0.5), pad = halfW + 2;
+  const auto tile = [&](double v, int n) { return int(Clamp(std::floor(v / kTile), -1., double(n))); };
+  const int tx0 = std::max(tile(std::min(x0, x1) - pad, across_), 0), tx1 = std::min(tile(std::max(x0, x1) + pad, across_), across_ - 1);
+  const int ty0 = std::max(tile(std::min(y0, y1) - pad, down_), 0), ty1 = std::min(tile(std::max(y0, y1) + pad, down_), down_ - 1);
+  if (tx0 > tx1 || ty0 > ty1) return;
+  if (tiles_.empty()) tiles_.resize(size_t(across_) * size_t(down_));
+  for (int ty = ty0; ty <= ty1; ++ty)
+    for (int tx = tx0; tx <= tx1; ++tx) {
+      std::unique_ptr<Tile>& t = tiles_[size_t(ty) * size_t(across_) + size_t(tx)];
+      if (!t) {
+        t = std::make_unique<Tile>();
+        t->px.resize(size_t(kTile) * kTile);
+      }
+      const double ox = tx * kTile, oy = ty * kTile;
+      t->changed |= DrawInk(t->px.data(), kTile, kTile, float(x0 - ox), float(y0 - oy), float(x1 - ox), float(y1 - oy),
+                            float(halfW), rgb);
+    }
+}
+
+void InkLayers::Show() {
+  for (size_t i = 0; i < tiles_.size(); ++i) {
+    Tile* t = tiles_[i].get();
+    if (!t || !t->changed) continue;
+    t->changed = false;
+    if (!t->layer) {
+      t->layer = PixelLayer();
+      t->layer.contentsScale = screen_.scale;
+      const double side = kTile / screen_.scale;
+      const int tx = int(i) % across_, ty = int(i) / across_;
+      t->layer.frame = CGRectMake(tx * side, screen_.h - (ty + 1) * side, side, side);
+      [root_ addSublayer:t->layer];
+    }
+    const FreeBitmap b{NewBitmap(t->px.data(), kTile, kTile)};
+    if (b.c) t->layer.contents = CFBridgingRelease(CGBitmapContextCreateImage(b.c));  // a copy: we go on drawing
+  }
+}
+
+void InkLayers::Clear() {
+  for (auto& t : tiles_)
+    if (t) [t->layer removeFromSuperlayer];
+  tiles_.clear();
+}
+
+std::vector<InkPiece> InkLayers::Pieces() const {
+  std::vector<InkPiece> out;
+  for (size_t i = 0; i < tiles_.size(); ++i)
+    if (tiles_[i] && tiles_[i]->layer)
+      out.push_back({tiles_[i]->layer.contents, int(i) % across_ * kTile, int(i) / across_ * kTile, kTile, kTile});
+  return out;
+}
+
+// -------------------------------------------------------------------------- message
 ToastLayer::ToastLayer() {
   layer_ = [CALayer layer];
   layer_.opacity = 0;

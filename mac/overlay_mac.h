@@ -10,13 +10,20 @@ class MacOverlay {
   bool Start();  // after NSApplication exists; false without it. Nothing is shown yet.
   void Stop();   // takes everything off the screen at once
   void SetLook(const Settings& s);
-  static bool CanShow(Effect e);  // is it built yet? Logs once if not
-  void SetEffect(Effect e);       // Effect::None hides, and so does what is not built
+  // True for every effect. The magnifier needs the permission "Screen Recording"; without it nothing is
+  // shown, and needsScreenRecording says so.
+  static bool CanShow(Effect) { return true; }
+  static bool MayRecord();        // that permission. Never asks the user for it.
+  void SetEffect(Effect e);       // Effect::None hides
   void Toast(const std::wstring& text);  // an empty one ends it
-  void ClearInk() {}
-  bool HasInk() const { return false; }
-  void RefreshLens() {}
+  void ClearInk();                // it fades out
+  bool HasInk() const;
+  void RefreshLens();             // the screen has changed: take a new picture for the magnifier
   void DisplayChanged();  // screens came, went or changed
+
+  // Called once, when the magnifier is wanted and the permission is missing: not during SetEffect but
+  // right after it. A show may be running, so this is not the moment for a window.
+  std::function<void()> needsScreenRecording;
 
   struct Impl;
 

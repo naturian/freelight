@@ -2,9 +2,12 @@
 #import "overlay_mac.h"
 
 #include <memory>
+#include <utility>
 
+#include "cursor_mac.h"
 #include "fades.h"
 #import "overlay_layers.h"
+#import "screen_picture.h"
 #import "ticker.h"
 
 // Can never become the window that gets the keys, whatever is clicked or ordered.
@@ -25,7 +28,39 @@
 namespace {
 constexpr double kToastMs = 1100;  // as on Windows
 
-bool Built(Effect e) { return e == Effect::Spotlight || e == Effect::Squarelight; }
+bool Dims(Effect e) { return e == Effect::Spotlight || e == Effect::Squarelight; }
+
+// Where the pointer was between two frames, so that fast strokes stay round. A copy of the motion that
+// the other programs get, which needs no permission. On only while the pen is down.
+class PointerTrail {
+ public:
+  ~PointerTrail() { Stop(); }
+  void Start() {
+    Stop();
+    upTo_ = NSProcessInfo.processInfo.systemUptime;
+    monitor_ = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged
+                                                      handler:^(NSEvent* e) {
+                                                        // Late ones: the frame before was already further.
+                                                        if (e.timestamp > upTo_ && points_.size() < 256)
+                                                          points_.push_back(e.locationInWindow);
+                                                      }];
+  }
+  void Stop() {
+    if (monitor_) [NSEvent removeMonitor:monitor_];
+    monitor_ = nil;
+    points_.clear();
+  }
+  // Since the last call. Ask for the pointer itself after this.
+  std::vector<NSPoint> Take() {
+    upTo_ = NSProcessInfo.processInfo.systemUptime;
+    return std::exchange(points_, {});
+  }
+
+ private:
+  id monitor_ = nil;
+  std::vector<NSPoint> points_;
+  double upTo_ = 0;
+};
 
 // Where the window has to be to show above everything:
 // - PowerPoint and Keynote play in a full-screen space of their own, or (Keynote, and PowerPoint
@@ -82,6 +117,7 @@ struct Screen {
   NSScreen* ns = nil;
   FLOverlayPanel* win = nil;
   DimLayers dim;
+  InkLayers ink;
   bool shown = false;
 };
 }  // namespace
@@ -91,11 +127,23 @@ struct MacOverlay::Impl {
   std::vector<ScreenBox> boxes;
   OverlayParams look;
   Effect effect = Effect::None;
-  bool rect = false;  // remembered shape while fading out
-  int cur = -1;       // the screen with the pointer
+  bool rect = false, pen = false;  // remembered shapes while fading out
+  int ticksOn = -1;   // the screen whose refresh we follow
 
   Fades fades;
+  LensLayer lens;  // these are in the window of the screen with the pointer
+  DotLayer dot;
   ToastLayer toast;
+
+  PictureWish wish;
+  id picture = nil;  // IOSurface
+  bool mayRecord = false, saidMissing = false;
+  std::function<void()> needsScreenRecording;
+
+  PenStroke stroke;
+  bool penDown = false;
+  PointerTrail trail;
+  std::shared_ptr<int> alive = std::make_shared<int>(0);  // for what comes back later
 
   FLTicker* ticker = nil;
   NSTimer* watch = nil;
@@ -106,6 +154,12 @@ struct MacOverlay::Impl {
   int frames = 0;  // for the log, one line per use
   double firstFrame = 0, lastFrame = 0, worstGap = 0;
 
+  Impl() {
+    // Above the dimming and the ink of whichever screen they are on, in this order.
+    lens.Root().zPosition = 1;
+    dot.Root().zPosition = 2;
+    toast.Root().zPosition = 3;
+  }
   ~Impl() {
     StopTicking();
     CloseWindows();
@@ -118,8 +172,9 @@ struct MacOverlay::Impl {
     }
     screens.clear();
     boxes.clear();
-    cur = -1;
+    ticksOn = -1;
     fades.Reset(0);
+    ForgetPicture();
   }
 
   // The windows are made here and not when they are needed, so that the first press shows at once.
@@ -144,14 +199,16 @@ struct MacOverlay::Impl {
         s->ns = all[i];
         s->win = NewWindow(all[i]);
         s->dim.Set(b, look);
+        s->ink.Set(b);
         [s->win.contentView.layer addSublayer:s->dim.Root()];
+        [s->win.contentView.layer addSublayer:s->ink.Root()];
         Log("  screen %.0f,%.0f %.0fx%.0f scale %.0f %ld Hz", b.x, b.y, b.w, b.h, b.scale,
             long(all[i].maximumFramesPerSecond));
         screens.push_back(std::move(s));
       }
       fades.Reset(screens.size());
     }
-    if (ticking) cur = -1;  // the next frame takes the refresh of the new screen
+    ticksOn = -1;  // the next frame takes the refresh of the new screen
   }
 
   void Wake() {
@@ -161,7 +218,6 @@ struct MacOverlay::Impl {
     lastTick = NowMs();
     frames = 0;
     worstGap = 0;
-    cur = -1;
     // Else macOS may slow down an app that is never in front.
     activity = [NSProcessInfo.processInfo
         beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
@@ -183,6 +239,7 @@ struct MacOverlay::Impl {
     if (activity) [NSProcessInfo.processInfo endActivity:activity];
     activity = nil;
     ticking = false;
+    ticksOn = -1;
   }
 
   void Tick() {
@@ -198,38 +255,142 @@ struct MacOverlay::Impl {
     lastFrame = now;
     ++frames;
 
+    const std::vector<NSPoint> before = trail.Take();
     const NSPoint p = NSEvent.mouseLocation;
     const int at = ScreenAt(boxes, p.x, p.y);
-    if (at != cur && at >= 0) {
-      cur = at;
+
+    const NoAnimation na;
+    Draw(before, p, at);
+    if (effect == Effect::Magnifier && mayRecord && at >= 0 && wish.Want(at, now)) TakePicture(at);
+    Fades::Want want;
+    want.dim = Dims(effect);
+    want.lens = effect == Effect::Magnifier && wish.Has(at);
+    want.dot = effect == Effect::Laser || effect == Effect::Draw;
+    if (want.dim) rect = effect == Effect::Squarelight;
+    if (want.dot) pen = effect == Effect::Draw;
+
+    const bool any = fades.Frame(now, want, at, stalled);  // decides, the rest only does it
+    if (any && at >= 0 && at != ticksOn) {
+      ticksOn = at;
       [ticker start:screens[size_t(at)]->ns];
     }
-
-    const bool want = Built(effect);
-    if (want) rect = effect == Effect::Squarelight;
-    const bool any = fades.Frame(now, want, cur, stalled);  // decides, the rest only does it
-    const NoAnimation na;
+    if (want.lens) {
+      Move(lens, at);
+      lens.Set(boxes[size_t(at)], look);
+      lens.SetPicture(picture);
+      lens.MoveTo(p.x - boxes[size_t(at)].x, p.y - boxes[size_t(at)].y);
+    }
+    if (want.dot) {
+      Move(dot, at);
+      dot.Set(pen, boxes[size_t(at)], look);
+      dot.MoveTo(p.x - boxes[size_t(at)].x, p.y - boxes[size_t(at)].y);
+    }
+    lens.SetOpacity(Smooth01(fades.Lens()));
+    dot.SetOpacity(Smooth01(fades.Dot()));
+    toast.SetOpacity(Smooth01(fades.Toast()));
     for (size_t i = 0; i < screens.size(); ++i) {
       Screen& s = *screens[i];
       const float dim = fades.Dim(i);
-      if (int(i) == cur && dim > 0.f) {  // a screen that the pointer has left fades out as it was
+      if (int(i) == at && dim > 0.f) {  // a screen that the pointer has left fades out as it was
         s.dim.SetShape(rect);
         s.dim.MoveTo(p.x - s.box.x, p.y - s.box.y);
       }
       s.dim.SetOpacity(Smooth01(dim));
-      if (fades.ToastOn() == int(i)) toast.SetOpacity(Smooth01(fades.Toast()));
+      s.ink.Show();
+      s.ink.SetOpacity(Smooth01(fades.Ink()));
 
       const bool show = fades.Shown(i);
       if (show && !s.shown) [s.win orderFrontRegardless];  // does not activate the app
       if (!show && s.shown) [s.win orderOut:nil];
       s.shown = show;
     }
+    if (!fades.HasInk()) ClearTiles();
+    if (effect != Effect::Magnifier && fades.Lens() <= 0.f) ForgetPicture();
     if (!any) {
       if (frames > 1)
         Log("overlay: %d frames in %.0f ms (avg %.1f ms/frame, worst gap %.1f ms)", frames, now - firstFrame,
             (now - firstFrame) / (frames - 1), worstGap);
       StopTicking();
     }
+  }
+
+  template <class L>
+  void Move(L& l, int screen) {
+    CALayer* to = screens[size_t(screen)]->win.contentView.layer;
+    if (l.Root().superlayer != to) [to addSublayer:l.Root()];  // leaves the other screen
+  }
+
+  // ---- ink
+  void Draw(const std::vector<NSPoint>& before, NSPoint p, int at) {
+    const bool down = effect == Effect::Draw && at >= 0;
+    const auto line = [this](PenStroke::Point a, PenStroke::Point b) { InkLine(a, b); };
+    const double scale = at >= 0 ? boxes[size_t(at)].scale : 1;
+    if (down && fades.Clearing()) fades.DropInk(), ClearTiles();  // no time to fade
+    if (down && !penDown) {
+      trail.Start();
+    } else if (down) {
+      for (const NSPoint& q : before) stroke.Add({q.x, q.y}, scale, line);
+    }
+    if (down) stroke.Add({p.x, p.y}, scale, line);
+    if (!down && penDown) {
+      stroke.End(line);
+      trail.Stop();
+    }
+    penDown = down;
+  }
+
+  void InkLine(PenStroke::Point a, PenStroke::Point b) {
+    const double pad = look.penWidth * 0.5 + 2;
+    for (size_t i = 0; i < screens.size(); ++i) {
+      const ScreenBox& s = boxes[i];
+      if (std::max(a.x, b.x) + pad < s.x || std::min(a.x, b.x) - pad > s.x + s.w ||
+          std::max(a.y, b.y) + pad < s.y || std::min(a.y, b.y) - pad > s.y + s.h)
+        continue;
+      screens[i]->ink.Line(a.x - s.x, a.y - s.y, b.x - s.x, b.y - s.y, look.penWidth, look.penColor);
+      if (!screens[i]->ink.Empty()) fades.Inked(i);
+    }
+  }
+
+  void ClearTiles() {
+    for (auto& s : screens) s->ink.Clear();
+  }
+
+  // ---- the picture for the magnifier
+  void TakePicture(int at) {
+    Screen& s = *screens[size_t(at)];
+    screenpicture::Order o;
+    o.screen = s.ns;
+    o.ink = s.ink.Pieces();
+    o.effects = s.shown ? uint32_t(s.win.windowNumber) : 0;
+    for (NSWindow* w in NSApp.windows)  // the settings: whoever tries the magnifier there wants to see them
+      if (w.visible && w.canBecomeMainWindow) o.own.push_back(uint32_t(w.windowNumber));
+    const int number = wish.Number();
+    const std::weak_ptr<int> still = alive;
+    screenpicture::Take(o, ^(id surface) {
+      if (still.expired() || !wish.Came(number, surface != nil)) return;  // too late, the effect is over
+      if (surface) picture = surface;
+      else if (!picture) maccursor::Restore();  // no lens: then at least the pointer
+      Wake();
+    });
+  }
+
+  void ForgetPicture() {
+    if (wish.Idle() && !picture) return;
+    wish.Forget();
+    picture = nil;
+    lens.SetPicture(nil);
+  }
+
+  // Neither a lens nor the pointer would be to be seen. Not now: whoever called us hides it next.
+  void SayMissing() {
+    if (!saidMissing) Log("magnifier: needs the permission Screen Recording");
+    const std::weak_ptr<int> still = alive;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (still.expired()) return;
+      if (effect == Effect::Magnifier) maccursor::Restore();
+      if (std::exchange(saidMissing, true) || !needsScreenRecording) return;
+      needsScreenRecording();
+    });
   }
 };
 
@@ -238,10 +399,18 @@ bool MacOverlay::Start() {
   if (!NSApp) return false;
   impl_ = new Impl();
   Impl* i = impl_;
+  i->needsScreenRecording = [this] {
+    if (needsScreenRecording) needsScreenRecording();
+  };
   i->ticker = [[FLTicker alloc] initWithBlock:^{
     i->Tick();  // stopped before i goes away
   }];
   i->ReadScreens();
+  // A little later: macOS only knows us once there is something of us to see, such as the menu bar item.
+  const std::weak_ptr<int> still = i->alive;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * int64_t(NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    if (!still.expired()) screenpicture::Prepare();
+  });
   return true;
 }
 
@@ -263,18 +432,27 @@ void MacOverlay::SetLook(const Settings& s) {
   }
 }
 
-bool MacOverlay::CanShow(Effect e) {
-  if (Built(e)) return true;
-  static bool told[int(Effect::Count)] = {};
-  if (e != Effect::None && !told[int(e)]) Log("overlay: %s is not built for macOS yet", EffectKey(e));
-  told[int(e)] = true;
-  return false;
-}
+bool MacOverlay::MayRecord() { return screenpicture::MayRecord(); }
 
 void MacOverlay::SetEffect(Effect e) {
   if (!impl_ || e == impl_->effect) return;
   impl_->effect = e;
-  if (CanShow(e)) impl_->Wake();  // otherwise either nothing is shown, or the frames are coming
+  if (e == Effect::Magnifier && !(impl_->mayRecord = MayRecord())) impl_->SayMissing();
+  impl_->Wake();
+}
+
+void MacOverlay::ClearInk() {
+  if (!HasInk()) return;
+  impl_->fades.ClearInk();
+  impl_->Wake();
+}
+
+bool MacOverlay::HasInk() const { return impl_ && impl_->fades.HasInk(); }
+
+void MacOverlay::RefreshLens() {
+  if (!impl_ || impl_->effect != Effect::Magnifier) return;
+  impl_->wish.Refresh();
+  impl_->Wake();
 }
 
 void MacOverlay::Toast(const std::wstring& text) {
@@ -287,8 +465,7 @@ void MacOverlay::Toast(const std::wstring& text) {
   Screen& s = *i.screens[size_t(on)];
   const NoAnimation na;
   i.toast.Set(t, s.box);
-  if (on != i.fades.ToastOn())
-    [s.win.contentView.layer addSublayer:i.toast.Root()];  // leaves the other screen; above the dimming
+  i.Move(i.toast, on);
   i.fades.ShowToast(on, NowMs() + kToastMs);
   i.Wake();
 }
@@ -296,5 +473,6 @@ void MacOverlay::Toast(const std::wstring& text) {
 void MacOverlay::DisplayChanged() {
   if (!impl_) return;
   impl_->ReadScreens();
-  if (Built(impl_->effect)) impl_->Wake();
+  screenpicture::Prepare();  // the list of the screens is an old one now
+  if (impl_->effect != Effect::None) impl_->Wake();
 }

@@ -7,7 +7,9 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
-#include "../src/look.h"
+#include <memory>
+
+#include "overlay_look.h"
 
 struct ScreenBox {
   double x = 0, y = 0, w = 0, h = 0;  // in the common space of all screens
@@ -56,6 +58,77 @@ class DimLayers {
   ScreenBox screen_;
   OverlayParams look_;
   bool rect_ = false, built_ = false;
+};
+
+// The laser dot or the tip of the pen: one small picture that is moved.
+class DotLayer {
+ public:
+  DotLayer();
+  CALayer* Root() const { return layer_; }
+  void Set(bool pen, const ScreenBox& screen, const OverlayParams& look);  // does nothing if it is that already
+  void MoveTo(double x, double y);
+  void SetOpacity(float a) { layer_.opacity = a; }
+
+ private:
+  CALayer* layer_;
+  ScreenBox screen_;
+  OverlayParams look_;
+  bool pen_ = false, built_ = false;
+  int side_ = 0;
+};
+
+// The magnifier: shadow and rim, and in them a round window onto the picture of the screen. Following
+// the pointer moves the layer and the part of the picture that shows. The GPU enlarges it, between
+// pixels and beyond the edges of the screen just as the Windows version does.
+class LensLayer {
+ public:
+  LensLayer();
+  CALayer* Root() const { return root_; }
+  void Set(const ScreenBox& screen, const OverlayParams& look);  // does nothing if it is that already
+  void SetPicture(id surface);  // IOSurface or CGImage of the whole screen; nil lets go of it
+  void MoveTo(double x, double y);
+  void SetOpacity(float a) { root_.opacity = a; }
+
+ private:
+  CALayer* root_;
+  CALayer* disc_;
+  ScreenBox screen_;
+  OverlayParams look_;
+  LensShape shape_;
+  bool built_ = false;
+};
+
+// A part of the ink, in pixels from the upper left corner of the screen.
+struct InkPiece {
+  id image = nil;  // CGImage
+  int x = 0, y = 0, w = 0, h = 0;
+};
+
+// What was drawn on one screen, in small tiles. Only the tiles that a new piece of a stroke touches are
+// changed, so a frame costs the same however much has been drawn already.
+class InkLayers {
+ public:
+  static constexpr int kTile = 256;
+  InkLayers();
+  CALayer* Root() const { return root_; }
+  void Set(const ScreenBox& screen);  // an empty one
+  void Line(double x0, double y0, double x1, double y1, double width, uint32_t rgb);  // points from the lower left
+  void Show();  // what is new, once per frame
+  void Clear();
+  bool Empty() const { return tiles_.empty(); }
+  std::vector<InkPiece> Pieces() const;  // as shown
+  void SetOpacity(float a) { root_.opacity = a; }
+
+ private:
+  struct Tile {
+    std::vector<uint32_t> px;
+    CALayer* layer = nil;
+    bool changed = false;
+  };
+  CALayer* root_;
+  ScreenBox screen_;
+  int across_ = 0, down_ = 0;
+  std::vector<std::unique_ptr<Tile>> tiles_;  // null: nothing there
 };
 
 // The short message low on the screen.
