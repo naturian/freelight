@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui.h"
+#include "talk.h"
 
 #include <map>
 #include <memory>
@@ -122,7 +123,7 @@ Theme MakeTheme() {
 }
 
 // ---------------------------------------------------------------- widgets
-enum class W { Section, CardBegin, CardEnd, Segmented, Tiles, Slider, Toggle, Swatches, Buttons, Popup, Info, Head, Note, Remote };
+enum class W { Section, CardBegin, CardEnd, Segmented, Tiles, Slider, Toggle, Swatches, Buttons, Popup, Info, Head, Note, Remote, Breathe };
 
 struct Widget {
   W type = W::Note;
@@ -138,6 +139,7 @@ struct Widget {
   std::function<void(int)> set;
   std::function<std::wstring(int)> fmt;
   std::function<bool()> enabled;
+  std::function<std::wstring()> live;  // instead of sub: a text that changes by itself
   std::function<void(int)> click;     // buttons
   Effect preview = Effect::None;      // slider live preview
   // layout (DIP, content coordinates)
@@ -146,7 +148,7 @@ struct Widget {
   std::vector<RectF> parts;
 };
 
-enum Pane { PANE_BUTTONS = 0, PANE_EFFECTS, PANE_GENERAL, PANE_HELP, PANE_COUNT };
+enum Pane { PANE_BUTTONS = 0, PANE_EFFECTS, PANE_TALK, PANE_GENERAL, PANE_HELP, PANE_COUNT };
 constexpr int kTabs = -3;       // "widget index" of the pane tabs
 constexpr int kScrollbar = -2;  // ... and of the scroll bar
 
@@ -181,7 +183,7 @@ struct Ui {
 Ui* g_ui = nullptr;
 
 constexpr float kWidth = 760.f;  // DIP
-constexpr float kHeight = 610.f;
+constexpr float kHeight = 660.f;
 constexpr float kMargin = 24.f;
 constexpr float kInner = kWidth - 2 * kMargin;
 constexpr float kTop = 128.f;    // title, status and tabs: always visible
@@ -198,6 +200,7 @@ const wchar_t* PaneName(int p) {
   switch (p) {
     case PANE_BUTTONS: return Tr(L"Buttons", L"Tasten");
     case PANE_EFFECTS: return Tr(L"Effects", L"Effekte");
+    case PANE_TALK: return Tr(L"Talk", L"Vortrag");
     case PANE_GENERAL: return Tr(L"General", L"Allgemein");
     default: return Tr(L"Help", L"Hilfe");
   }
@@ -465,8 +468,8 @@ void Build() {
       action(press, G_TAP, on);
       action(twice, G_TAP2, on);
       if (HoldEffect(keys.act[G_TAP2]) != Effect::None)
-        plain(W::Note, Tr(L"Then hold to show it. Double-press again to go back.",
-                          L"Danach halten. Nochmal doppelt drücken: zurück."));
+        plain(W::Note, Tr(L"Changes what holding shows. Double-press again to go back.",
+                          L"Wechselt, was Halten zeigt. Nochmal doppelt drücken: zurück."));
       else if (one && keys.act[G_TAP2] != KeyAction::Default && keys.act[G_TAP] != KeyAction::Nothing)
         plain(W::Note, Tr(L"A single press then takes effect a little later.",
                           L"Kurzes Drücken wirkt dann einen Moment später."));
@@ -564,6 +567,31 @@ void Build() {
                 h->PrefsChanged();
               }
             });
+  } else if (u.pane == PANE_TALK) {
+    plain(W::Section, Tr(L"Timer", L"Timer"));
+    plain(W::CardBegin);
+    toggle(Tr(L"Start with the first Next", L"Mit dem ersten „Weiter“ starten"),
+           Tr(L"As soon as a presentation is running", L"Sobald eine Präsentation läuft"), &s.timerOn);
+    const auto mins = [](int v) { return std::to_wstring(v) + Tr(L" min", L" Min."); };
+    const auto before = [mins](int v) { return v ? mins(v) : std::wstring(Tr(L"Off", L"Aus")); };
+    slider(Tr(L"Length of the talk", L"Länge des Vortrags"), 1, 120, &s.talkMinutes, mins, Effect::None);
+    slider(Tr(L"First reminder", L"Erste Erinnerung vorher"), 0, 30, &s.remind1, before, Effect::None);
+    slider(Tr(L"Second reminder", L"Zweite Erinnerung vorher"), 0, 30, &s.remind2, before, Effect::None);
+    buttons(Tr(L"Vibrates twice as a reminder, four times at the end",
+               L"Vibriert zweimal zur Erinnerung, viermal am Ende"), L"",
+            {h->TimerRunning() ? Tr(L"Stop", L"Stoppen") : Tr(L"Start now", L"Jetzt starten")},
+            [h](int) { h->ToggleTimer(); });
+    ws.back().live = [h] { return h->TimerLine(); };
+    plain(W::CardEnd);
+    plain(W::Section, Tr(L"Take a breath", L"Durchatmen"));
+    plain(W::CardBegin);
+    buttons(Tr(L"Calm down before the talk", L"Vor dem Vortrag zur Ruhe kommen"),
+            Tr(L"75 seconds. Two pulses: breathe in, one: out.",
+               L"75 Sekunden. Zweimal vibrieren: einatmen, einmal: aus."),
+            {h->BreathMs() >= 0 ? Tr(L"Stop", L"Stoppen") : Tr(L"Start", L"Starten")},
+            [h](int) { h->ToggleBreath(); });
+    ws.back().type = W::Breathe;
+    plain(W::CardEnd);
   } else if (u.pane == PANE_GENERAL) {
     plain(W::Section, Tr(L"While an effect is on", L"Während ein Effekt läuft"));
     plain(W::CardBegin);
@@ -578,8 +606,7 @@ void Build() {
               {Tr(L"Never", L"Nie"), Tr(L"On hard press", L"Bei festem Druck"),
                Tr(L"On every press", L"Bei jedem Druck")},
               false, [&s] { return int(s.haptics); }, [&s](int i) { s.haptics = HapticMode(i); });
-    slider(Tr(L"Strength", L"Stärke"), 0, 100, &s.hapticStrength, Pct, Effect::None,
-           [&s] { return s.haptics != HapticMode::Off; });
+    slider(Tr(L"Strength", L"Stärke"), 0, 100, &s.hapticStrength, Pct, Effect::None);
     plain(W::CardEnd);
     plain(W::Section, L"Limelight");
     plain(W::CardBegin);
@@ -595,6 +622,9 @@ void Build() {
       w.set = [h](int v) { h->SetAutostartPref(v != 0); };
       add(w);
     }
+    buttons(Tr(L"Factory settings", L"Werkseinstellungen"),
+            Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"),
+            {Tr(L"Reset…", L"Zurücksetzen …")}, [h](int) { h->ResetSettings(g_ui->hwnd); });
     plain(W::CardEnd);
   } else {
     auto shows = [&](Effect e) -> std::wstring {
@@ -628,7 +658,7 @@ void Build() {
   u.ws = std::move(ws);
 }
 
-constexpr float kColH = 462.f;  // the two cards of the Buttons pane
+constexpr float kColH = 512.f;  // the two cards of the Buttons pane
 // Proportions as on the real remotes, seen from above.
 RectF RemoteBody(const Widget& w) {
   const float bw = g_ui->model == SPOTLIGHT_1 ? 50.f : 54.f;
@@ -666,6 +696,7 @@ void Layout(Graphics& g) {
       case W::Popup: w.h = 44; break;
       case W::Note: w.h = 32; break;
       case W::Buttons: w.h = 56; break;
+      case W::Breathe: w.h = 124; break;
       case W::Remote: w.h = 0; break;  // as tall as the other column, see below
       default: w.h = 50; break;
     }
@@ -709,6 +740,7 @@ void Layout(Graphics& g) {
           w.parts.push_back(RectF(x, cy - d / 2, d, d));
         break;
       }
+      case W::Breathe:
       case W::Buttons: {
         float total = 0;
         std::vector<float> widths;
@@ -1053,6 +1085,28 @@ void Paint(HDC dc) {
       case W::Tiles:
         Text(g, w.label, *fSection, Px(RectF(lx, w.y + 9, lw, 24)), t.text);
         break;
+      case W::Breathe: {
+        const double ms = u.host->BreathMs();
+        const Breath b = Breath::At(ms);
+        const RectF o = Px(RectF(lx, w.y + 10, 104, 104));
+        const float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2;
+        // Without animations the circle only changes between breathing in and out.
+        const float full = Animations() ? b.size : b.phase == Breath::In || b.phase == Breath::Hold ? 1.f : 0.f;
+        const float rad = (18 + 34 * full) * k;
+        Pen edge(t.track, 1.5f * k);
+        g.DrawEllipse(&edge, o);
+        SolidBrush halo(Fade(t.accent, 50)), core(t.accent);
+        g.FillEllipse(&halo, cx - rad, cy - rad, 2 * rad, 2 * rad);
+        g.FillEllipse(&core, cx - rad * .72f, cy - rad * .72f, 1.44f * rad, 1.44f * rad);
+        const wchar_t* now = b.phase == Breath::Ready ? Tr(L"Get ready…", L"Gleich geht es los …")
+                             : b.phase == Breath::In   ? Tr(L"Breathe in", L"Einatmen")
+                             : b.phase == Breath::Hold ? Tr(L"Hold", L"Halten")
+                             : b.phase == Breath::Out  ? Tr(L"Breathe out", L"Ausatmen") : w.label.c_str();
+        const float tx = lx + 124, room = w.parts[0].X - tx - 8, ty = w.y + w.h / 2 - 21;
+        Text(g, now, ms >= 0 ? *fSection : *fBody, Px(RectF(tx, ty, room, 22)), t.text);
+        Text(g, w.sub, *fSmall, Px(RectF(tx, ty + 21, room, 19)), t.sub);
+        break;
+      }
       case W::Remote:
         DrawRemote(g, w, *fCtlB, *fSmall);
         break;
@@ -1062,13 +1116,14 @@ void Paint(HDC dc) {
       case W::Swatches:
       case W::Popup:
       case W::Buttons: {
+        const std::wstring sub = w.live ? w.live() : w.sub;
         const float room = w.stacked ? lw : w.type == W::Segmented || w.type == W::Slider || w.type == W::Popup ||
                                                     w.type == W::Swatches
                                                 ? w.ctrl.X - lx - 8 : w.type == W::Buttons && !w.parts.empty()
                                                 ? w.parts[0].X - lx - 8 : lw - 60;
-        const float ty = w.stacked ? w.y + 9 : w.y + w.h / 2 - (w.sub.empty() ? 11.f : 21.f);
+        const float ty = w.stacked ? w.y + 9 : w.y + w.h / 2 - (sub.empty() ? 11.f : 21.f);
         Text(g, w.label, w.stacked ? *fSection : *fBody, Px(RectF(lx, ty, room, 22)), textC);
-        Text(g, w.sub, *fSmall, Px(RectF(lx, ty + 21, room, 19)), t.sub);
+        Text(g, sub, *fSmall, Px(RectF(lx, ty + 21, room, 19)), t.sub);
         break;
       }
       default:
@@ -1180,7 +1235,7 @@ void Paint(HDC dc) {
         g.DrawLines(&p, pts, 3);
       }
       if (focused(id, -1)) ring(r, 7 * k);
-    } else if (w.type == W::Buttons) {
+    } else if (w.type == W::Buttons || w.type == W::Breathe) {
       for (size_t p = 0; p < w.parts.size(); ++p) {
         RectF pr = Px(w.parts[p]);
         const bool primary = p == 0 && w.label.empty();
@@ -1329,7 +1384,7 @@ void OpenPopup(const Widget& w) {
   for (int i = 0; i < int(w.options.size()); ++i) {
     const auto group = [](KeyAction a) {
       return a <= KeyAction::MouseClick ? 0 : a <= KeyAction::HoldDraw ? 1 : a <= KeyAction::EndShow ? 2
-             : a <= KeyAction::ClearDrawing ? 3 : 4;
+             : a <= KeyAction::Breathe ? 3 : 4;
     };
     if (i > 0 && group(w.actions[size_t(i)]) != group(w.actions[size_t(i - 1)]))
       AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -1361,6 +1416,7 @@ void Activate(int idx, int part) {
       StartAnim();
       break;
     }
+    case W::Breathe:
     case W::Buttons: w.click(part); break;
     case W::Popup: OpenPopup(w); break;
     case W::Remote: u.key = part == 0 ? 0 : part == 3 ? 2 : 1; break;
@@ -1517,7 +1573,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case VK_RETURN:
           if (u->showFocus && u->focus >= 0 && u->focus < int(u->ws.size())) {
             const Widget& w = u->ws[size_t(u->focus)];
-            if (Enabled(w) && (w.type == W::Toggle || w.type == W::Buttons || w.type == W::Popup))
+            if (Enabled(w) && (w.type == W::Toggle || w.type == W::Buttons || w.type == W::Breathe || w.type == W::Popup))
               Activate(u->focus, u->focusPart);
           }
           return 0;

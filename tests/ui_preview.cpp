@@ -38,6 +38,21 @@ struct FakeHost : UiHost {
   LPARAM RemoteButtons(Model) override { return now; }
   LPARAM RemoteSeen(Model) override { return seen; }
   bool RemoteConnected(Model) override { return connected; }
+  bool timer = false;
+  double breath = -1;
+  int resets = 0;
+  std::wstring TimerLine() override { return timer ? Tr(L"12:34 left", L"Noch 12:34") : Tr(L"Not running", L"Läuft gerade nicht"); }
+  bool TimerRunning() override { return timer; }
+  void ToggleTimer() override {
+    timer = !timer;
+    RefreshSettingsWindow();
+  }
+  double BreathMs() override { return breath; }
+  void ToggleBreath() override {
+    breath = breath < 0 ? 5000 : -1;
+    RefreshSettingsWindow();
+  }
+  void ResetSettings(HWND) override { ++resets; }
   bool Autostart() override { return true; }
   void SetAutostartPref(bool) override {}
 };
@@ -83,10 +98,22 @@ static void TestInput(FakeHost& host) {
   CHECK(host.tried == int(Effect::Spotlight));
   click(290, 501);
   CHECK(s.spotRadius == Settings().spotRadius);
-  click(470, 94);
+  click(380, 94);
   CHECK(s.pane == 2);
   click(690, 190);
+  CHECK(s.timerOn);
+  click(690, 380);
+  CHECK(host.timer);
+  click(690, 538);
+  CHECK(host.breath >= 0);
+  click(690, 538);
+  CHECK(host.breath < 0);
+  click(522, 94);
+  CHECK(s.pane == 3);
+  click(690, 190);
   CHECK(!s.hideCursor);
+  click(680, 614);
+  CHECK(host.resets == 1);
   printf("Spotlight 1\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
   s = Settings();
@@ -138,16 +165,17 @@ static void TestInput(FakeHost& host) {
   key(VK_TAB);
   key(VK_TAB);
   key(VK_RIGHT);
-  CHECK(s.keys[0].act[G_ACTION2] == KeyAction::MouseClick);
+  CHECK(s.keys[0].act[G_ACTION2] == KeyAction::VolumeUp);
   key(VK_TAB);
   key(VK_RIGHT);
   key(VK_RIGHT);
-  CHECK(s.pane == 2);
+  key(VK_RIGHT);
+  CHECK(s.pane == 3);
   key(VK_TAB);
   key(VK_SPACE);
   CHECK(!s.hideCursor);
-  for (int p = 0; p < 4; ++p) {  // every pane: tab through everything, both languages
-    UiPreviewSetup(p, Effect(1 + p), 192, false, true);
+  for (int p = 0; p < 5; ++p) {  // every pane: tab through everything, both languages
+    UiPreviewSetup(p, Effect(1 + p % 5), 192, false, true);
     g_german = p & 1;
     for (int i = 0; i < 20; ++i) {
       key(VK_TAB);
@@ -201,8 +229,14 @@ int wmain(int argc, wchar_t** argv) {
   host.now = 0;
   shot(L"4-effekt-spotlight-hell", 1, Effect::Spotlight, 144, false, true);
   shot(L"5-effekt-stift-dunkel", 1, Effect::Draw, 144, true, true);
-  shot(L"6-allgemein-hell", 2, Effect::Spotlight, 144, false, true);
-  shot(L"7-hilfe-dunkel", 3, Effect::Spotlight, 144, true, true);
+  shot(L"20-vortrag-hell", 2, Effect::Spotlight, 144, false, true);
+  host.timer = true;
+  host.breath = 6200;
+  shot(L"21-vortrag-dunkel", 2, Effect::Spotlight, 144, true, true);
+  host.timer = false;
+  host.breath = -1;
+  shot(L"6-allgemein-hell", 3, Effect::Spotlight, 144, false, true);
+  shot(L"7-hilfe-dunkel", 4, Effect::Spotlight, 144, true, true);
   shot(L"8-fokus-100-prozent", 0, Effect::Spotlight, 96, false, true, true);
   UiPreviewKey(1);
   host.now = BTN_BACK;
@@ -215,7 +249,7 @@ int wmain(int argc, wchar_t** argv) {
   UiPreviewKey(2);
   host.s.keys[0].act[G_ACTION2] = KeyAction::BlackScreen;
   shot(L"13-action-hell", 0, Effect::Spotlight, 144, false, true);
-  shot(L"14-hilfe-voll", 3, Effect::Spotlight, 144, false, true);
+  shot(L"14-hilfe-voll", 4, Effect::Spotlight, 144, false, true);
   UiPreviewKey(0);
   host.s.model = SPOTLIGHT_1;
   host.now = BTN_SOFT;
@@ -225,7 +259,7 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"16-spotlight1-dunkel", 0, Effect::Spotlight, 144, true, true);
   UiPreviewKey(1);
   shot(L"17-spotlight1-tasten", 0, Effect::Spotlight, 144, false, true);
-  shot(L"18-spotlight1-hilfe", 3, Effect::Spotlight, 144, false, true);
+  shot(L"18-spotlight1-hilfe", 4, Effect::Spotlight, 144, false, true);
   shot(L"19-effekt-lupe", 1, Effect::Magnifier, 144, false, true);
   UiPreviewKey(0);
   host.s.model = SPOTLIGHT_2;

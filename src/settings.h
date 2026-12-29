@@ -13,7 +13,7 @@ enum class KeyAction : int {
   Default = 0, Nothing, MouseClick,
   HoldSpotlight, HoldSquarelight, HoldMagnifier, HoldLaser, HoldDraw,
   PreviousSlide, NextSlide, FirstSlide, LastSlide, StartShow, ContinueShow, EndShow,
-  BlackScreen, WhiteScreen, NextEffect, ClearDrawing,
+  BlackScreen, WhiteScreen, NextEffect, ClearDrawing, RestartTimer, Breathe,
   VolumeUp, VolumeDown, Mute, PlayPause, Count
 };
 
@@ -70,6 +70,12 @@ struct Settings {
   HapticMode haptics = HapticMode::HardPress;
   int hapticStrength = 60;  // 0..100
 
+  // Talk timer: starts with the first Next in a presentation, vibrates before the end and at it.
+  bool timerOn = false;
+  int talkMinutes = 30;     // 1..120
+  int remind1 = 5;          // minutes before the end, 0..30, 0 = off
+  int remind2 = 0;
+
   // Real laser (found by the laser finder in diagnostics).
   bool physicalLaser = false;
   int laserSrcCid = 0;      // control that should fire the laser
@@ -83,6 +89,7 @@ struct Settings {
 
   Settings() {
     keys[SPOTLIGHT_1].act[G_TAP2] = KeyAction::HoldMagnifier;  // it has no hard press
+    keys[SPOTLIGHT_2].act[G_ACTION2] = KeyAction::Breathe;
     for (KeyPrefs& k : keys) k.act[G_BACK_HOLD] = KeyAction::FirstSlide;
   }
 

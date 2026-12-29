@@ -14,7 +14,7 @@ const wchar_t* EffectName(Effect e) {
 static const char* kActionKeys[] = {"default", "nothing", "click", "spotlight", "squarelight", "magnifier",
                                     "laser", "draw", "previousslide", "nextslide", "firstslide",
                                     "lastslide", "startshow", "continueshow", "endshow", "black",
-                                    "white", "nexteffect", "cleardrawing", "volumeup", "volumedown",
+                                    "white", "nexteffect", "cleardrawing", "restarttimer", "breathe", "volumeup", "volumedown",
                                     "mute", "playpause"};
 static_assert(sizeof kActionKeys / sizeof kActionKeys[0] == size_t(KeyAction::Count), "");
 static const wchar_t* kGestureKeys[] = {L"Tap", L"TapDouble", L"Back", L"BackDouble", L"BackHold",
@@ -49,6 +49,8 @@ const wchar_t* ActionLabel(Gesture g, KeyAction a) {
     case KeyAction::WhiteScreen: return Tr(L"White screen", L"Weißbild");
     case KeyAction::NextEffect: return Tr(L"Next hold effect", L"Nächster Halte-Effekt");
     case KeyAction::ClearDrawing: return Tr(L"Clear drawing", L"Zeichnung löschen");
+    case KeyAction::RestartTimer: return Tr(L"Restart the timer", L"Timer neu starten");
+    case KeyAction::Breathe: return Tr(L"Breathing exercise", L"Durchatmen");
     case KeyAction::VolumeUp: return Tr(L"Volume up", L"Lauter");
     case KeyAction::VolumeDown: return Tr(L"Volume down", L"Leiser");
     case KeyAction::Mute: return Tr(L"Mute", L"Ton aus/an");
@@ -159,6 +161,11 @@ void Settings::Load() {
   welcomed = GetInt(L"Behaviour", L"Welcomed", 0, p) != 0;
   pane = GetInt(L"Behaviour", L"SettingsPage", 0, p);
 
+  timerOn = GetInt(L"Talk", L"Timer", d.timerOn, p) != 0;
+  talkMinutes = GetInt(L"Talk", L"Minutes", d.talkMinutes, p);
+  remind1 = GetInt(L"Talk", L"Reminder1", d.remind1, p);
+  remind2 = GetInt(L"Talk", L"Reminder2", d.remind2, p);
+
   physicalLaser = GetInt(L"Laser", L"Enabled", 0, p) != 0;
   laserKnown = GetInt(L"Laser", L"Found", 0, p) != 0;
   laserSrcCid = GetInt(L"Laser", L"SourceCid", 0, p);
@@ -184,6 +191,9 @@ void Settings::Sanitize() {
   penWidth = Clamp(penWidth, 2, 24);
   if (int(haptics) < 0 || int(haptics) > 2) haptics = HapticMode::HardPress;
   hapticStrength = Clamp(hapticStrength, 0, 100);
+  talkMinutes = Clamp(talkMinutes, 1, 120);
+  remind1 = Clamp(remind1, 0, 30);
+  remind2 = Clamp(remind2, 0, 30);
   if (!laserKnown) physicalLaser = false;
 }
 
@@ -221,6 +231,11 @@ void Settings::Save() const {
   PutInt(L"Behaviour", L"Paused", paused, p);
   PutInt(L"Behaviour", L"Welcomed", welcomed, p);
   PutInt(L"Behaviour", L"SettingsPage", pane, p);
+
+  PutInt(L"Talk", L"Timer", timerOn, p);
+  PutInt(L"Talk", L"Minutes", talkMinutes, p);
+  PutInt(L"Talk", L"Reminder1", remind1, p);
+  PutInt(L"Talk", L"Reminder2", remind2, p);
 
   PutInt(L"Laser", L"Enabled", physicalLaser, p);
   PutInt(L"Laser", L"Found", laserKnown, p);

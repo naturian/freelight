@@ -19,6 +19,12 @@ struct UiHost {
   virtual LPARAM RemoteButtons(Model m) = 0;      // BTN_* bits pressed right now
   virtual LPARAM RemoteSeen(Model m) = 0;         // BTN_* bits pressed at least once so far
   virtual bool RemoteConnected(Model m) = 0;
+  virtual std::wstring TimerLine() = 0;           // "12:34 left", changes every second
+  virtual bool TimerRunning() = 0;
+  virtual void ToggleTimer() = 0;
+  virtual double BreathMs() = 0;                  // time into the breathing exercise, < 0 = off
+  virtual void ToggleBreath() = 0;
+  virtual void ResetSettings(HWND owner) = 0;     // asks first
   virtual bool Autostart() = 0;
   virtual void SetAutostartPref(bool on) = 0;
 };

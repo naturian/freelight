@@ -3,6 +3,7 @@
 // smooth on-screen effects, without Logi Options+.
 #include "common.h"
 
+#include <commctrl.h>
 #include <dbt.h>
 #include <tlhelp32.h>
 
@@ -14,6 +15,7 @@
 #include "overlay.h"
 #include "presenter.h"
 #include "settings.h"
+#include "talk.h"
 #include "ui.h"
 
 namespace Gdiplus {
@@ -39,6 +41,10 @@ enum : UINT_PTR {
   TIMER_NAV_LIT,
   TIMER_REPEAT,
   TIMER_LENS,
+  TIMER_TALK,
+  TIMER_BREATH,
+  TIMER_BUZZ,
+  TIMER_FEEL,
 };
 
 enum : UINT {
@@ -48,6 +54,8 @@ enum : UINT {
   ID_SOFT1_BASE = 500,  // the same for the Spotlight 1
   ID_REAL_LASER = 400,
   ID_CLEAR_INK,
+  ID_TIMER,
+  ID_BREATHE,
   ID_PAUSE,
   ID_SETTINGS,
   ID_DIAGNOSTICS,
@@ -79,6 +87,25 @@ bool IsLogiOptionsRunning() {
   }
   CloseHandle(snap);
   return found;
+}
+
+// A slide show or anything else that fills a screen (PDF, Google Slides, ...). With two screens
+// PowerPoint keeps the presenter view in front, so look for the show itself, too.
+bool PresentationRunning() {
+  HWND show = FindWindowW(L"screenClass", nullptr);
+  if (show && IsWindowVisible(show)) return true;
+  HWND h = GetForegroundWindow();
+  DWORD pid = 0;
+  GetWindowThreadProcessId(h, &pid);
+  wchar_t cls[32] = {};
+  GetClassNameW(h, cls, 32);
+  if (!h || pid == GetCurrentProcessId() || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW")) return false;
+  RECT r{};
+  MONITORINFO mi{sizeof mi};
+  GetWindowRect(h, &r);
+  GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+  return (GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) != WS_CAPTION && r.left <= mi.rcMonitor.left &&
+         r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom;
 }
 
 void SendKeyTap(WORD vk, WORD modifier = 0) {
@@ -163,6 +190,12 @@ class App : public UiHost {
   }
   LPARAM RemoteSeen(Model m) override { return r_[m].seen; }
   bool RemoteConnected(Model m) override { return r_[m].p.Connected(); }
+  std::wstring TimerLine() override;
+  bool TimerRunning() override { return talk_.Running(); }
+  void ToggleTimer() override { talk_.Running() ? StopTimer() : StartTimer(true); }
+  double BreathMs() override { return breathStart_ < 0 ? -1 : NowMs() - breathStart_; }
+  void ToggleBreath() override;
+  void ResetSettings(HWND owner) override;
   bool Autostart() override { return AutostartEnabled(); }
   void SetAutostartPref(bool on) override { SetAutostart(on); }
 
@@ -188,6 +221,13 @@ class App : public UiHost {
   void ShowNav(Remote& r, LPARAM bits);
   void Do(Remote& r, KeyAction a);
   void ArmLens();
+  void StartTimer(bool byHand);
+  void StopTimer();
+  void OnTalkTick();
+  void OnBreathTick();
+  void StopBreath();
+  void Buzz(int pulses, uint8_t wave = kWaveSharp);
+  void NextPulse();
   void OnRawInput(HRAWINPUT h);
   int Classify(HANDLE dev);
   void OnRemoteMotion(Remote& r);
@@ -206,6 +246,14 @@ class App : public UiHost {
   Overlay overlay_;
   Remote r_[MODEL_COUNT] = {Remote(SPOTLIGHT_2), Remote(SPOTLIGHT_1)};
 
+  TalkTimer talk_;
+  bool timerByHand_ = false;  // not started by a presentation, so it does not end with one
+  int talkShown_ = 0;         // minute shown in the tray
+  double breathStart_ = -1, breathEnd_ = -1e9;
+  Breath::Phase breathPhase_ = Breath::Done;
+  int pulses_ = 0;            // still to send
+  uint8_t pulseWave_ = 0;
+  int feltStrength_ = -1;     // vibration strength the remote last demonstrated
   double screenChanged_ = -1e9;  // when a key or click last changed what is on the screen
   int keyLogs_ = 0;
   bool oneFromMotion_ = false;  // Spotlight 1: see the hold as pointer motion (until restart)
@@ -239,6 +287,8 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS*) {
 int App::Run(HINSTANCE inst, bool background, Effect demo) {
   inst_ = inst;
   s_.Load();
+  feltStrength_ = s_.hapticStrength;
+  talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
   const bool firstRun = !s_.welcomed;
 
   appIcon_ = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP));
@@ -367,7 +417,7 @@ void App::AddTrayIcon() {
 }
 
 void App::UpdateTray() {
-  std::wstring tip = L"Limelight — " + StatusLine();
+  std::wstring tip = L"Limelight — " + (talk_.Running() ? TimerLine() + L" · " : L"") + StatusLine();
   wcsncpy_s(nid_.szTip, tip.c_str(), _TRUNCATE);
   nid_.uFlags = NIF_TIP | NIF_SHOWTIP;
   Shell_NotifyIconW(NIM_MODIFY, &nid_);
@@ -436,7 +486,8 @@ Presenter::Config App::PresenterConfig(Model m) const {
   } else {
     c.holdFromMotion = oneFromMotion_;
   }
-  c.hapticEnabled = s_.haptics != HapticMode::Off;
+  // "Never" is about presses: the timer and the breathing exercise need the vibration.
+  c.hapticEnabled = s_.haptics != HapticMode::Off || s_.timerOn || talk_.Running() || breathStart_ >= 0;
   c.hapticLevel = s_.hapticStrength;
   c.pressure = s_.pressure;
   c.lightFromMotion = s_.lightFromMotion;
@@ -455,6 +506,8 @@ void App::ApplySettings() {
     for (KeyAction a : s_.keys[r.model].act) reachable |= HoldEffect(a) == r.holdFx;
     if (s_.paused || !reachable || s_.keys[r.model].light == r.holdFx) r.holdFx = Effect::None;
   }
+  talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
+  if (s_.hapticStrength != feltStrength_) SetTimer(hwnd_, TIMER_FEEL, 400, nullptr);  // let it be felt
   for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
   UpdateEffect();
   UpdateTray();
@@ -572,6 +625,7 @@ void App::Latch(Effect e) {
 void App::OnHold(Remote& r) {
   r.heldSince = NowMs();
   r.heldMotion = 0;
+  StopBreath();
   latched_ = Effect::None;  // the remote takes over from Settings
   if (s_.haptics == HapticMode::EveryPress) Haptic(r, kWaveSubtle);
 }
@@ -659,12 +713,145 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
 }
 
 // Lights the button up in Settings for a moment (a short press is over in 45 ms).
+// Called for every press of a slide button, taken over or not.
 void App::ShowNav(Remote& r, LPARAM bits) {
+  StopBreath();  // the talk goes on
+  if ((bits & BTN_NEXT) && s_.timerOn && !talk_.Running() && PresentationRunning()) StartTimer(false);
   r.navLit = bits;
   r.navUntil = NowMs() + 250;
   r.seen |= bits;
   RepaintSettingsWindow();
   SetTimer(hwnd_, TIMER_NAV_LIT, 260, nullptr);
+}
+
+// ------------------------------------------------------------- timer, breathing
+void App::StartTimer(bool byHand) {
+  talk_.Start(NowMs());
+  timerByHand_ = byHand;
+  Log("app: timer started, %d min", s_.talkMinutes);
+  SetTimer(hwnd_, TIMER_TALK, 500, nullptr);
+  ApplySettings();
+  Buzz(1, kWaveSubtle);
+}
+
+void App::StopTimer() {
+  talk_.Stop();
+  KillTimer(hwnd_, TIMER_TALK);
+  ApplySettings();
+}
+
+std::wstring App::TimerLine() {
+  if (!talk_.Running())
+    return s_.timerOn ? Tr(L"Waiting for the first Next", L"Wartet auf das erste „Weiter“")
+                      : Tr(L"Not running", L"Läuft gerade nicht");
+  const double left = talk_.Left(NowMs());
+  const int sec = left >= 0 ? int((left + 999) / 1000) : int(-left / 1000);
+  wchar_t t[16];
+  swprintf(t, 16, L"%d:%02d", sec / 60, sec % 60);
+  return left >= 0 ? Tr(L"", L"Noch ") + std::wstring(t) + Tr(L" left", L"")
+                   : std::wstring(t) + Tr(L" over time", L" über der Zeit");
+}
+
+void App::OnTalkTick() {
+  const TalkTimer::Alert a = talk_.Tick(NowMs());
+  if (a != TalkTimer::None) {
+    Log("app: timer %s", a == TalkTimer::End ? "is over" : "reminder");
+    StopBreath();
+    Buzz(a == TalkTimer::End ? 4 : 2);
+  }
+  const double left = talk_.Left(NowMs());
+  if (left < -3 * 3600000. || (left < -5000 && !timerByHand_ && !PresentationRunning())) {
+    StopTimer();
+    return;
+  }
+  RepaintSettingsWindow();
+  const int minute = int(left / 60000);
+  if (minute != talkShown_) {
+    talkShown_ = minute;
+    UpdateTray();
+  }
+}
+
+void App::ToggleBreath() {
+  if (breathStart_ >= 0) {
+    StopBreath();
+    return;
+  }
+  breathStart_ = NowMs();
+  breathPhase_ = Breath::Ready;
+  SetTimer(hwnd_, TIMER_BREATH, 33, nullptr);
+  ApplySettings();
+}
+
+void App::StopBreath() {
+  if (breathStart_ < 0) return;
+  breathStart_ = -1;
+  breathEnd_ = NowMs();
+  pulses_ = 0;
+  KillTimer(hwnd_, TIMER_BREATH);
+  ApplySettings();
+}
+
+void App::OnBreathTick() {
+  if (breathStart_ < 0) return;
+  const Breath::Phase p = Breath::At(NowMs() - breathStart_).phase;
+  if (p != breathPhase_) {
+    breathPhase_ = p;
+    if (p == Breath::In) Buzz(2);
+    if (p == Breath::Out) Buzz(1);
+    if (p == Breath::Done) {
+      Buzz(1, kWaveSubtle);
+      breathStart_ = -1;
+      KillTimer(hwnd_, TIMER_BREATH);
+      ApplySettings();
+      return;
+    }
+  }
+  RepaintSettingsWindow();
+}
+
+// Vibrates in every connected remote, whichever is in the hand.
+void App::Buzz(int pulses, uint8_t wave) {
+  pulses_ = pulses;
+  pulseWave_ = wave;
+  NextPulse();
+}
+
+void App::NextPulse() {
+  KillTimer(hwnd_, TIMER_BUZZ);
+  if (pulses_ <= 0) return;
+  --pulses_;
+  for (Remote& r : r_)
+    if (r.p.Connected()) r.p.PlayHaptic(pulseWave_);
+  if (pulses_ > 0) SetTimer(hwnd_, TIMER_BUZZ, 380, nullptr);
+}
+
+void App::ResetSettings(HWND owner) {
+  TASKDIALOGCONFIG c{};
+  c.cbSize = sizeof c;
+  c.hwndParent = owner;
+  c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+  c.pszWindowTitle = APP_NAME;
+  c.pszMainIcon = TD_WARNING_ICON;
+  c.pszMainInstruction = Tr(L"Go back to the factory settings?", L"Auf Werkseinstellungen zurücksetzen?");
+  c.pszContent = Tr(L"Your buttons, effects, colours, timer and vibration are lost. This cannot be undone.",
+                    L"Deine Tasten, Effekte, Farben, der Timer und die Vibration gehen verloren. "
+                    L"Das lässt sich nicht rückgängig machen.");
+  const TASKDIALOG_BUTTON b[] = {{IDYES, Tr(L"Reset", L"Zurücksetzen")}, {IDCANCEL, Tr(L"Cancel", L"Abbrechen")}};
+  c.cButtons = 2;
+  c.pButtons = b;
+  c.nDefaultButton = IDCANCEL;
+  int pressed = 0;
+  if (FAILED(TaskDialogIndirect(&c, &pressed, nullptr, nullptr)) || pressed != IDYES) return;
+  Settings d;
+  d.welcomed = true;  // not settings: what the window showed last
+  d.pane = s_.pane;
+  d.model = s_.model;
+  s_ = d;
+  for (Remote& r : r_) r.holdFx = Effect::None;
+  if (talk_.Running()) StopTimer();
+  Log("app: factory settings restored");
+  PrefsChanged();
 }
 
 void App::Do(Remote& r, KeyAction a) {
@@ -698,6 +885,10 @@ void App::Do(Remote& r, KeyAction a) {
     case KeyAction::Mute: SendKeyTap(VK_VOLUME_MUTE); break;
     case KeyAction::PlayPause: SendKeyTap(VK_MEDIA_PLAY_PAUSE); break;
     case KeyAction::ClearDrawing: overlay_.ClearInk(); break;
+    case KeyAction::RestartTimer: StartTimer(true); break;
+    case KeyAction::Breathe:
+      if (NowMs() - breathEnd_ > 900) ToggleBreath();  // else this very press has just ended it
+      break;
     case KeyAction::NextEffect: {
       static const Effect order[] = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
                                      Effect::Laser, Effect::Draw};
@@ -897,6 +1088,11 @@ void App::ShowMenu() {
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING | (overlay_.HasInk() ? 0 : MF_GRAYED), ID_CLEAR_INK,
               Tr(L"Clear drawing", L"Zeichnung löschen"));
+  AppendMenuW(m, MF_STRING, ID_TIMER,
+              talk_.Running() ? (Tr(L"Stop the timer (", L"Timer stoppen (") + TimerLine() + L")").c_str()
+                              : Tr(L"Start the timer", L"Timer starten"));
+  AppendMenuW(m, MF_STRING | (breathStart_ >= 0 ? MF_CHECKED : 0), ID_BREATHE,
+              Tr(L"Breathing exercise", L"Durchatmen"));
   AppendMenuW(m, MF_STRING | (s_.paused ? MF_CHECKED : 0), ID_PAUSE,
               Tr(L"Pause effects", L"Effekte pausieren"));
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -938,6 +1134,12 @@ void App::OnCommand(UINT id) {
       break;
     case ID_CLEAR_INK:
       overlay_.ClearInk();
+      break;
+    case ID_TIMER:
+      ToggleTimer();
+      break;
+    case ID_BREATHE:
+      ToggleBreath();
       break;
     case ID_PAUSE:
       s_.paused = !s_.paused;
@@ -1028,6 +1230,20 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           KillTimer(hwnd_, TIMER_LENS);
           if (shown_ == Effect::Magnifier) overlay_.RefreshLens();
           ArmLens();
+          break;
+        case TIMER_TALK:
+          OnTalkTick();
+          break;
+        case TIMER_BREATH:
+          OnBreathTick();
+          break;
+        case TIMER_BUZZ:
+          NextPulse();
+          break;
+        case TIMER_FEEL:
+          KillTimer(hwnd_, TIMER_FEEL);
+          feltStrength_ = s_.hapticStrength;
+          if (breathStart_ < 0 && pulses_ == 0) Buzz(1);
           break;
         case TIMER_NAV_LIT:
           KillTimer(hwnd_, TIMER_NAV_LIT);

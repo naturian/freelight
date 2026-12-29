@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Single and double presses, with made-up times.
+// Single and double presses, the talk timer and the breathing exercise, with made-up times.
 #include <cstdio>
 #include <string>
 
 #include "../src/nav.h"
+#include "../src/talk.h"
 
 int main() {
   std::string log;
@@ -33,6 +34,35 @@ int main() {
   n.Twice(H, true); is("double tap reported by the remote", "H2 ");
   n.Twice(H, false); is("... without a double action: two taps", "H1 H1 ");
   n.Press(H, true, false, 11000); n.Drop(); n.Tick(12000); is("dropped", "");
+  // timer: one letter per alert
+  TalkTimer t;
+  const double M = 60000;
+  auto run = [&](double from, double to) {
+    for (double at = from; at <= to; at += 500)
+      if (const auto a = t.Tick(at)) log += (a == TalkTimer::End ? "E" : "R") + std::to_string(int(at / M)) + " ";
+  };
+  run(0, 5 * M); is("timer off: silent", "");
+  t.Set(30, 5, 1, 0); t.Start(0); run(0, 40 * M); is("reminders and the end, once each", "R25 R29 E30 ");
+  t.Set(10, 0, 0, 0); t.Start(0); run(0, 20 * M); is("only the end", "E10 ");
+  t.Set(5, 5, 10, 0); t.Start(0); run(0, 6 * M); is("reminders longer than the talk", "E5 ");
+  t.Set(60, 5, 0, 0); t.Start(0); run(0, 20 * M); t.Set(23, 5, 0, 20 * M); run(20 * M, 30 * M);
+  is("shortened while running: no false reminder", "E23 ");
+  t.Set(30, 5, 0, 0); t.Start(0); run(0, M); run(50 * M, 51 * M); is("the PC slept through it", "E50 ");
+  t.Stop(); run(0, 40 * M); is("stopped", "");
+  // breathing: phases in order, and never a jump in size
+  float size = 0, jump = 0;
+  int last = -1;
+  for (double at = 0; at <= 76000; at += 33) {
+    const Breath b = Breath::At(at);
+    if (b.phase != last) log += "RIHOD"[last = b.phase];
+    jump = b.size - size > jump ? b.size - size : size - b.size > jump ? size - b.size : jump;
+    size = b.size;
+  }
+  is("breathing", "RIHOIHOIHOIHOIHOIHOD");
+  if (jump > .02f || Breath::At(74900).phase != Breath::Out || Breath::At(75000).phase != Breath::Done) {
+    printf("  FAIL  breathing is smooth and takes 75 s\n");
+    ++bad;
+  }
   printf("%s\n", bad ? "FAILED" : "PASSED");
   return bad ? 1 : 0;
 }
