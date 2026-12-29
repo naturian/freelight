@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+#include "rules_mac.h"
+
+namespace {
+constexpr double kSlack = 2;  // points
+
+bool MenuBarOn(const std::vector<WindowBox>& windows, const DisplayBox& s) {
+  for (const WindowBox& w : windows)
+    if (w.menuBar && w.alpha > 0 && w.x < s.x + s.w && w.x + w.w > s.x && w.y >= s.y - kSlack && w.y < s.y + 10) return true;
+  return false;
+}
+
+// A full-screen window leaves the strip beside the camera free. So does a normal window that is
+// as large as it can be, but then the menu bar is there.
+bool Fills(const WindowBox& w, const DisplayBox& s, const std::vector<WindowBox>& windows) {
+  if (!w.program || w.menuBar || w.layer < 0 || w.alpha < 0.05) return false;
+  if (w.x > s.x + kSlack || w.x + w.w < s.x + s.w - kSlack || w.y + w.h < s.y + s.h - kSlack) return false;
+  if (w.y <= s.y + kSlack) return true;
+  return s.notch > 0 && w.y <= s.y + s.notch + kSlack && !MenuBarOn(windows, s);
+}
+
+bool IsShow(const WindowBox& w) { return w.app == ShowApp::PowerPoint || w.app == ShowApp::Keynote; }
+}  // namespace
+
+ShowState FindShow(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>& screens, int frontPid) {
+  ShowState r;
+  int best = -1, front = -1;
+  double most = 0;
+  bool frontSeen = false;
+  for (const WindowBox& w : windows) {
+    const bool mine = w.pid == frontPid && w.program;
+    for (size_t i = 0; i < screens.size(); ++i) {
+      const DisplayBox& s = screens[i];
+      if (Fills(w, s, windows)) {
+        if (mine) r.running = true;
+        if (IsShow(w)) {
+          r.open = r.running = true;
+          if (mine) r.inFront = true;
+          // Two screens full: one has the presenter view. That is the laptop's own, or the main one.
+          const int score = 4 - 2 * s.builtin - s.main;
+          if (score > best) best = score, r.screen = int(i);
+        }
+      }
+      // Where the first window of the program in front mostly is.
+      if (mine && !frontSeen && w.layer >= 0) {
+        const double ow = std::min(w.x + w.w, s.x + s.w) - std::max(w.x, s.x);
+        const double oh = std::min(w.y + w.h, s.y + s.h) - std::max(w.y, s.y);
+        if (ow > 0 && oh > 0 && ow * oh > most) most = ow * oh, front = int(i);
+      }
+    }
+    if (mine && front >= 0) frontSeen = true;
+  }
+  if (r.screen < 0) r.screen = front;
+  return r;
+}
+
+int DisplayAt(const std::vector<DisplayBox>& screens, double x, double y) {
+  for (size_t i = 0; i < screens.size(); ++i) {
+    const DisplayBox& s = screens[i];
+    if (x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) return int(i);
+  }
+  return -1;
+}
+
+bool OnShow(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>& screens, double x, double y) {
+  const int at = DisplayAt(screens, x, y);
+  if (at < 0) return false;
+  for (const WindowBox& w : windows)
+    if (IsShow(w) && Fills(w, screens[size_t(at)], windows)) return true;
+  return false;
+}
+
+void ClampToScreens(const std::vector<DisplayBox>& screens, double* x, double* y) {
+  if (screens.empty() || DisplayAt(screens, *x, *y) >= 0) return;
+  double bx = *x, by = *y, best = 1e18;
+  for (const DisplayBox& s : screens) {
+    const double cx = Clamp(*x, s.x, s.x + s.w - 1), cy = Clamp(*y, s.y, s.y + s.h - 1);
+    const double d = (cx - *x) * (cx - *x) + (cy - *y) * (cy - *y);
+    if (d < best) best = d, bx = cx, by = cy;
+  }
+  *x = bx;
+  *y = by;
+}
+
+double TimerTable::NextDue() const {
+  double due = -1;
+  for (const auto& t : all_)
+    if (due < 0 || t.second.due < due) due = t.second.due;
+  return due;
+}
+
+bool TimerTable::TakeDue(double now, TimerId* id) {
+  auto first = all_.end();
+  for (auto t = all_.begin(); t != all_.end(); ++t)
+    if (t->second.due <= now && (first == all_.end() || t->second.due < first->second.due)) first = t;
+  if (first == all_.end()) return false;
+  *id = first->first;
+  Timer& t = first->second;
+  t.due += t.period;
+  if (t.due <= now) t.due = now + t.period;
+  return true;
+}
+
+PermissionFlow::Ask PermissionFlow::Step(bool inputGranted, bool answered, bool accessGranted, double now) {
+  if (!inputGranted && askedInput_ < 0) {
+    askedInput_ = now;
+    return InputMonitoring;
+  }
+  // One question at a time. (Should macOS not tell that it was answered, go on after a while.)
+  if (!inputGranted && !answered && now - askedInput_ < 45000) return Nothing;
+  if (accessGranted || askedAccess_) return Nothing;
+  askedAccess_ = true;
+  return Accessibility;
+}
+
+const wchar_t* OtherRemoteApp(const std::string& process) {
+  std::string p;
+  for (const char c : process)
+    if (c != ' ' && c != '_' && c != '-') p += char(tolower(uint8_t(c)));
+  const auto begins = [&p](const char* with) { return p.compare(0, strlen(with), with) == 0; };
+  if (begins("logioptionsplus") || begins("logioptions+")) return L"Logi Options+";
+  if (begins("logimgr") || begins("logioptions") || begins("logitechoptions")) return L"Logitech Options";
+  if (begins("logipresentation") || begins("logitechpresentation")) return L"Logitech Presentation";
+  return nullptr;
+}

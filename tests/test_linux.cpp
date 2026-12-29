@@ -248,8 +248,9 @@ static void TestKernel(const std::string& exe, const char* mode) {
 
 int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN);
-  char tmp[] = "/tmp/freelight-test-XXXXXX";
-  const std::string home = mkdtemp(tmp);
+  const char* place = getenv("TMPDIR");
+  std::string home = std::string(place && *place ? place : "/tmp") + "/freelight-test-XXXXXX";
+  if (!mkdtemp(&home[0])) return 1;
   setenv("HOME", home.c_str(), 1);
   setenv("XDG_CONFIG_HOME", (home + "/config").c_str(), 1);
   setenv("XDG_STATE_HOME", (home + "/state").c_str(), 1);

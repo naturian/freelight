@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MIT
+// macOS: the decisions of the front end that need no screen, so that tests/test_mac.mm can check
+// them: what counts as a show, when a timer is due, what to ask the user for, who is in the way.
+#pragma once
+#include "keys_mac.h"
+
+#include <map>
+
+// All in points, y from the top of the main screen downwards, as the window list has it.
+struct DisplayBox {
+  double x = 0, y = 0, w = 0, h = 0;
+  double notch = 0;  // height of the strip beside the camera that full-screen windows leave free
+  bool builtin = false, main = false;
+};
+struct WindowBox {
+  double x = 0, y = 0, w = 0, h = 0;
+  double alpha = 1;
+  int layer = 0;  // 0 = normal window, below 0 = the desktop
+  int pid = 0;
+  bool menuBar = false;  // the menu bar itself
+  bool program = false;  // of a program with an icon in the Dock: overlays and the like have none
+  ShowApp app = ShowApp::Other;
+};
+struct ShowState {
+  bool open = false;     // PowerPoint or Keynote fills a screen
+  bool inFront = false;  // ... and has the keyboard
+  bool running = false;  // that, or the program in front fills a screen (PDF, Google Slides ...)
+  int screen = -1;       // the one of the audience, else the one of the program in front
+};
+// windows: from front to back.
+ShowState FindShow(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>& screens, int frontPid);
+// The screen this point is on, or -1.
+int DisplayAt(const std::vector<DisplayBox>& screens, double x, double y);
+// Is this point on a screen that PowerPoint or Keynote fills?
+bool OnShow(const std::vector<WindowBox>& windows, const std::vector<DisplayBox>& screens, double x, double y);
+// Moves a point that is on no screen to the nearest place that is.
+void ClampToScreens(const std::vector<DisplayBox>& screens, double* x, double* y);
+
+// The timers of platform.h on one clock: each goes off every ms until it is stopped, late at most,
+// never early. After a pause (sleep) it goes off once, not once for every time it has missed.
+class TimerTable {
+ public:
+  void Start(TimerId id, int ms, double now) { all_[id] = {std::max(ms, 1) * 1., now + std::max(ms, 1)}; }
+  void Stop(TimerId id) { all_.erase(id); }
+  double NextDue() const;  // below 0: no timer is running
+  bool TakeDue(double now, TimerId* id);  // call until it says false, with the same now
+
+ private:
+  struct Timer {
+    double period, due;
+  };
+  std::map<TimerId, Timer> all_;
+};
+
+// Asks for the two permissions one after the other, each at most once per start.
+class PermissionFlow {
+ public:
+  enum Ask { Nothing = 0, InputMonitoring, Accessibility };
+  // answered: the user has decided about Input Monitoring, one way or the other.
+  Ask Step(bool inputGranted, bool answered, bool accessGranted, double now);
+
+ private:
+  double askedInput_ = -1;
+  bool askedAccess_ = false;
+};
+
+// The name of a program that also controls the remote, by the name of its process, or null.
+const wchar_t* OtherRemoteApp(const std::string& process);

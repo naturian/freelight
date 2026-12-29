@@ -1,5 +1,8 @@
 # Linux and macOS build. Windows is built with bauen.bat or build.sh.
 cmake_minimum_required(VERSION 3.16)
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "")  # does nothing elsewhere
+endif()
 project(Freelight CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,6 +34,36 @@ if(NOT APPLE)
 endif()
 
 enable_testing()
+if(APPLE)
+  # Freelight.app. mac/bauen.sh does the same without CMake.
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 17)
+  set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+  file(STRINGS src/common.h version REGEX "^#define APP_VERSION L")
+  string(REGEX REPLACE ".*L\"(.*)\".*" "\\1" FREELIGHT_VERSION "${version}")
+  configure_file(mac/Info.plist ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
+  # Everything but main.mm in a library, so that the tests get the same code.
+  file(GLOB FRONT CONFIGURE_DEPENDS mac/*.cpp mac/*.mm)
+  list(FILTER FRONT EXCLUDE REGEX "/main[.]mm$")
+  add_library(freelight_mac STATIC ${FRONT})
+  target_compile_options(freelight_mac PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+  target_link_libraries(freelight_mac PUBLIC freelight_core "-framework AppKit" "-framework ApplicationServices"
+                        "-framework Carbon" "-framework CoreVideo" "-framework QuartzCore")
+  set(ICON ${CMAKE_BINARY_DIR}/Freelight.icns)
+  add_custom_command(OUTPUT ${ICON} DEPENDS res/freelight-512.png mac/symbol.sh VERBATIM
+                     COMMAND bash ${CMAKE_SOURCE_DIR}/mac/symbol.sh ${CMAKE_SOURCE_DIR}/res/freelight-512.png ${ICON})
+  set_source_files_properties(${ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources GENERATED ON)
+  add_executable(Freelight MACOSX_BUNDLE mac/main.mm ${ICON})
+  set_target_properties(Freelight PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${CMAKE_BINARY_DIR}/Info.plist)
+  target_link_libraries(Freelight freelight_mac)
+  add_custom_command(TARGET Freelight POST_BUILD COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:Freelight> VERBATIM)
+  # None of them opens a window, sends anything or needs a permission.
+  foreach(t mac mac_overlay mac_wiring)
+    add_executable(test_${t} tests/test_${t}.mm)
+    target_link_libraries(test_${t} freelight_mac)
+    add_test(NAME ${t} COMMAND test_${t})
+  endforeach()
+endif()
 add_executable(test_presenter tests/test_presenter.cpp tests/mock_hid.cpp ${CORE})
 target_link_libraries(test_presenter Threads::Threads)
 foreach(mode bluetooth receiver quirky slow one)
