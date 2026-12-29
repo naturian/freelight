@@ -90,6 +90,9 @@ jobs:
       - name: Presses, talk timer, breathing exercise
         run: .\test_nav.exe
 
+      - name: Buttons, effects, timer and alarm on a made-up desktop
+        run: .\test_engine.exe
+
       - name: Settings window
         run: |
           mkdir pictures | Out-Null
