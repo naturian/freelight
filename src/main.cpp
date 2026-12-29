@@ -8,16 +8,14 @@
 #include <tlhelp32.h>
 
 #include <map>
-#include <set>
 
 #include "cursor.h"
 #include "diag.h"
 #include "nav.h"
-#include "overlay.h"
+#include "platform_win.h"
 #include "presenter.h"
 #include "settings.h"
 #include "talk.h"
-#include "timerwin.h"
 #include "ui.h"
 
 namespace Gdiplus {
@@ -30,27 +28,12 @@ using std::min;
 
 namespace {
 
+// Timers of the hidden window besides those of the engine (TimerId in platform.h).
 enum : UINT_PTR {
-  TIMER_HOLD = 1,
-  TIMER_MOTION,
-  TIMER_OTHER_APPS,
-  TIMER_RESCAN,
-  TIMER_SAVE,
-  TIMER_DIAG,
-  TIMER_TAP,
-  TIMER_DEMO,
-  TIMER_NAV,
-  TIMER_NAV_LIT,
-  TIMER_REPEAT,
-  TIMER_LENS,
-  TIMER_TALK,
-  TIMER_BREATH,
-  TIMER_BUZZ_END,
-  TIMER_FEEL,
-  TIMER_MOVE,
-  TIMER_CLOCK,
-  TIMER_SCREEN,
-  TIMER_FLASH,
+  TIMER_OTHER_APPS = 3,
+  TIMER_RESCAN = 4,
+  TIMER_DIAG = 6,
+  TIMER_DEMO = 8,
 };
 
 enum : UINT {
@@ -100,120 +83,12 @@ const wchar_t* OtherRemoteApp() {
   return found;
 }
 
-// PowerPoint's slide show itself, wherever the presenter view is.
-HWND SlideShow() {
-  HWND show = FindWindowW(L"screenClass", nullptr);
-  return show && IsWindowVisible(show) ? show : nullptr;
-}
-
-// The screens that some program fills completely (a show, a PDF, a video, a game).
-std::set<HMONITOR> CoveredMonitors() {
-  std::set<HMONITOR> found;
-  EnumWindows([](HWND h, LPARAM l) -> BOOL {
-    if (!IsWindowVisible(h) || IsIconic(h)) return TRUE;
-    if (GetWindowLongW(h, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return TRUE;
-    if ((GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return TRUE;
-    DWORD cloaked = 0;
-    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-    wchar_t cls[32] = {};
-    GetClassNameW(h, cls, 32);
-    if (cloaked || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW")) return TRUE;
-    RECT r{};
-    MONITORINFO mi{sizeof mi};
-    HMONITOR m = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
-    if (m && GetWindowRect(h, &r) && GetMonitorInfoW(m, &mi) && r.left <= mi.rcMonitor.left &&
-        r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom)
-      reinterpret_cast<std::set<HMONITOR>*>(l)->insert(m);
-    return TRUE;
-  }, reinterpret_cast<LPARAM>(&found));
-  return found;
-}
-
-// A slide show or anything else that fills a screen (PDF, Google Slides, ...). With two screens
-// PowerPoint keeps the presenter view in front, so look for the show itself, too.
-bool PresentationRunning() {
-  if (SlideShow()) return true;
-  HWND h = GetForegroundWindow();
-  DWORD pid = 0;
-  GetWindowThreadProcessId(h, &pid);
-  wchar_t cls[32] = {};
-  GetClassNameW(h, cls, 32);
-  if (!h || pid == GetCurrentProcessId() || !wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW")) return false;
-  RECT r{};
-  MONITORINFO mi{sizeof mi};
-  GetWindowRect(h, &r);
-  GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
-  return (GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) != WS_CAPTION && r.left <= mi.rcMonitor.left &&
-         r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom;
-}
-
-// Would dragging pan here? A PowerPoint show takes the end of a drag for a click and turns the
-// slide, except while it is zoomed in: then the pointer is a hand of its own. (The system's
-// hand means a link, and that should not be clicked either.)
-bool CanPan() {
-  // What counts is the window under the pointer: with two screens the presenter view is in front.
-  POINT at{};
-  GetCursorPos(&at);
-  const HWND show = SlideShow();
-  if (!show || GetAncestor(WindowFromPoint(at), GA_ROOT) != show) return true;
-  CURSORINFO c{sizeof c};
-  return GetCursorInfo(&c) && (c.flags & CURSOR_SHOWING) && c.hCursor && c.hCursor != LoadCursorW(nullptr, IDC_ARROW) &&
-         c.hCursor != LoadCursorW(nullptr, IDC_HAND);
-}
-
-// Presses a key with CHORD_* modifiers.
-void SendChord(uint16_t chord) {
-  INPUT in[8] = {};
-  UINT n = 0;
-  auto add = [&](WORD key, bool up) {
-    INPUT& i = in[n++];
-    i.type = INPUT_KEYBOARD;
-    i.ki.wVk = key;
-    i.ki.dwExtraInfo = FREELIGHT_KEY;
-    i.ki.wScan = WORD(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
-    i.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (IsExtendedKey(key) ? KEYEVENTF_EXTENDEDKEY : 0);
-  };
-  const struct {
-    uint16_t bit;
-    WORD vk;
-  } mods[] = {{CHORD_CTRL, VK_CONTROL}, {CHORD_ALT, VK_MENU}, {CHORD_SHIFT, VK_SHIFT}};
-  const WORD vk = WORD(chord & 0xFF);
-  if (!vk) return;
-  for (auto& m : mods)
-    if (chord & m.bit) add(m.vk, false);
-  add(vk, false);
-  add(vk, true);
-  for (int i = 2; i >= 0; --i)
-    if (chord & mods[i].bit) add(mods[i].vk, true);
-  SendInput(n, in, sizeof(INPUT));
-}
-void SendKeyTap(WORD vk) { SendChord(vk); }
-
-void SendMouse(DWORD flags, LONG dx = 0, LONG dy = 0, DWORD data = 0) {
-  INPUT in{};
-  in.type = INPUT_MOUSE;
-  in.mi.dx = dx;
-  in.mi.dy = dy;
-  in.mi.mouseData = data;
-  in.mi.dwFlags = flags;
-  in.mi.dwExtraInfo = FREELIGHT_KEY;
-  SendInput(1, &in, sizeof in);
-}
-
 // A finger leaving a hard press passes through the light one for up to this long (ms).
 constexpr double kLettingGo = 350;
 
 // How far the remote has to move for one step while back or next is held. Measured: moving the
 // arm up or down once reports 400 to 800 with a Spotlight 2 and about 1200 with a Spotlight 1.
 constexpr int kScrollStep = 160, kVolumeStep = 60, kPanStart = 12;
-
-void SendLeftClick() {
-  INPUT in[2] = {};
-  in[0].type = in[1].type = INPUT_MOUSE;
-  in[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-  in[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-  SendInput(2, in, sizeof(INPUT));
-}
 
 // One of the two remotes: its connection and what its buttons are doing right now.
 struct Remote {
@@ -258,7 +133,7 @@ struct Remote {
   bool Held() const { return (buttons & (BTN_SOFT | BTN_HARD)) || MotionLight(); }
 };
 
-class App : public UiHost {
+class App : public UiHost, public WinPlatform {
  public:
   int Run(HINSTANCE inst, bool background, Effect demo = Effect::None);
 
@@ -291,6 +166,11 @@ class App : public UiHost {
   bool Autostart() override { return AutostartEnabled(); }
   void SetAutostartPref(bool on) override { SetAutostart(on); }
 
+  // Platform, as far as it is about this window
+  void StatusChanged() override { UpdateTray(); }
+  void LiveChanged() override { RepaintSettingsWindow(); }
+  void Notify(const wchar_t* title, const wchar_t* text) override { Balloon(title, text); }
+
   static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l);
 
  private:
@@ -306,7 +186,6 @@ class App : public UiHost {
   bool AnyHeld() const { return r_[0].Held() || r_[1].Held(); }
   Effect Desired() const;
   void UpdateEffect();
-  void Recenter();
   void OnButtons(Remote& r, LPARAM mask);
   void OnHold(Remote& r);
   void OnHoldEnd(Remote& r);
@@ -347,22 +226,22 @@ class App : public UiHost {
   void Haptic(Remote& r, uint8_t wf) {
     if (s_.haptics != HapticMode::Off) r.p.PlayHaptic(wf);
   }
+  void SendKeyTap(WORD vk) { os_.SendChord(vk); }
+
+  Platform& os_ = *this;
 
   HINSTANCE inst_ = nullptr;
-  HWND hwnd_ = nullptr;
   NOTIFYICONDATAW nid_{};
   UINT wmTaskbarCreated_ = 0;
   HICON trayIcon_ = nullptr, appIcon_ = nullptr;
   HDEVNOTIFY devNotify_ = nullptr;
   Settings s_;
-  Overlay overlay_;
   Remote r_[MODEL_COUNT] = {Remote(SPOTLIGHT_2), Remote(SPOTLIGHT_1)};
 
   TalkTimer talk_;
   int talkShown_ = 0;         // minute shown in the tray
   double breathStart_ = -1, breathEnd_ = -1e9;
   Breath::Phase breathPhase_ = Breath::Done;
-  TimerWindow timerWindow_;
   double flashUntil_ = 0;      // the clock is large and blinks
   std::wstring flashText_;     // ... showing this, if it would not show the time left
   int alarmSet_ = -1, lastClock_ = 0;  // the alarm as last seen, and the minute of the last look
@@ -468,7 +347,7 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
   timerWindow_.moved = [this](int x, int y) {
     s_.clockX = x;
     s_.clockY = y;
-    SetTimer(hwnd_, TIMER_SAVE, 400, nullptr);
+    os_.StartTimer(TIMER_SAVE, 400);
   };
   AddTrayIcon();
   ApplySettings();  // also starts what depends on the time: alarm, clock
@@ -630,7 +509,7 @@ Presenter::Config App::PresenterConfig(Model m) const {
 
 void App::ApplySettings() {
   s_.Sanitize();
-  overlay_.SetParams(OverlayParams::From(s_));
+  os_.SetLook(s_);
   if (s_.paused) {  // pausing ends an effect that was switched on
     latched_ = Effect::None;
     for (Remote& r : r_) EndMove(r);
@@ -638,14 +517,12 @@ void App::ApplySettings() {
   if (s_.paused || !s_.freeze) frozen_ = Effect::None;
   if (s_.alarmAt != alarmSet_) {
     alarmSet_ = s_.alarmAt;
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    lastClock_ = t.wHour * 60 + t.wMinute;
-    if (alarmSet_ >= 0) SetTimer(hwnd_, TIMER_CLOCK, 5000, nullptr);
-    else KillTimer(hwnd_, TIMER_CLOCK);
+    lastClock_ = os_.LocalMinutes();
+    if (alarmSet_ >= 0) os_.StartTimer(TIMER_CLOCK, 5000);
+    else os_.StopTimer(TIMER_CLOCK);
   }
-  if (s_.ownScreen == 2) SetTimer(hwnd_, TIMER_SCREEN, 1000, nullptr);
-  else KillTimer(hwnd_, TIMER_SCREEN);
+  if (s_.ownScreen == 2) os_.StartTimer(TIMER_SCREEN, 1000);
+  else os_.StopTimer(TIMER_SCREEN);
   UpdateTimerWindow();
   for (Remote& r : r_) CheckBattery(r);
   // Another hold effect stays only while a button still leads there and back.
@@ -658,15 +535,15 @@ void App::ApplySettings() {
   }
   talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
   if (!s_.timerOn) talk_.Forget();
-  if (s_.hapticStrength != feltStrength_) SetTimer(hwnd_, TIMER_FEEL, 400, nullptr);  // let it be felt
+  if (s_.hapticStrength != feltStrength_) os_.StartTimer(TIMER_FEEL, 400);  // let it be felt
   for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
   UpdateEffect();
-  UpdateTray();
+  os_.StatusChanged();
 }
 
 void App::PrefsChanged() {
   ApplySettings();
-  SetTimer(hwnd_, TIMER_SAVE, 400, nullptr);
+  os_.StartTimer(TIMER_SAVE, 400);
 }
 
 void App::TryEffect(Effect e) {
@@ -718,51 +595,39 @@ Effect App::Desired() const {
   return latched_;
 }
 
-void App::Recenter() {
-  // Prefer the PowerPoint slide show window, else the foreground window's monitor.
-  HWND target = SlideShow();
-  if (!target) target = GetForegroundWindow();
-  HMONITOR mon = target ? MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST)
-                        : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-  MONITORINFO mi{sizeof mi};
-  if (GetMonitorInfoW(mon, &mi))
-    SetCursorPos((mi.rcMonitor.left + mi.rcMonitor.right) / 2,
-                 (mi.rcMonitor.top + mi.rcMonitor.bottom) / 2);
-}
-
 // Slide transitions can take a while: look again 0.3, 1 and 2.5 s after the last change.
 void App::ArmLens() {
   if (shown_ != Effect::Magnifier) return;
   const double since = NowMs() - screenChanged_;
   for (double at : {300., 1000., 2500.})
     if (since < at - 5) {
-      SetTimer(hwnd_, TIMER_LENS, UINT(at - since) + 5, nullptr);
+      os_.StartTimer(TIMER_LENS, int(at - since) + 5);
       return;
     }
 }
 
 void App::UpdateEffect() {
   MotionEnded();
-  if (AnyHeld() && !s_.paused) pointerspeed::Hold(s_.pointerSpeed);
-  else pointerspeed::Release();
+  if (AnyHeld() && !s_.paused) os_.HoldPointerSpeed(s_.pointerSpeed);
+  else os_.ReleasePointerSpeed();
   const Effect e = Desired();
   if (e == shown_) return;
   const bool previewing = previewEffect_ != Effect::None && e == previewEffect_ && !AnyHeld();
   const bool fromRemote = !previewing && (latched_ == Effect::None || AnyHeld());
   if (shown_ == Effect::None && e != Effect::None && fromRemote && s_.recenter &&
       NowMs() - lastEffectEnd_ > 3000 && e != Effect::Draw)
-    Recenter();
+    os_.Recenter();
   shown_ = e;
   ArmLens();  // switched on in the middle of a slide transition?
   shownFromRemote_ = fromRemote;
-  overlay_.SetEffect(e);
+  os_.SetEffect(e);
   if (e == Effect::None) {
-    syscursor::Restore();
+    os_.HideCursor(false);
     lastEffectEnd_ = NowMs();
   } else if (s_.hideCursor && !previewing) {
-    syscursor::Hide();
+    os_.HideCursor(true);
   } else {
-    syscursor::Restore();
+    os_.HideCursor(false);
   }
 }
 
@@ -804,7 +669,7 @@ void App::Latch(Effect e) {
   frozen_ = Effect::None;
   latched_ = (latched_ == e) ? Effect::None : e;
   if (latched_ != Effect::None)
-    overlay_.Toast(std::wstring(EffectName(latched_)) + Tr(L"  —  Esc to stop", L"  –  Esc beendet"));
+    os_.Toast(std::wstring(EffectName(latched_)) + Tr(L"  —  Esc to stop", L"  –  Esc beendet"));
   UpdateEffect();
 }
 
@@ -842,7 +707,7 @@ void App::OnButtons(Remote& r, LPARAM mask) {
   const LPARAM old = r.buttons, down = mask & ~old, up = old & ~mask;
   r.buttons = mask;
   r.seen |= mask;
-  RepaintSettingsWindow();
+  os_.LiveChanged();
   r.lastButtonChange = NowMs();
   const bool motionMode = r.p.LightFromMotion();
   if (!motionMode) r.motionUntil = 0;  // HID++ reports the light press: motion means nothing
@@ -851,12 +716,12 @@ void App::OnButtons(Remote& r, LPARAM mask) {
   // keep the hard-press effect briefly so that does not flash the other effect.
   if ((up & BTN_HARD) && (mask & BTN_SOFT)) {
     r.holdHardUntil = NowMs() + 170;
-    SetTimer(hwnd_, TIMER_HOLD, 180, nullptr);
+    os_.StartTimer(TIMER_HOLD, 180);
   } else if ((up & BTN_HARD) && motionMode) {
     // Whether the button is still held lightly only shows in the pointer motion that
     // follows, so keep the hard-press effect a little longer.
     r.holdHardUntil = NowMs() + 300;
-    SetTimer(hwnd_, TIMER_HOLD, 310, nullptr);
+    os_.StartTimer(TIMER_HOLD, 310);
   }
   if (up & BTN_HARD) {
     r.hardUp = NowMs();
@@ -902,7 +767,7 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
   if (taps && (down & BTN_TAP)) press(PressLogic::Highlight, G_TAP, G_TAP2, KeyAction::Default);
   if (down & BTN_BACK) press(PressLogic::Back, G_BACK, G_BACK2, KeyAction::PreviousSlide);
   if (down & BTN_NEXT) press(PressLogic::Next, G_NEXT, G_NEXT2, KeyAction::NextSlide);
-  if (wait > 0) SetTimer(hwnd_, TIMER_NAV, 20, nullptr);  // both remotes share it: look often
+  if (wait > 0) os_.StartTimer(TIMER_NAV, 20);  // both remotes share it: look often
   if (taps && (down & BTN_DOUBLETAP)) r.presses.Twice(PressLogic::Highlight, k.act[G_TAP2] != KeyAction::Default);
   // Holding, or another button: no second press will follow the last one.
   if (down & (BTN_ACTION | BTN_ACTION_SHORT | holds | BTN_SOFT | BTN_HARD)) r.presses.Flush();
@@ -914,7 +779,7 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
     const bool pages = a == KeyAction::PageBack || a == KeyAction::PageForward;
     r.repeat = pages || a == KeyAction::VolumeUp || a == KeyAction::VolumeDown ? a : KeyAction::Default;
     r.repeats = 0;
-    if (r.repeat != KeyAction::Default) SetTimer(hwnd_, TIMER_REPEAT, 160, nullptr);  // while held
+    if (r.repeat != KeyAction::Default) os_.StartTimer(TIMER_REPEAT, 160);  // while held
     if (IsMove(a)) {
       EndMove(r);
       r.move = a;
@@ -936,27 +801,27 @@ void App::OnMove(Remote& r, int dx, int dy) {
   if (r.move == KeyAction::MovePan) {
     if (!r.dragging) {
       if (std::abs(r.moveX) + std::abs(r.moveY) < kPanStart) return;  // a steady hand is no pan
-      if (CanPan()) {
+      if (os_.CanPan()) {
         r.dragging = true;
-        SendMouse(MOUSEEVENTF_LEFTDOWN);
+        os_.MouseButton(true);
       }
     }
-    SendMouse(MOUSEEVENTF_MOVE, r.moveX, r.moveY);
+    os_.MouseMove(r.moveX, r.moveY);
     r.moveX = r.moveY = 0;
     // Should the end of the hold ever get lost, the mouse button must not stay down.
-    SetTimer(hwnd_, TIMER_MOVE, 3000, nullptr);
+    os_.StartTimer(TIMER_MOVE, 3000);
     return;
   }
   const int step = r.move == KeyAction::MoveScroll ? kScrollStep : kVolumeStep;
   for (; std::abs(r.moveY) >= step; r.moveY -= r.moveY > 0 ? step : -step) {
     const bool up = r.moveY < 0;
-    if (r.move == KeyAction::MoveScroll) SendMouse(MOUSEEVENTF_WHEEL, 0, 0, DWORD(up ? WHEEL_DELTA : -WHEEL_DELTA));
+    if (r.move == KeyAction::MoveScroll) os_.MouseWheel(up ? 1 : -1);
     else SendKeyTap(up ? VK_VOLUME_UP : VK_VOLUME_DOWN);
   }
 }
 
 void App::EndMove(Remote& r) {
-  if (r.dragging) SendMouse(MOUSEEVENTF_LEFTUP);
+  if (r.dragging) os_.MouseButton(false);
   if (r.move != KeyAction::Default)
     Log("app: held and moved by %d, %d in %d reports", r.movedX, r.movedY, r.moves);
   r.dragging = false;
@@ -967,13 +832,13 @@ void App::EndMove(Remote& r) {
 // The remote has turned the slide.
 void App::SlideTurned() {
   Unfreeze();
-  if (s_.centerOnSlide && !AnyHeld() && PresentationRunning()) Recenter();
+  if (s_.centerOnSlide && !AnyHeld() && os_.PresentationRunning()) os_.Recenter();
 }
 
 // Every press of a slide button, taken over or not: the talk goes on.
 void App::OnSlideButton(bool next) {
   StopBreath();
-  if (next && s_.timerOn && talk_.Next(NowMs(), PresentationRunning())) TimerStarted();
+  if (next && s_.timerOn && talk_.Next(NowMs(), os_.PresentationRunning())) TimerStarted();
 }
 
 // ... and it lights up in Settings for a moment (a short press is over in 45 ms).
@@ -986,19 +851,19 @@ void App::ShowNav(Remote& r, LPARAM bits) {
   r.navLit = bits;
   r.navUntil = NowMs() + 250;
   r.seen |= bits;
-  RepaintSettingsWindow();
-  SetTimer(hwnd_, TIMER_NAV_LIT, 260, nullptr);
+  os_.LiveChanged();
+  os_.StartTimer(TIMER_NAV_LIT, 260);
 }
 
 // ------------------------------------------------------------- timer, breathing
 void App::StartTimer() {
-  talk_.Start(NowMs(), PresentationRunning());
+  talk_.Start(NowMs(), os_.PresentationRunning());
   TimerStarted();
 }
 
 void App::TimerStarted() {
   Log("app: timer started, %d min", s_.talkMinutes);
-  SetTimer(hwnd_, TIMER_TALK, 500, nullptr);
+  os_.StartTimer(TIMER_TALK, 500);
   ApplySettings();
   Buzz(1, kWaveSubtle);
 }
@@ -1021,9 +886,9 @@ std::wstring App::TimerLine() {
 }
 
 void App::OnTalkTick() {
-  const TalkTimer::Alert a = talk_.Tick(NowMs(), PresentationRunning());
+  const TalkTimer::Alert a = talk_.Tick(NowMs(), os_.PresentationRunning());
   UpdateTimerWindow();
-  if (!talk_.Busy()) KillTimer(hwnd_, TIMER_TALK);
+  if (!talk_.Busy()) os_.StopTimer(TIMER_TALK);
   if (a == TalkTimer::Gone) {
     Log("app: timer stopped, the presentation is over");
     ApplySettings();
@@ -1036,11 +901,11 @@ void App::OnTalkTick() {
     if (a == TalkTimer::End) FlashClock(10000, L"0:00");
     else FlashClock(4000);
   }
-  RepaintSettingsWindow();
+  os_.LiveChanged();
   const int minute = int(talk_.Left(NowMs()) / 60000);
   if (minute != talkShown_) {
     talkShown_ = minute;
-    UpdateTray();
+    os_.StatusChanged();
   }
 }
 
@@ -1051,7 +916,7 @@ void App::ToggleBreath() {
   }
   breathStart_ = NowMs();
   breathPhase_ = Breath::Ready;
-  SetTimer(hwnd_, TIMER_BREATH, 33, nullptr);
+  os_.StartTimer(TIMER_BREATH, 33);
   ApplySettings();
 }
 
@@ -1060,7 +925,7 @@ void App::StopBreath() {
   breathStart_ = -1;
   breathEnd_ = NowMs();
   for (Remote& r : r_) r.p.StopAlarm();
-  KillTimer(hwnd_, TIMER_BREATH);
+  os_.StopTimer(TIMER_BREATH);
   ApplySettings();
 }
 
@@ -1074,12 +939,12 @@ void App::OnBreathTick() {
     if (p == Breath::Done) {
       Buzz(1, kWaveSubtle);
       breathStart_ = -1;
-      KillTimer(hwnd_, TIMER_BREATH);
+      os_.StopTimer(TIMER_BREATH);
       ApplySettings();
       return;
     }
   }
-  RepaintSettingsWindow();
+  os_.LiveChanged();
 }
 
 // Once per charge: a message now, and three pulses when the remote is next in the hand.
@@ -1092,7 +957,7 @@ void App::CheckBattery(Remote& r) {
     r.batteryLow = r.batteryBuzz = true;
     const std::wstring name = r.model == SPOTLIGHT_1 ? L"Spotlight 1" : L"Spotlight 2";
     Log("app: battery of the %s is low (%d%%)", Narrow(name).c_str(), b);
-    Balloon((name + Tr(L": battery low", L": Akku fast leer")).c_str(),
+    os_.Notify((name + Tr(L": battery low", L": Akku fast leer")).c_str(),
             (Tr(L"Only ", L"Noch ") + std::to_wstring(b) +
              Tr(L"% left. Please charge it soon.", L" %. Bitte bald aufladen.")).c_str());
   }
@@ -1100,9 +965,7 @@ void App::CheckBattery(Remote& r) {
 }
 
 void App::OnClock() {
-  SYSTEMTIME t;
-  GetLocalTime(&t);
-  const int now = t.wHour * 60 + t.wMinute;
+  const int now = os_.LocalMinutes();
   const bool due = ClockReached(lastClock_, now, s_.alarmAt);
   lastClock_ = now;
   if (!due) return;
@@ -1110,8 +973,8 @@ void App::OnClock() {
   wchar_t at[16];
   swprintf(at, 16, L"%d:%02d", s_.alarmAt / 60, s_.alarmAt % 60);
   FlashClock(10000, at);
-  if (!PresentationRunning())
-    Balloon((std::wstring(Tr(L"It is ", L"Es ist ")) + at + Tr(L"", L" Uhr")).c_str(),
+  if (!os_.PresentationRunning())
+    os_.Notify((std::wstring(Tr(L"It is ", L"Es ist ")) + at + Tr(L"", L" Uhr")).c_str(),
             Tr(L"The alarm you set in Freelight.", L"Dein Alarm aus Freelight."));
   s_.alarmAt = -1;  // once
   StopBreath();
@@ -1124,17 +987,17 @@ void App::OnClock() {
 void App::FlashClock(int ms, const std::wstring& text) {
   flashUntil_ = NowMs() + ms;
   flashText_ = text;
-  SetTimer(hwnd_, TIMER_FLASH, 500, nullptr);
+  os_.StartTimer(TIMER_FLASH, 500);
   UpdateTimerWindow();
 }
 
-// Only with a second screen, and never on one the audience sees. PowerPoint tells which that
-// is. Otherwise the show is where a program fills the screen, and the clock is only shown on
-// the main screen; if both are full, it is not clear who sees what, so there is none.
+// What the clock shows. Where, and whether at all, is up to the platform.
 void App::UpdateTimerWindow() {
-  timerWindow_.Place(s_.clockX, s_.clockY);
-  std::wstring text;
-  TimerWindow::Look look = TimerWindow::Plain;
+  ClockView v;
+  v.x = s_.clockX;
+  v.y = s_.clockY;
+  std::wstring& text = v.text;
+  ClockLook& look = v.look;
   if (s_.ownScreen == 1 && talk_.Running()) {
     const double left = talk_.Left(NowMs());
     const int sec = left >= 0 ? int((left + 999) / 1000) : int(-left / 1000);
@@ -1142,39 +1005,25 @@ void App::UpdateTimerWindow() {
     swprintf(t, 24, L"%ls%d:%02d", left < 0 ? L"+" : L"", sec / 60, sec % 60);
     text = t;
     const int soon = std::max(s_.remind1, s_.remind2);
-    look = left < 0 ? TimerWindow::Over : left <= soon * 60000. ? TimerWindow::Soon : TimerWindow::Plain;
+    look = left < 0 ? ClockLook::Over : left <= soon * 60000. ? ClockLook::Soon : ClockLook::Plain;
   } else if (s_.ownScreen == 2) {
-    SYSTEMTIME now;
-    GetLocalTime(&now);
+    const int now = os_.LocalMinutes();
     wchar_t t[16];
-    swprintf(t, 16, L"%d:%02d", int(now.wHour), int(now.wMinute));
+    swprintf(t, 16, L"%d:%02d", now / 60, now % 60);
     text = t;
   }
   const bool flash = NowMs() < flashUntil_ && s_.ownScreen != 0;
   if (flash) {
     if (!flashText_.empty() && !(s_.ownScreen == 1 && talk_.Running())) {
       text = flashText_;
-      look = TimerWindow::Over;
+      look = ClockLook::Over;
     }
-    BOOL animations = TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-    if (animations && int((flashUntil_ - NowMs()) / 500) % 2)
-      look = look == TimerWindow::Over ? TimerWindow::Flash : TimerWindow::Plain;
+    if (os_.AnimationsOn() && int((flashUntil_ - NowMs()) / 500) % 2)
+      look = look == ClockLook::Over ? ClockLook::Flash : ClockLook::Plain;
   }
-  if (text.empty()) return timerWindow_.Hide();
-  const HMONITOR main = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-  HMONITOR show = nullptr, mine = main;
-  if (HWND w = SlideShow()) {
-    show = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
-    HWND presenterView = FindWindowW(L"PodiumParent", nullptr);
-    if (presenterView && IsWindowVisible(presenterView))
-      mine = MonitorFromWindow(presenterView, MONITOR_DEFAULTTONEAREST);
-  } else {
-    const std::set<HMONITOR> covered = CoveredMonitors();
-    if (covered.size() == 1) show = *covered.begin();
-  }
-  if (show && mine != show) timerWindow_.Show(mine, text, look, flash);
-  else timerWindow_.Hide();
+  if (text.empty()) return os_.HideClock();
+  v.big = flash;
+  os_.ShowClock(v);
 }
 
 // Vibrates in every connected remote, whichever is in the hand, or only in one.
@@ -1183,7 +1032,7 @@ void App::Buzz(int pulses, uint8_t wave, Remote* only) {
     const int ms = pulses * 1000 + 4000;  // resting remotes take a moment
     buzzUntil_ = NowMs() + ms;
     for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
-    SetTimer(hwnd_, TIMER_BUZZ_END, UINT(ms) + 50, nullptr);
+    os_.StartTimer(TIMER_BUZZ_END, ms + 50);
   }
   for (Remote& r : r_) {
     if (!r.p.Connected() || (only && only != &r)) continue;
@@ -1232,12 +1081,12 @@ void App::Do(Remote& r, KeyAction a, Gesture g) {
   if (fx != Effect::None) {
     const Effect light = s_.keys[r.model].light;
     r.holdFx = r.holdFx == fx || light == fx ? Effect::None : fx;
-    overlay_.Toast(EffectName(r.holdFx != Effect::None ? r.holdFx : light));
+    os_.Toast(EffectName(r.holdFx != Effect::None ? r.holdFx : light));
     UpdateEffect();
     return;
   }
   switch (a) {
-    case KeyAction::MouseClick: SendLeftClick(); break;
+    case KeyAction::MouseClick: os_.MouseClick(); break;
     case KeyAction::PageBack:
     case KeyAction::PreviousSlide: SendKeyTap(VK_LEFT); SlideTurned(); break;
     case KeyAction::PageForward:
@@ -1246,12 +1095,12 @@ void App::Do(Remote& r, KeyAction a, Gesture g) {
     case KeyAction::LastSlide: SendKeyTap(VK_END); SlideTurned(); break;
     case KeyAction::Custom: {
       const uint16_t chord = s_.keys[r.model].chord[g];
-      SendChord(chord);
+      os_.SendChord(chord);
       if ((chord >= VK_PRIOR && chord <= VK_DOWN) || chord == VK_SPACE || chord == VK_RETURN) SlideTurned();
       break;
     }
     case KeyAction::StartShow: SendKeyTap(VK_F5); break;
-    case KeyAction::ContinueShow: SendChord(CHORD_SHIFT | VK_F5); break;
+    case KeyAction::ContinueShow: os_.SendChord(CHORD_SHIFT | VK_F5); break;
     case KeyAction::EndShow: SendKeyTap(VK_ESCAPE); break;
     case KeyAction::BlackScreen: SendKeyTap('B'); break;
     case KeyAction::WhiteScreen: SendKeyTap('W'); break;
@@ -1259,7 +1108,7 @@ void App::Do(Remote& r, KeyAction a, Gesture g) {
     case KeyAction::VolumeDown: SendKeyTap(VK_VOLUME_DOWN); break;
     case KeyAction::Mute: SendKeyTap(VK_VOLUME_MUTE); break;
     case KeyAction::PlayPause: SendKeyTap(VK_MEDIA_PLAY_PAUSE); break;
-    case KeyAction::ClearDrawing: overlay_.ClearInk(); break;
+    case KeyAction::ClearDrawing: os_.ClearInk(); break;
     case KeyAction::RestartTimer: StartTimer(); break;
     case KeyAction::Breathe:
       if (NowMs() - breathEnd_ > 900) ToggleBreath();  // else this very press has just ended it
@@ -1273,7 +1122,7 @@ void App::Do(Remote& r, KeyAction a, Gesture g) {
         if (order[k] == (r.holdFx != Effect::None ? r.holdFx : light)) i = k;
       r.holdFx = Effect::None;
       light = order[(i + 1) % 5];
-      overlay_.Toast(EffectName(light));
+      os_.Toast(EffectName(light));
       PrefsChanged();
       break;
     }
@@ -1317,12 +1166,12 @@ void App::OnRemoteMotion(Remote& r) {
     const bool wasHeld = now < r.motionUntil;
     if (!wasHeld && r.motionBurst < 3) return;  // ignore stray packets
     r.motionUntil = now + 250;
-    SetTimer(hwnd_, TIMER_MOTION, 40, nullptr);
+    os_.StartTimer(TIMER_MOTION, 40);
     if (!wasHeld) {
       r.seen |= BTN_SOFT;
       if (!(r.buttons & BTN_HARD)) OnHold(r);
       r.p.Activity();  // the remote is awake: a good moment to check its setup
-      RepaintSettingsWindow();
+      os_.LiveChanged();
     }
     if (r.presses.Waiting() && now - r.heldSince > 250) r.presses.Flush();  // a hold, not a second tap
     UpdateEffect();
@@ -1335,7 +1184,7 @@ void App::OnRemoteMotion(Remote& r) {
   // configured (asleep, just reconnected, or HID++ unavailable). Fall back to
   // "motion means pressed" and ask the presenter to set the device up again.
   r.motionUntil = now + 250;
-  SetTimer(hwnd_, TIMER_MOTION, 60, nullptr);
+  os_.StartTimer(TIMER_MOTION, 60);
   if (r.p.Connected() && now - r.lastNudge > 2000) {
     r.lastNudge = now;
     r.p.Reconfigure();
@@ -1371,9 +1220,7 @@ void App::OnRawInput(HRAWINPUT h) {
   // Slides also move on with a click, Enter or the up and down keys. Elsewhere those mean
   // something else, so drawings only go away for them while a show is in front.
   auto maybeNextSlide = [this] {
-    wchar_t cls[32] = {};
-    GetClassNameW(GetForegroundWindow(), cls, 32);
-    if (s_.clearInkOnSlide && overlay_.HasInk() && wcscmp(cls, L"screenClass") == 0) overlay_.ClearInk();
+    if (s_.clearInkOnSlide && os_.HasInk() && os_.ShowInFront()) os_.ClearInk();
   };
   if (ri->header.dwType == RIM_TYPEMOUSE) {
     const RAWMOUSE& m = ri->data.mouse;
@@ -1403,8 +1250,8 @@ void App::OnRawInput(HRAWINPUT h) {
       if (sure && (kb.VKey == VK_LEFT || kb.VKey == VK_PRIOR)) ShowNav(*r, BTN_BACK);
       if (sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT)) ShowNav(*r, BTN_NEXT);
       // Whoever sent it: the slides move on, and that is what the timer waits for.
-      if (!sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT) && PresentationRunning()) OnSlideButton(true);
-      if (turns && (sure || SlideShow())) SlideTurned();
+      if (!sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT) && os_.PresentationRunning()) OnSlideButton(true);
+      if (turns && (sure || os_.ShowOpen())) SlideTurned();
     }
     switch (kb.VKey) {
       case VK_ESCAPE:
@@ -1413,7 +1260,7 @@ void App::OnRawInput(HRAWINPUT h) {
           latched_ = Effect::None;
           UpdateEffect();
         }
-        if (overlay_.HasInk()) overlay_.ClearInk();
+        if (os_.HasInk()) os_.ClearInk();
         break;
       case VK_LEFT:
       case VK_RIGHT:
@@ -1424,7 +1271,7 @@ void App::OnRawInput(HRAWINPUT h) {
       case VK_END:
       case VK_F5:
         screenChanges();
-        if (s_.clearInkOnSlide && overlay_.HasInk()) overlay_.ClearInk();
+        if (s_.clearInkOnSlide && os_.HasInk()) os_.ClearInk();
         break;
       case VK_RETURN:
       case VK_UP:
@@ -1581,14 +1428,14 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           [[fallthrough]];
         case PE_CONNECTED:
           UpdateEffect();
-          UpdateTray();
+          os_.StatusChanged();
           CheckBattery(r);
           break;
         case PE_MOVE:
           OnMove(r, GET_X_LPARAM(l), GET_Y_LPARAM(l));
           break;
         default:
-          UpdateTray();
+          os_.StatusChanged();
           CheckBattery(r);
           break;
       }
@@ -1606,19 +1453,19 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
     case WM_TIMER:
       switch (w) {
         case TIMER_HOLD:
-          KillTimer(hwnd_, TIMER_HOLD);
+          os_.StopTimer(TIMER_HOLD);
           UpdateEffect();
           break;
         case TIMER_NAV:
-          KillTimer(hwnd_, TIMER_NAV);
+          os_.StopTimer(TIMER_NAV);
           for (Remote& r : r_) {
             r.presses.Tick(NowMs());
-            if (r.presses.Waiting()) SetTimer(hwnd_, TIMER_NAV, 20, nullptr);
+            if (r.presses.Waiting()) os_.StartTimer(TIMER_NAV, 20);
           }
           break;
         case TIMER_LENS:
-          KillTimer(hwnd_, TIMER_LENS);
-          if (shown_ == Effect::Magnifier) overlay_.RefreshLens();
+          os_.StopTimer(TIMER_LENS);
+          if (shown_ == Effect::Magnifier) os_.RefreshLens();
           ArmLens();
           break;
         case TIMER_TALK:
@@ -1628,10 +1475,10 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           OnBreathTick();
           break;
         case TIMER_MOVE:
-          KillTimer(hwnd_, TIMER_MOVE);
+          os_.StopTimer(TIMER_MOVE);
           for (Remote& r : r_)
             if (r.dragging) {  // moving on starts a new drag, should the hold still last
-              SendMouse(MOUSEEVENTF_LEFTUP);
+              os_.MouseButton(false);
               r.dragging = false;
               r.moveX = r.moveY = 0;
             }
@@ -1640,24 +1487,24 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           OnClock();
           break;
         case TIMER_FLASH:
-          if (NowMs() >= flashUntil_) KillTimer(hwnd_, TIMER_FLASH);
+          if (NowMs() >= flashUntil_) os_.StopTimer(TIMER_FLASH);
           UpdateTimerWindow();
           break;
         case TIMER_SCREEN:
           UpdateTimerWindow();
           break;
         case TIMER_BUZZ_END:
-          KillTimer(hwnd_, TIMER_BUZZ_END);
+          os_.StopTimer(TIMER_BUZZ_END);
           for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
           break;
         case TIMER_FEEL:
-          KillTimer(hwnd_, TIMER_FEEL);
+          os_.StopTimer(TIMER_FEEL);
           feltStrength_ = s_.hapticStrength;
           if (breathStart_ < 0) Buzz(1, kWaveSharp, &r_[SPOTLIGHT_1]);
           break;
         case TIMER_NAV_LIT:
-          KillTimer(hwnd_, TIMER_NAV_LIT);
-          RepaintSettingsWindow();
+          os_.StopTimer(TIMER_NAV_LIT);
+          os_.LiveChanged();
           break;
         case TIMER_REPEAT: {
           bool more = false;
@@ -1669,7 +1516,7 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
               if (volume || (r.repeats > 2 && r.repeats % 2)) Do(r, r.repeat, G_COUNT);
               more = true;
             }
-          if (!more) KillTimer(hwnd_, TIMER_REPEAT);
+          if (!more) os_.StopTimer(TIMER_REPEAT);
           break;
         }
         case TIMER_DEMO:
@@ -1677,8 +1524,8 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           if (latched_ == demo_) Latch(demo_);
           break;
         case TIMER_MOTION:
-          if (NowMs() >= r_[0].motionUntil && NowMs() >= r_[1].motionUntil) KillTimer(hwnd_, TIMER_MOTION);
-          RepaintSettingsWindow();  // the live test shows the light press let go
+          if (NowMs() >= r_[0].motionUntil && NowMs() >= r_[1].motionUntil) os_.StopTimer(TIMER_MOTION);
+          os_.LiveChanged();  // the live test shows the light press let go
           UpdateEffect();
           break;
         case TIMER_OTHER_APPS: {
@@ -1698,8 +1545,8 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           for (Remote& r : r_) r.p.Rescan();
           break;
         case TIMER_SAVE:
-          KillTimer(hwnd_, TIMER_SAVE);
-          s_.Save();
+          os_.StopTimer(TIMER_SAVE);
+          os_.SaveSettings(s_);
           break;
         case TIMER_DIAG:
           if (!diagProcess_ || WaitForSingleObject(diagProcess_, 0) == WAIT_OBJECT_0) {
