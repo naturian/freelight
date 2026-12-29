@@ -21,6 +21,8 @@ class TimerWindow {
   std::wstring text_;
   Look look_ = Plain;
   int dpi_ = 0;
+  RECT area_{};
+  bool moving_ = false;  // being dragged
   // Where the user dragged it: distance from the bottom right corner in 1/96 inch.
   int offX_ = 24, offY_ = 24;
 };

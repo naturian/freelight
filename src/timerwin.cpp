@@ -67,7 +67,20 @@ LRESULT CALLBACK TimerWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_NCLBUTTONDBLCLK:
     case WM_NCRBUTTONUP:
     case WM_SYSKEYDOWN: return 0;  // no maximizing, no window menu
+    case WM_ENTERSIZEMOVE:
+      if (self) self->moving_ = true;
+      return 0;
+    case WM_MOVING: {  // not onto the audience's screen
+      if (!self) break;
+      RECT& r = *reinterpret_cast<RECT*>(l);
+      const RECT& a = self->area_;
+      const LONG dx = r.left < a.left ? a.left - r.left : r.right > a.right ? a.right - r.right : 0;
+      const LONG dy = r.top < a.top ? a.top - r.top : r.bottom > a.bottom ? a.bottom - r.bottom : 0;
+      OffsetRect(&r, dx, dy);
+      return TRUE;
+    }
     case WM_EXITSIZEMOVE:
+      if (self) self->moving_ = false;
       if (self && self->mon_ && self->dpi_) {
         RECT r;
         MONITORINFO mi{sizeof mi};
@@ -86,9 +99,11 @@ LRESULT CALLBACK TimerWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 void TimerWindow::Show(HMONITOR mon, const std::wstring& text, Look look) {
   UINT dx = 96, dy = 96;
   GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
-  if (hwnd_ && mon == mon_ && text == text_ && look == look_ && int(dx) == dpi_) return;
   MONITORINFO mi{sizeof mi};
   if (!GetMonitorInfoW(mon, &mi)) return Hide();
+  const bool same = hwnd_ && mon == mon_ && int(dx) == dpi_ && EqualRect(&area_, &mi.rcWork);
+  if (same && text == text_ && look == look_) return;
+  if (!same && moving_) return Hide();  // its screen has changed under it
   if (!hwnd_) {
     static const ATOM cls = [] {
       WNDCLASSEXW wc{sizeof wc};
@@ -111,6 +126,7 @@ void TimerWindow::Show(HMONITOR mon, const std::wstring& text, Look look) {
   text_ = text;
   look_ = look;
   dpi_ = int(dx);
+  area_ = mi.rcWork;
   const int w = MulDiv(kW, dpi_, 96), h = MulDiv(kH, dpi_, 96);
   const RECT& a = mi.rcWork;
   POINT at{std::max(a.left, a.right - w - LONG(MulDiv(offX_, dpi_, 96))),
@@ -135,7 +151,7 @@ void TimerWindow::Show(HMONITOR mon, const std::wstring& text, Look look) {
     SIZE size{w, h};
     POINT zero{0, 0};
     BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    UpdateLayeredWindow(hwnd_, nullptr, &at, &size, dc, &zero, 0, &bf, ULW_ALPHA);
+    UpdateLayeredWindow(hwnd_, nullptr, moving_ ? nullptr : &at, &size, dc, &zero, 0, &bf, ULW_ALPHA);
     SelectObject(dc, old);
     DeleteObject(bmp);
   }
@@ -147,5 +163,6 @@ void TimerWindow::Hide() {
   if (hwnd_) DestroyWindow(hwnd_);
   hwnd_ = nullptr;
   mon_ = nullptr;
+  moving_ = false;
   text_.clear();
 }

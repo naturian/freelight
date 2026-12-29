@@ -198,7 +198,11 @@ void Settings::Load() {
   hapticStrength = GetInt(L"Behaviour", L"VibrationStrength", d.hapticStrength, p);
   paused = GetInt(L"Behaviour", L"Paused", 0, p) != 0;
   welcomed = GetInt(L"Behaviour", L"Welcomed", 0, p) != 0;
-  pane = GetInt(L"Behaviour", L"SettingsPage", 0, p);
+  pane = GetInt(L"Behaviour", L"SettingsTab", -1, p);
+  if (pane < 0) {  // before 1.2 there was no Pointer page
+    pane = GetInt(L"Behaviour", L"SettingsPage", 0, p);
+    if (pane >= 2) ++pane;
+  }
 
   timerOn = GetInt(L"Talk", L"Timer", d.timerOn, p) != 0;
   talkMinutes = GetInt(L"Talk", L"Minutes", d.talkMinutes, p);
@@ -284,7 +288,7 @@ void Settings::Save() const {
   PutInt(L"Behaviour", L"VibrationStrength", hapticStrength, p);
   PutInt(L"Behaviour", L"Paused", paused, p);
   PutInt(L"Behaviour", L"Welcomed", welcomed, p);
-  PutInt(L"Behaviour", L"SettingsPage", pane, p);
+  PutInt(L"Behaviour", L"SettingsTab", pane, p);
 
   PutInt(L"Talk", L"Timer", timerOn, p);
   PutInt(L"Talk", L"Minutes", talkMinutes, p);

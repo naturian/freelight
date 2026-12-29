@@ -177,6 +177,9 @@ struct Ui {
   std::map<int, float> toggleAnim;  // widget index -> knob position 0..1
   bool animating = false;
   int capture = -1;        // gesture whose own key is being chosen: the next key press is it
+  Model captureModel = SPOTLIGHT_2;
+  WPARAM captured = 0;     // the key just chosen: held on, it must not do anything else
+  bool eatSysChar = false;
   bool stale = false;  // something changed while the widgets had to stay: rebuild when done
   HBITMAP back = nullptr;
   HDC backDc = nullptr;
@@ -395,6 +398,7 @@ void Build() {
     else if (*field == KeyAction::Custom) w.shown = ChordName(s.keys[u.model].chord[g]);
     w.set = [field, actions, g, h](int i) {
       if (actions[size_t(i)] == KeyAction::Custom) {
+        g_ui->captureModel = g_ui->model;
         g_ui->capture = g;  // set once a key has been pressed
         SetFocus(g_ui->hwnd);
         return;
@@ -428,6 +432,7 @@ void Build() {
   const bool single = has1 != has2;
   if (single) u.model = has1 ? SPOTLIGHT_1 : SPOTLIGHT_2;
   if (u.model == SPOTLIGHT_1 && u.key == 2) u.key = 0;  // it has no action button
+  if (u.capture >= 0 && u.captureModel != u.model) u.capture = -1;  // that remote has gone
   const Model model = u.model;
   const bool one = model == SPOTLIGHT_1;
   KeyPrefs& keys = s.keys[model];
@@ -1607,8 +1612,13 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_SYSKEYDOWN:
     case WM_SYSCHAR:
+      if (msg == WM_SYSCHAR) {
+        if (!u->eatSysChar) break;
+        u->eatSysChar = false;
+        return 0;  // no beep, no window menu
+      }
+      if (wp == u->captured && (lp & (1 << 30))) return 0;
       if (u->capture < 0) break;
-      if (msg == WM_SYSCHAR) return 0;  // no beep
       [[fallthrough]];
     case WM_KEYDOWN: {
       // What a press on the remote sends is meant for the slides, not for this window.
@@ -1618,14 +1628,22 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (((u->host->RemoteButtons(SPOTLIGHT_1) | u->host->RemoteButtons(SPOTLIGHT_2)) & nav) != 0)
           return 0;
       }
+      if (lp & (1 << 30)) {  // held on
+        if (wp == u->captured || u->capture >= 0) return 0;
+      } else {
+        u->captured = 0;
+      }
       if (u->capture >= 0) {
         if (wp == VK_SHIFT || wp == VK_CONTROL || wp == VK_MENU || wp == VK_LWIN || wp == VK_RWIN ||
             wp == VK_CAPITAL || wp == VK_PROCESSKEY || wp > 0xFE)
           return 0;  // the key itself is still to come
+        const bool there = u->host->RemoteConnected(u->captureModel);
         const Gesture g = Gesture(u->capture);
         u->capture = -1;
-        if (wp != VK_ESCAPE) {  // Esc: leave it as it was
-          KeyPrefs& k = u->host->Prefs().keys[u->model];
+        u->captured = wp;
+        u->eatSysChar = msg == WM_SYSKEYDOWN;
+        if (wp != VK_ESCAPE && there) {  // Esc: leave it as it was
+          KeyPrefs& k = u->host->Prefs().keys[u->captureModel];
           k.act[g] = KeyAction::Custom;
           k.chord[g] = uint16_t(wp | (GetKeyState(VK_CONTROL) < 0 ? CHORD_CTRL : 0) |
                                 (GetKeyState(VK_MENU) < 0 ? CHORD_ALT : 0) | (GetKeyState(VK_SHIFT) < 0 ? CHORD_SHIFT : 0));
@@ -1886,6 +1904,7 @@ void ShowSettingsWindow(HINSTANCE inst, UiHost* host) {
 #ifdef FREELIGHT_UI_PREVIEW
 void UiPreviewKey(int k) { g_previewKey = k; }
 void UiPreviewCapture(int gesture) {
+  g_ui->captureModel = g_ui->model;
   g_ui->capture = gesture;
   Rebuild();
 }

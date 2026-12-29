@@ -190,6 +190,28 @@ int main(int argc, char** argv) {
     s.Configure(sc);
     Pump(500);
     CHECK(Rep(0x00DC) == 1 && !moved(5, -7));
+    // Asked for motion while out of range, then given up again: it must not stay taken over.
+    mock::SetOutOfRange(true);
+    sc.moveKeys = {0x00DC};
+    s.Configure(sc);
+    Pump(500);
+    mock::SetOutOfRange(false);
+    sc.moveKeys.clear();
+    sc.divertKeys.clear();
+    s.Configure(sc);
+    Pump(1500);
+    CHECK(Rep(0x00DC) == 0);
+    sc.divertKeys = {0x00DC};
+    s.Configure(sc);
+    Pump(300);
+    // Back from sleep, but busy at first: the speed is sent again a little later.
+    mock::ForgetSetup();
+    mock::RefuseSpeed(2);
+    mock::AnnounceReconnect();
+    Pump(700);
+    CHECK(mock::SpeedValue() == 0x14);
+    for (int i = 0; i < 80 && mock::SpeedValue() != 0x17; ++i) Pump(100);
+    CHECK(mock::SpeedValue() == 0x17);
     printf("settings changed while the remote is out of range\n");
     mock::SetOutOfRange(true);
     sc.divertKeys = {0x00DA};  // next held is new, back held is given up

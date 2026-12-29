@@ -115,6 +115,9 @@ class Presenter {
   std::set<uint16_t> diverted_;
   std::set<uint16_t> moving_;  // diverted ones that report motion as well
   int speedApplied_ = -1;
+  int speedTries_ = 0;
+  bool speedSent_ = false;     // put it back when we let go of the remote
+  void SetBattery(uint8_t level, uint8_t status);
   std::set<uint16_t> unsupported_;  // controls the remote said it does not have
   bool laserApplied_ = false;
   uint16_t laserAppliedSrc_ = 0;

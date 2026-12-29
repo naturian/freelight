@@ -171,9 +171,7 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
     }
     const uint8_t ib = idxBattery_.load();
     if (ib && feat == ib && fn == 0) {
-      battery_ = r[4];
-      charging_ = unifiedBattery_.load() ? (r[6] == 1 || r[6] == 2) : (r[6] == 1 || r[6] == 4);
-      Post(PE_BATTERY, r[4] | (charging_ ? 0x100 : 0));
+      SetBattery(r[4], r[6]);
       return;
     }
     // Anything else (not a late reply of ours) is logged a few times: if a remote reports
@@ -477,6 +475,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
     cfgDirty_ = false;
   }
   if (deviceForgot) {
+    speedTries_ = 0;
     laserApplied_ = false;
     forceReportingOn_ = false;
     unsupported_.clear();
@@ -524,8 +523,10 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   // Set up again what is wanted; what is not wanted any more stays listed and is released.
   if (deviceForgot)
     for (uint16_t cid : want) diverted_.erase(cid);
-  for (uint16_t cid : want)  // now with, or without, reporting its motion
-    if (moving_.count(cid) != c.moveKeys.count(cid)) diverted_.erase(cid);
+  // Now with, or without, reporting its motion? They stay listed: they are ours either way.
+  std::set<uint16_t> redo;
+  for (uint16_t cid : want)
+    if (diverted_.count(cid) && moving_.count(cid) != c.moveKeys.count(cid)) redo.insert(cid);
 
   // 0) The light press must not stay taken over (an earlier version, or a crash, may have
   //    left it that way): that alone stops the hard press from being reported.
@@ -559,7 +560,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   // 3) Divert. A command the remote drops (no answer) is retried; only confirmed ones
   //    are remembered, so anything that failed is tried again a little later.
   for (uint16_t cid : want) {
-    if (diverted_.count(cid)) continue;
+    if (diverted_.count(cid) && !redo.count(cid)) continue;
     uint8_t flags = DivertFlags(cid, true, c.moveKeys.count(cid) != 0);
     Reply r;
     for (int attempt = 0; attempt < 4; ++attempt) {
@@ -860,8 +861,8 @@ void Presenter::RestoreDevice() {
   LetGo(~LPARAM(0));
   diverted_.clear();
   moving_.clear();
-  if (idxSpeed_.load() && speedApplied_ >= 0 && speedApplied_ != kSpeedDefault)
-    dev_->Send(idxSpeed_.load(), 1, {SpeedValue(kSpeedDefault)});
+  if (idxSpeed_.load() && speedSent_) dev_->Send(idxSpeed_.load(), 1, {SpeedValue(kSpeedDefault)});
+  speedSent_ = false;
   speedApplied_ = -1;
   if (laserApplied_) dev_->SetCidReporting(laserAppliedSrc_, 0x00, laserAppliedSrc_);
   laserApplied_ = false;
@@ -870,12 +871,16 @@ void Presenter::RestoreDevice() {
 void Presenter::ApplySpeed(int level) {
   const uint8_t fi = idxSpeed_.load();
   if (!dev_ || !fi) return;
+  speedApplied_ = -1;
+  if (level != kSpeedDefault) speedSent_ = true;
   Reply r = dev_->Call(fi, 1, {SpeedValue(level)});
   if (r.timeout && !r.writeFailed) r = dev_->Call(fi, 1, {SpeedValue(level)});
   Log("presenter: pointer speed %d -> %s", level, r.Describe().c_str());
   if (r.Temporary()) {
-    needSetup_ = true;  // again with the next press
+    needSetup_ = true;  // a little later, or with the next press
+    if (++speedTries_ <= 5) retryAt_ = NowMs() + 2500;
   } else {
+    speedTries_ = 0;
     speedApplied_ = level;
   }
 }
@@ -886,7 +891,18 @@ void Presenter::ReadBattery() {
   if (!dev_ || !ib) return;
   Reply r = unifiedBattery_.load() ? dev_->Call(ib, 1, {}) : dev_->Call(ib, 0, {});
   if (!r.ok) return;
-  battery_ = r.d[0];
-  charging_ = unifiedBattery_.load() ? (r.d[2] == 1 || r.d[2] == 2) : (r.d[2] == 1 || r.d[2] == 4);
-  Post(PE_BATTERY, r.d[0] | (charging_ ? 0x100 : 0));
+  SetBattery(r.d[0], r.d[2]);
+}
+
+// Feature 0x1000 (Spotlight 1) knows the level only while the battery is in use: at the
+// charger it says 0. Its states: 0 in use, 1 charging, 2 nearly done, 3 full, 4 slowly.
+void Presenter::SetBattery(uint8_t level, uint8_t status) {
+  if (unifiedBattery_.load()) {
+    charging_ = status == 1 || status == 2;
+    battery_ = level;
+  } else {
+    charging_ = status == 1 || status == 2 || status == 4;
+    battery_ = status == 3 ? 100 : level == 0 && status != 0 ? -1 : level;
+  }
+  Post(PE_BATTERY, std::max(0, battery_.load()) | (charging_ ? 0x100 : 0));
 }

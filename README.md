@@ -28,9 +28,10 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
   slide, black screen, volume, or another hold effect.
 - **Hold and move**: hold *Next* or *Back* and move the remote to scroll, change the volume or
   pan. Or keep paging while you hold.
-- **Own keys**: put any key combination on a button.
+- **Own keys**: put a key on a button, also with Ctrl, Alt or Shift (not Esc or the Windows key).
 - **Talk timer**: starts with your first *Next*, vibrates before the end and at the end. With two
-  screens it shows the time left on yours, never to the audience.
+  screens it shows the time left on yours: where PowerPoint has its presenter view, otherwise on
+  the main screen while the show is on the other one.
 - **Alarms**: at a time of day, and when the battery runs low.
 - **Pointer**: speed, back to the middle on every slide, or an effect that stays after letting go.
 - **Breathing exercise**: 75 calm seconds before the talk, guided by vibration.

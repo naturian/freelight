@@ -22,9 +22,11 @@ Siehe [Danksagung](#danksagung).
   Schwarzbild, Lautstärke oder einem anderen Halte-Effekt.
 - **Halten und bewegen**: „Weiter“ oder „Zurück“ halten und den Spotlight bewegen, um zu scrollen, die
   Lautstärke zu ändern oder zu schwenken. Oder beim Halten schnell weiterblättern.
-- **Eigene Tasten**: jede Tastenkombination lässt sich auf eine Taste legen.
+- **Eigene Tasten**: eine Taste deiner Wahl, auch mit Strg, Alt oder Umschalt (nicht Esc oder die
+  Windows-Taste).
 - **Vortragstimer**: startet mit deinem ersten „Weiter“ und vibriert vor dem Ende und am Ende. Bei zwei
-  Bildschirmen zeigt er die Restzeit auf deinem, nie auf der Leinwand.
+  Bildschirmen zeigt er die Restzeit auf deinem: dort, wo PowerPoint die Referentenansicht hat, sonst auf
+  dem Hauptbildschirm, solange die Präsentation auf dem anderen läuft.
 - **Alarme**: zu einer Uhrzeit und bei schwachem Akku.
 - **Zeiger**: Geschwindigkeit, bei jeder Folie zurück in die Mitte, oder ein Effekt, der nach dem
   Loslassen stehen bleibt.

@@ -42,6 +42,7 @@ uint16_t hardAs = 0x01A8;  // the control the remote reports for a hard press
 bool needsDefaultForce = false;  // hard press only fires once the force is at most default
 int deliberateDrops = 0;
 uint8_t speed = 0x14;
+std::atomic<int> refuseSpeed{0};
 std::set<uint16_t> held;
 const uint8_t kSlot = 2;     // the Spotlight's pairing slot on the receiver
 const uint8_t kOtherSlot = 1;  // another Logitech device (a mouse) on the same receiver
@@ -195,6 +196,7 @@ void Handle(const uint8_t* q) {
       return;
     case 0x2205:
       if (fn == 1) {
+        if (refuseSpeed > 0) return --refuseSpeed, Error(q, 8);
         if (p[0] < 0x10 || p[0] > 0x19) return Error(q, 2);
         speed = p[0];
       }
@@ -295,6 +297,7 @@ void Move(int dx, int dy) {
   Push({0x11, uint8_t(receiver ? Slot() : 1), uint8_t(one ? 7 : 11), 0x10, uint8_t(dx >> 8), uint8_t(dx),
         uint8_t(dy >> 8), uint8_t(dy), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
 }
+void RefuseSpeed(int times) { refuseSpeed = times; }
 int SpeedValue() {
   std::lock_guard<std::mutex> lk(m);
   return speed;

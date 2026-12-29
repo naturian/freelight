@@ -71,12 +71,16 @@ static int g_failures = 0;
 
 // Drives the window with the messages a mouse and a keyboard send (100% scaling, DIP = pixels).
 static void TestInput(FakeHost& host) {
+  BYTE none[256] = {};  // whatever somebody is typing elsewhere meanwhile
   g_german = 1;
   HWND h = UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
   auto press = [&](int x, int y) { SendMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y)); };
   auto release = [&](int x, int y) { SendMessageW(h, WM_LBUTTONUP, 0, MAKELPARAM(x, y)); };
   auto click = [&](int x, int y) { press(x, y); release(x, y); };
-  auto key = [&](WPARAM k) { SendMessageW(h, WM_KEYDOWN, k, 0); };
+  auto key = [&](WPARAM k) {
+    SetKeyboardState(none);
+    SendMessageW(h, WM_KEYDOWN, k, 0);
+  };
   Settings& s = host.s;
   s = Settings();
   printf("mouse\n");
@@ -148,6 +152,23 @@ static void TestInput(FakeHost& host) {
   UiPreviewCapture(G_NEXT_HOLD);
   key(VK_ESCAPE);  // given up: stays as it was, and the window stays open
   CHECK(IsWindow(h) && s.keys[0].chord[G_NEXT_HOLD] == VK_F9);
+  UiPreviewCapture(G_NEXT_HOLD);
+  SendMessageW(h, WM_KEYDOWN, VK_RETURN, 1 << 30);  // still held from choosing the menu entry
+  SetKeyboardState(none);
+  SendMessageW(h, WM_SYSKEYDOWN, VK_F4, 0);
+  CHECK(s.keys[0].chord[G_NEXT_HOLD] == VK_F4);
+  SendMessageW(h, WM_SYSKEYDOWN, VK_F4, 1 << 30);  // held on: must not close the window
+  UiPreviewCapture(G_NEXT_HOLD);
+  key(VK_ESCAPE);
+  SendMessageW(h, WM_KEYDOWN, VK_ESCAPE, 1 << 30);
+  CHECK(IsWindow(h));
+  UiPreviewCapture(G_ACTION);
+  host.only = SPOTLIGHT_1;  // the remote it was meant for has gone
+  RefreshSettingsWindow();
+  key(VK_F7);
+  CHECK(s.keys[1].act[G_ACTION] == KeyAction::Default && s.keys[0].act[G_ACTION] == KeyAction::Default);
+  host.only = -1;
+  UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
   UiPreviewCapture(G_BACK);
   click(202, 94);  // another page: no longer waiting
   key(VK_F8);
