@@ -55,7 +55,9 @@ class Engine {
   void RefreshClock() { UpdateTimerWindow(); }  // the screens have changed
   void SetOtherApp(const wchar_t* name) { otherApp_ = name; }  // it fights with us for the remote, or null
 
-  // What happens.
+  // What happens. Keys and pointer reports are needed from every device, not only from the
+  // remotes (Source::Other): Esc on any keyboard ends an effect that stays and wipes the drawing,
+  // and paging with the keyboard or clicking wipes it and has the magnifier look again.
   void OnRemoteEvent(WPARAM w, LPARAM l);  // PresenterEvent | Model << 8, value
   void OnPointer(Source from, const PointerReport& m);
   void OnKey(Source from, uint16_t vk, bool down);  // releases, too

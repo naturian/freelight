@@ -43,7 +43,9 @@ class Platform {
   virtual ~Platform() = default;
 
   // Time. The timers work like those of a window: they go off every ms milliseconds until they
-  // are stopped, and starting one again starts its period again.
+  // are stopped, and starting one again starts its period again. They may be late, but never early
+  // by Now(): some look only a few ms after the moment they wait for, and only once. (Qt's usual
+  // timers may be 5 % early, Qt::PreciseTimer is what is needed there.)
   virtual double Now() const = 0;        // ms, never goes back, goes on while the PC sleeps
   virtual int LocalMinutes() const = 0;  // the time of day, in minutes since midnight
   virtual void StartTimer(TimerId id, int ms) = 0;
@@ -58,7 +60,8 @@ class Platform {
   virtual void MouseMove(int dx, int dy) = 0;
   virtual void MouseWheel(int steps) = 0;      // > 0 = up
 
-  // The presentation and the pointer.
+  // The presentation and the pointer. Where the desktop does not let us see other windows, false
+  // means "cannot tell": the talk timer then has to be started by hand.
   virtual bool PresentationRunning() = 0;
   virtual bool ShowOpen() = 0;     // a slide show is open, wherever the presenter view is
   virtual bool ShowInFront() = 0;  // ... and it is what has the keyboard

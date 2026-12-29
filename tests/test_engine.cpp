@@ -16,6 +16,7 @@ int g_bad = 0;
 // What happened, one word each. The letter in front says what kind of thing it was, so that a
 // test can ask for only what it is about:
 //   k keys and mouse   e effect   c clock   p pointer   v vibration   t told   d drawing, lens   s saved
+//   r connection   u status (tray and settings window)   l live part of the settings window
 struct Journal {
   std::vector<std::pair<char, std::string>> all;
   double now = 100 * 60000., mark = now;
@@ -70,7 +71,8 @@ struct FakePlatform : Platform {
   bool running = false, show = false, front = false, pan = true, ink = false, animations = true;
   bool hidden = false;
   int speed = -1;  // -1 = the user's own
-  std::string clock;
+  std::string clock, clockAt;
+  Settings look, saved;  // as last handed over
 
   double Now() const override { return log.now; }
   int LocalMinutes() const override { return (10 * 60 + int(log.now / 60000) - 100) % 1440; }  // it is 10:00
@@ -131,7 +133,7 @@ struct FakePlatform : Platform {
     speed = -1;
   }
 
-  void SetLook(const Settings&) override {}
+  void SetLook(const Settings& s) override { look = s; }
   void SetEffect(Effect e) override { log.AddAt('e', EffectKey(e)); }
   void Toast(const std::wstring& text) override { log.Add('t', Narrow(text)); }
   void ClearInk() override {
@@ -143,6 +145,7 @@ struct FakePlatform : Platform {
   bool AnimationsOn() override { return animations; }
   // A letter for the look (plain, soon, over, flash), a capital one while the clock is large.
   void ShowClock(const ClockView& v) override {
+    clockAt = std::to_string(v.x) + "," + std::to_string(v.y);
     Clock(std::string(1, (v.big ? "PSOF" : "psof")[int(v.look)]) + Narrow(v.text));
   }
   void HideClock() override { Clock("-"); }
@@ -151,10 +154,13 @@ struct FakePlatform : Platform {
     clock = c;
   }
 
-  void StatusChanged() override {}
-  void LiveChanged() override {}
+  void StatusChanged() override { log.Add('u', "status"); }
+  void LiveChanged() override { log.Add('l', "live"); }
   void Notify(const wchar_t* title, const wchar_t* text) override { log.Add('t', Narrow(title) + "/" + Narrow(text)); }
-  void SaveSettings(const Settings&) override { log.AddAt('s', "saved"); }
+  void SaveSettings(const Settings& s) override {
+    log.AddAt('s', "saved");
+    saved = s;
+  }
 };
 
 // A desk with both remotes connected, factory settings and nothing else going on.
@@ -169,6 +175,22 @@ struct Desk {
     e.Start();
     e.ApplySettings();
     log.all.clear();
+  }
+  // In the end everything is let go and switched off. A timer that still runs then would keep
+  // the app awake for good.
+  ~Desk() {
+    Buttons(SPOTLIGHT_2, 0);
+    Buttons(SPOTLIGHT_1, 0);
+    if (e.TimerRunning()) e.ToggleTimer();
+    if (e.BreathMs() >= 0) e.ToggleBreath();
+    os.running = false;
+    s.alarmAt = -1;
+    s.ownScreen = 1;
+    e.PrefsChanged();
+    Wait(5 * 60000);
+    std::string left;
+    for (const auto& t : os.timers) left += (left.empty() ? "" : " ") + std::to_string(t.first);
+    Same("no timer is left running", left, "");
   }
   void Echoes() {
     while (!os.echo.empty()) {
@@ -221,6 +243,13 @@ struct Desk {
   void Key(Source from, uint16_t vk) {
     e.OnKey(from, vk, true);
     e.OnKey(from, vk, false);
+    Echoes();
+  }
+  void Click(Source from) {
+    PointerReport down, up;
+    down.leftDown = up.leftUp = true;
+    e.OnPointer(from, down);
+    e.OnPointer(from, up);
     Echoes();
   }
   void Changed() {
@@ -410,6 +439,47 @@ void Freezing() {
   m.Is("a hold seen as motion stays, too", "e", "spotlight@20");
   m.Press(S2, BTN_TAP);
   m.Is("... and is ended by a tap", "ek", "none@0");
+  m.Wait(2000);
+  m.Forget();
+  m.Motion(Source::Spotlight2, 50);
+  m.Buttons(S2, BTN_HARD);
+  m.Motion(Source::Spotlight2, 40);
+  m.Buttons(S2, 0);
+  m.Motion(Source::Spotlight2, 20);
+  m.Wait(5000);
+  m.Is("hard press, let go while still moving: that effect stays", "e", "spotlight@20 laser@490");
+  m.Press(S2, BTN_TAP);
+  m.Wait(2000);
+  m.Forget();
+  m.Motion(Source::Spotlight2, 20);
+  m.Wait(2000);
+  m.Is("a short hold leaves nothing", "e", "spotlight@20 none@470");
+  m.Motion(Source::Spotlight2, 50);
+  m.Key(Source::Other, VK_ESCAPE);
+  m.Wait(2000);
+  m.Is("ended just after letting go: it does not come back", "e", "spotlight@20 none@490");
+  m.Motion(Source::Spotlight2, 40);
+  m.Press(S2, BTN_TAP);
+  m.Wait(2000);
+  m.Is("a slow tap that moved the pointer is no hold", "ek", "spotlight@20 none@390 click@390");
+
+  Desk n;  // the light press reported by the remote
+  n.s.freeze = true;
+  n.Changed();
+  auto hard = [&](int lightly) {  // and how long it is still held lightly after that
+    n.Buttons(S2, BTN_SOFT);
+    n.Wait(400);
+    n.Buttons(S2, BTN_SOFT | BTN_HARD);
+    n.Wait(400);
+    n.Buttons(S2, BTN_SOFT);
+    n.Wait(lightly);
+    n.Buttons(S2, 0);
+    n.Wait(5000);
+  };
+  hard(100);
+  n.Is("hard press, let go through the light one: that effect stays", "e", "spotlight@0 laser@400");
+  hard(500);
+  n.Is("... but the light one, if it was held on lightly", "e", "spotlight@0 laser@400 spotlight@980");
 }
 
 void Presses() {
@@ -644,6 +714,27 @@ void Timer() {
   d.Yes("stopped by hand", !d.e.TimerRunning());
 }
 
+void Clock() {
+  printf("time of day on the presenter's screen\n");
+  Desk d;
+  d.s.ownScreen = 2;
+  d.s.clockX = 40;
+  d.s.clockY = 70;
+  d.e.PrefsChanged();
+  d.Is("switched on", "c", "p10:00");
+  d.Same("where it was dragged to", d.os.clockAt, "40,70");
+  d.Wait(120000);
+  d.Is("it goes on", "c", "p10:01 p10:02");
+  d.os.HideClock();
+  d.Forget();
+  d.e.RefreshClock();
+  d.Is("another screen: shown again at once", "c", "p10:02");
+  d.s.ownScreen = 0;
+  d.e.PrefsChanged();
+  d.Is("switched off", "c", "-");
+  d.Yes("... for good", !d.os.timers.count(TIMER_SCREEN));
+}
+
 void Alarm() {
   printf("alarm\n");
   Desk d;
@@ -671,6 +762,46 @@ void Alarm() {
   d.log.now += 30 * 60000;  // asleep
   d.Wait(60000);
   d.Is("the PC slept through it: not late", "vt", "");
+
+  Desk n;
+  n.s.alarmAt = 10 * 60 + 3;
+  n.Changed();
+  n.Wait(7 * 60000);
+  n.s.alarmAt = 10 * 60 + 5;
+  n.Changed();
+  n.Wait(60 * 60000);
+  n.Is("set at 10:07 for 10:05: not today", "vt", "");
+  n.Wait(23 * 60 * 60000.);
+  n.Is("... but tomorrow", "vt", "It is 10:05/The alarm you set in Freelight. two:urgent4 one:urgent4");
+}
+
+void VibrationOff() {
+  printf("vibration switched off\n");
+  Desk d;
+  auto on = [&] { return d.two.cfg.hapticEnabled && d.one.cfg.hapticEnabled; };
+  auto off = [&] { return !d.two.cfg.hapticEnabled && !d.one.cfg.hapticEnabled; };
+  d.s.haptics = HapticMode::Off;
+  d.Changed();
+  d.Yes("off in both remotes", off());
+  d.s.timerOn = true;
+  d.Changed();
+  d.Yes("the talk timer needs it, even before it starts", on());
+  d.Buttons(S2, BTN_HARD);
+  d.Buttons(S2, 0);
+  d.Is("... presses still do not vibrate", "v", "");
+  d.s.timerOn = false;
+  d.Changed();
+  d.Yes("off again", off());
+  d.e.ToggleTimer();
+  d.Wait(10000);
+  d.Yes("on while a timer started by hand is running", on());
+  d.e.ToggleTimer();
+  d.Yes("... and not after that", off());
+  d.e.ToggleBreath();
+  d.Wait(2000);
+  d.Yes("on for the breathing exercise", on());
+  d.e.ToggleBreath();
+  d.Yes("... and not after that either", off());
 }
 
 void Battery() {
@@ -740,6 +871,30 @@ void Breathing() {
   d.Wait(5000);
   d.Press(S2, BTN_ACTION);
   d.Yes("the action button stops it and does not start it again", d.e.BreathMs() < 0);
+  d.e.ToggleBreath();
+  d.s.hapticStrength = 90;
+  d.Changed();
+  d.Wait(1000);
+  d.Is("a new strength is not shown in between", "v", "");
+  d.e.ToggleBreath();
+
+  Desk n;
+  n.s.alarmAt = 10 * 60 + 1;
+  n.s.talkMinutes = 5;
+  n.s.remind1 = 3;
+  n.Changed();
+  n.Wait(59000);
+  n.e.ToggleBreath();
+  n.Wait(20000);
+  n.Is("the alarm ends it", "v", "two:quiet one:quiet two:urgent4 one:urgent4");
+  n.Yes("... for good", n.e.BreathMs() < 0);
+  n.e.ToggleTimer();
+  n.Wait(119000);
+  n.e.ToggleBreath();
+  n.Forget();
+  n.Wait(20000);
+  n.Is("and so does a reminder", "v", "two:quiet one:quiet two:pulses2 one:pulses2");
+  n.Yes("... for good, too", n.e.BreathMs() < 0);
 }
 
 void Pausing() {
@@ -761,6 +916,206 @@ void Pausing() {
   d.e.TogglePause();
   d.Yes("and back", d.two.cfg.divertSoft && d.two.cfg.divertHard);
   d.Is("a button that is held counts again", "e", "spotlight@0");
+}
+
+void SwitchedOn() {
+  printf("effects switched on in Settings\n");
+  Desk d;
+  d.e.Latch(Effect::Laser);
+  d.Wait(60000);
+  d.Is("they stay", "e", "laser@0");
+  d.Key(Source::Other, VK_ESCAPE);
+  d.Is("Esc on any keyboard ends them", "e", "none@0");
+  d.e.Latch(Effect::Laser);
+  d.e.Latch(Effect::Laser);
+  d.Is("the same button in Settings, too", "e", "laser@0 none@0");
+  d.e.Latch(Effect::Magnifier);
+  d.Buttons(S2, BTN_SOFT);
+  d.Wait(100);
+  d.Buttons(S2, 0);
+  d.Is("the highlight button takes over", "e", "magnifier@0 spotlight@0 none@100");
+  d.e.Latch(Effect::Magnifier);
+  d.Buttons(S2, BTN_HARD);
+  d.Wait(100);
+  d.Buttons(S2, 0);
+  d.Is("... also when pressed hard", "e", "magnifier@0 laser@0 none@100");
+}
+
+// With factory settings the remotes send back, next and the click of a tap by themselves, as any
+// keyboard and mouse does. They count all the same.
+void ByItself() {
+  printf("buttons left to the remote\n");
+  Desk d;
+  d.Yes("only holding back is taken over",
+        d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD} && !d.two.cfg.divertTap);
+  d.s.timerOn = true;
+  d.os.running = true;
+  d.Changed();
+  d.Key(Source::Spotlight2, VK_LEFT);
+  d.Yes("back does not start the timer", !d.e.TimerRunning());
+  d.Key(Source::Spotlight2, VK_RIGHT);
+  d.Is("the first Next does", "ckv", "p30:00 two:tick4 one:tick4");
+  auto press = [&](const char* what, Source from, uint16_t vk, LPARAM lit) {
+    const Model m = from == Source::Spotlight1 ? S1 : S2;
+    d.Wait(1000);
+    d.e.ToggleBreath();
+    d.Wait(100);
+    if (vk) d.Key(from, vk);
+    else d.Click(from);
+    const bool good = d.e.BreathMs() < 0 && d.e.RemoteButtons(m) == lit && (d.e.RemoteSeen(m) & lit);
+    d.Wait(300);
+    d.Yes(what, good && !d.e.RemoteButtons(m));
+  };
+  press("Next stops the breathing exercise and lights up", Source::Spotlight2, VK_RIGHT, BTN_NEXT);
+  press("back, too", Source::Spotlight2, VK_LEFT, BTN_BACK);
+  press("a click, too", Source::Spotlight2, 0, BTN_TAP);
+  press("the Spotlight 1: next", Source::Spotlight1, VK_NEXT, BTN_NEXT);
+  press("... back", Source::Spotlight1, VK_PRIOR, BTN_BACK);
+  press("... click", Source::Spotlight1, 0, BTN_TAP);
+  auto low = [&] {
+    d.two.battery = 90;
+    d.Event(S2, PE_BATTERY, 90);
+    d.two.battery = 10;
+    d.Event(S2, PE_BATTERY, 10);
+    d.Forget();
+  };
+  low();
+  d.Key(Source::Spotlight1, VK_RIGHT);
+  d.Is("battery low: not felt in the other remote", "v", "");
+  d.Key(Source::Spotlight2, VK_RIGHT);
+  d.Key(Source::Spotlight2, VK_RIGHT);
+  d.Is("... but in this one, once", "v", "two:pulses3");
+  low();
+  d.Click(Source::Spotlight2);
+  d.Is("... also with a click", "v", "two:pulses3");
+}
+
+// Behind a receiver that carries other devices, too, a key may come from an ordinary keyboard.
+void Receiver() {
+  printf("a receiver with other devices\n");
+  Desk d;
+  d.two.shared = true;
+  d.s.timerOn = d.s.freeze = d.s.centerOnSlide = true;
+  d.Changed();
+  auto freeze = [&] {
+    d.Buttons(S2, BTN_SOFT);
+    d.Wait(400);
+    d.Buttons(S2, 0);
+    d.Wait(5000);
+    if (d.e.BreathMs() < 0) d.e.ToggleBreath();
+    d.Forget();
+  };
+  freeze();
+  d.Key(Source::SharedReceiver, VK_RIGHT);
+  d.Click(Source::SharedReceiver);
+  d.Is("a key and a click mean nothing", "epv", "");
+  d.Yes("... not to breathing, timer and live test either",
+        d.e.BreathMs() >= 0 && !d.e.TimerRunning() && !d.e.RemoteButtons(S2));
+  d.os.running = true;
+  d.Key(Source::SharedReceiver, VK_LEFT);
+  d.Yes("in a presentation: back does nothing", d.e.BreathMs() >= 0 && !d.e.TimerRunning());
+  d.Key(Source::SharedReceiver, VK_RIGHT);
+  d.Yes("... Next starts the timer, whoever sent it", d.e.BreathMs() < 0 && d.e.TimerRunning());
+  d.Is("... and nothing else", "ep", "");
+  d.os.show = true;
+  d.Key(Source::SharedReceiver, VK_RIGHT);
+  d.Is("in a slide show it has turned the slide", "ep", "none@0 visible centre");
+  d.os.show = d.os.running = false;
+  d.two.shared = false;
+  freeze();
+  d.Key(Source::SharedReceiver, VK_RIGHT);
+  d.Is("a receiver of its own: that was the remote", "e", "none@0");
+  d.Yes("... for the rest, too", d.e.BreathMs() < 0 && d.e.RemoteButtons(S2) == BTN_NEXT);
+  d.Wait(1000);
+  d.e.ToggleBreath();
+  d.Click(Source::SharedReceiver);
+  d.Yes("... and with a click", d.e.BreathMs() < 0 && d.e.RemoteButtons(S2) == BTN_TAP);
+
+  d.two.connected = false;
+  d.Wait(20000);
+  d.e.ToggleBreath();
+  d.Forget();
+  d.Motion(Source::SharedReceiver, 1);
+  d.Is("not connected: the remote is looked for", "r", "two:rescan");
+  d.Wait(14900);
+  d.Motion(Source::SharedReceiver, 1);
+  d.Is("a mouse that moves on: not again for 15 s", "r", "");
+  d.Wait(200);
+  d.Motion(Source::SharedReceiver, 1);
+  d.Is("... then it is", "r", "two:rescan");
+  d.Wait(1900);
+  d.Key(Source::SharedReceiver, VK_RIGHT);
+  d.Is("a key: not within 2 s", "r", "");
+  d.Wait(200);
+  d.Key(Source::SharedReceiver, VK_RIGHT);
+  d.Is("... after that it is", "r", "two:rescan");
+  d.Yes("whose key it was is not known then", d.e.BreathMs() >= 0);
+  d.two.paused = true;
+  d.Wait(20000);
+  d.Key(Source::Spotlight2, VK_RIGHT);
+  d.Motion(Source::SharedReceiver, 1);
+  d.Is("not while the diagnostics window has the remote", "r", "");
+}
+
+void Status() {
+  printf("status\n");
+  Desk d;
+  auto is = [&](const char* what, const std::string& want) {
+    d.Same(what, std::to_string(d.e.StatusLevel()) + " " + Narrow(d.e.StatusLine()), want);
+  };
+  d.one.connected = false;
+  d.Event(S1, PE_DISCONNECTED);
+  d.Is("a remote is gone: tray and settings window hear of it", "u", "status");
+  is("over Bluetooth", "1 Spotlight 2 · Bluetooth · battery 85%");
+  d.two.transport = 1;
+  d.two.charging = true;
+  is("over the receiver, charging", "1 Spotlight 2 · USB receiver · battery 85%, charging");
+  d.two.charging = false;
+  d.e.SetOtherApp(L"Logi Options+");
+  is("another program is in the way", "2 Spotlight 2 · USB receiver · battery 85% · Logi Options+ is running");
+  d.e.SetOtherApp(nullptr);
+  d.Event(S2, PE_BATTERY, 85);
+  d.Is("the battery level", "u", "status");
+  d.two.connected = false;
+  d.Event(S2, PE_DISCONNECTED);
+  d.Is("the other one is gone, too", "u", "status");
+  is("no remote", "0 Looking for your Spotlight… press a button on it");
+  d.two.paused = true;
+  is("the diagnostics window has it", "0 Paused: diagnostics window is open");
+  d.two.paused = false;
+  d.two.connected = d.one.connected = true;
+  d.Event(S2, PE_CONNECTED, 2);
+  d.Is("back again", "u", "status");
+  d.e.PrefsChanged();
+  d.Is("the settings have changed", "u", "status");
+  d.e.ToggleTimer();
+  d.Wait(1000);
+  d.Forget();
+  d.Wait(1000);
+  d.Is("a running timer: the settings window follows it", "lu", "live live");
+  d.Wait(59000);
+  d.Is("... the tray only every minute", "u", "status");
+  d.e.ToggleTimer();
+  d.e.ToggleBreath();
+  d.Forget();
+  d.Wait(99);
+  d.Is("the breathing exercise is drawn 30 times a second", "l", "live live live");
+  d.e.ToggleBreath();
+
+  d.Forget();
+  d.Buttons(S2, BTN_SOFT);
+  d.Is("live test: held", "l", "live");
+  d.Buttons(S2, 0);
+  d.Is("let go", "l", "live");
+  d.Key(Source::Spotlight2, VK_RIGHT);
+  d.Is("a key of the remote", "l", "live");
+  d.Wait(1000);
+  d.Is("... goes out again", "l", "live");
+  d.two.fromMotion = true;
+  d.Motion(Source::Spotlight2, 3);
+  d.Is("a hold seen as motion", "l", "live");
+  d.Wait(1000);
+  d.Yes("... goes out, too", !d.Take("l").empty() && !d.e.RemoteButtons(S2));
 }
 
 void Pointer() {
@@ -824,6 +1179,48 @@ void Pointer() {
     d.Key(Source::Other, VK_RIGHT);
     d.Wait(10000);
     d.Is("the magnifier looks again after a slide change", "d", "lens@305 lens@1005 lens@2505");
+    d.Buttons(S2, 0);
+    d.e.Latch(Effect::Magnifier);
+    d.Wait(5000);
+    std::string missed;
+    auto looks = [&](const std::string& what) {
+      d.Wait(10000);
+      if (d.Take("d") != "lens@305 lens@1005 lens@2505") missed += what + " ";
+    };
+    d.Forget();
+    const uint16_t keys[] = {VK_LEFT, VK_RIGHT, VK_PRIOR, VK_NEXT, VK_SPACE, VK_HOME, VK_END,
+                             VK_F5, VK_RETURN, VK_UP, VK_DOWN, 'B', 'W'};
+    for (uint16_t vk : keys) {
+      d.Key(Source::Other, vk);
+      looks(std::to_string(vk));
+    }
+    d.Click(Source::Other);
+    looks("click");
+    d.os.MouseWheel(1);
+    d.Echoes();
+    looks("wheel");
+    d.Same("... and after everything else that changes the screen", missed, "");
+    d.Key(Source::Other, 'X');
+    d.Wait(10000);
+    d.Is("not after any other key", "d", "");
+  }
+  {
+    Desk d;
+    d.os.ink = true;
+    d.Key(Source::Other, VK_RETURN);
+    d.Is("Enter leaves the drawing alone", "d", "");
+    d.os.front = true;
+    d.Key(Source::Other, VK_RETURN);
+    d.Is("... except in a slide show", "d", "wiped");
+    d.os.ink = true;
+    d.s.clearInkOnSlide = false;
+    d.Changed();
+    d.Key(Source::Other, VK_RIGHT);
+    d.Key(Source::Other, VK_RETURN);
+    d.Click(Source::Other);
+    d.Is("it may also stay on the next slide", "d", "");
+    d.Key(Source::Other, VK_ESCAPE);
+    d.Is("... until Esc", "d", "wiped");
   }
   {
     Desk d;
@@ -847,6 +1244,15 @@ void SettingsSaved() {
   d.e.PrefsChanged();
   d.Wait(1000);
   d.Is("saved once things have calmed down", "s", "saved@700");
+  d.Yes("... these settings", d.os.saved.pointerSpeed == 9 && d.os.saved.haptics == HapticMode::EveryPress);
+  d.s.clockX = 33;
+  d.e.SaveSoon();
+  d.Wait(1000);
+  d.Is("the clock was dragged: that is saved, too", "s", "saved@400");
+  d.Yes("... where it is", d.os.saved.clockX == 33);
+  d.s.dimPercent = 50;
+  d.Changed();
+  d.Yes("the effects get their new look", d.os.look.dimPercent == 50);
   d.Buttons(S2, BTN_SOFT);
   d.Buttons(S2, 0);
   d.Is("vibration with every press", "v", "two:tick4");
@@ -854,8 +1260,27 @@ void SettingsSaved() {
   d.Changed();
   d.Wait(1000);
   d.Is("a new strength is felt, only in the remote that has it", "v", "one:pulses1");
+  d.Yes("... the Spotlight 2 is always at its strongest",
+        d.one.cfg.hapticLevel == 90 && d.two.cfg.hapticLevel == 100);
+
+  d.s.model = S1;
+  d.s.keys[S2].act[G_BACK] = KeyAction::BlackScreen;
+  d.Changed();
+  d.Press(S1, BTN_DOUBLETAP);
+  d.e.ToggleTimer();
+  d.Wait(1000);
+  d.Forget();
   d.e.ResetToDefaults();
-  d.Yes("factory settings, but the same page", d.s.pointerSpeed == 4 && d.s.pane == 3 && d.s.welcomed);
+  d.Wait(1000);
+  d.Is("factory settings are saved", "s", "saved@400");
+  d.Yes("... but the same page", d.s.pointerSpeed == 4 && d.s.pane == 3 && d.s.welcomed && d.s.model == S1);
+  d.Yes("... that, too", d.os.saved.pointerSpeed == 4 && d.os.saved.pane == 3 && d.os.saved.model == S1);
+  d.Yes("the remotes have them", d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD} &&
+                                     d.two.cfg.pointerSpeed == 4 && d.one.cfg.hapticLevel == 60);
+  d.Yes("the timer has stopped", !d.e.TimerRunning());
+  d.Forget();
+  d.Buttons(S1, BTN_SOFT);
+  d.Is("and holding shows the usual effect", "e", "spotlight@0");
 }
 
 }  // namespace
@@ -866,12 +1291,18 @@ int main() {
   Freezing();
   Presses();
   Keeping();
+  ByItself();
+  Receiver();
   Timer();
+  Clock();
   Alarm();
+  VibrationOff();
   Battery();
   Breathing();
   Pausing();
+  SwitchedOn();
   Pointer();
+  Status();
   SettingsSaved();
   printf("%s\n", g_bad ? "FAILED" : "PASSED");
   return g_bad ? 1 : 0;
