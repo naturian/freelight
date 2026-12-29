@@ -186,6 +186,9 @@ void SendMouse(DWORD flags, LONG dx = 0, LONG dy = 0, DWORD data = 0) {
   SendInput(1, &in, sizeof in);
 }
 
+// A finger leaving a hard press passes through the light one for up to this long (ms).
+constexpr double kLettingGo = 350;
+
 // How far the remote has to move for one step while back or next is held.
 constexpr int kScrollStep = 60, kVolumeStep = 40, kPanStart = 12;
 
@@ -300,7 +303,14 @@ class App : public UiHost {
   bool Unfreeze();
   void Freeze(Remote& r, Effect e);
   void MotionEnded();
-  Effect LightEffect(const Remote& r) const { return r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light; }
+  // What holding lightly / pressing hard shows: nothing while the real laser does it.
+  bool RealLaser(const Remote& r, int cid) const {
+    return r.model == SPOTLIGHT_2 && s_.physicalLaser && s_.laserKnown && s_.laserSrcCid == cid;
+  }
+  Effect LightEffect(const Remote& r) const {
+    return RealLaser(r, 0x00D8) ? Effect::None : r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light;
+  }
+  Effect HardEffect(const Remote& r) const { return RealLaser(r, 0x01A8) ? Effect::None : s_.keys[r.model].second; }
   void CheckBattery(Remote& r);
   void OnClock();
   void UpdateTimerWindow();
@@ -539,7 +549,10 @@ std::wstring App::StatusLine() {
     t += r.model == SPOTLIGHT_1 ? L"Spotlight 1" : r.p.DeviceName();
     if (!both) t += r.p.Transport() == 2 ? L" · Bluetooth" : Tr(L" · USB receiver", L" · USB-Empfänger");
     const int b = r.p.Battery();
-    if (b < 0) continue;
+    if (b < 0) {  // the Spotlight 1 does not know its level while it charges
+      if (r.p.Charging()) t += both ? Tr(L" (charging)", L" (lädt)") : Tr(L" · charging", L" · lädt");
+      continue;
+    }
     t += both ? L" (" : L" · ";
     t += Tr(L"battery ", L"Akku ") + std::to_wstring(b) + Tr(L"%", L" %");
     if (r.p.Charging()) t += Tr(L", charging", L", lädt");
@@ -658,24 +671,19 @@ void App::OpenDiagnostics() {
 Effect App::Desired() const {
   if (s_.paused) return Effect::None;
   const double now = NowMs();
-  const bool laserOnSoft = s_.physicalLaser && s_.laserKnown && s_.laserSrcCid == 0x00D8;
-  const bool laserOnHard = s_.physicalLaser && s_.laserKnown && s_.laserSrcCid == 0x01A8;
   bool held = false;
   for (const Remote& r : r_) {
-    const KeyPrefs& k = s_.keys[r.model];
-    const bool two = r.model == SPOTLIGHT_2;
-    const Effect light = LightEffect(r);
     Effect e;
     if (r.buttons & BTN_HARD) {
-      e = two && laserOnHard ? Effect::None : k.second;
+      e = HardEffect(r);
     } else if ((r.buttons & BTN_SOFT) || r.MotionLight()) {
       // Letting go of a hard press passes through the light press for a moment.
       // Left to the remote, the light press only counts once motion arrives after that.
-      if (now < r.holdHardUntil || (!(r.buttons & BTN_SOFT) && r.motionUntil - 250 < r.hardUp + 100))
-        e = two && laserOnHard ? Effect::None : k.second;
-      else e = two && laserOnSoft ? Effect::None : light;
+      if (now < r.holdHardUntil || (!(r.buttons & BTN_SOFT) && r.motionUntil - 250 < r.hardUp + kLettingGo))
+        e = HardEffect(r);
+      else e = LightEffect(r);
     } else if (now < r.motionUntil) {
-      e = light;  // HID++ not working: motion means pressed
+      e = LightEffect(r);  // HID++ not working: motion means pressed
     } else {
       continue;
     }
@@ -760,7 +768,9 @@ void App::MotionEnded() {
     const double last = r.motionUntil - 250;
     r.motionUntil = 0;
     // Not after a short tap, and not after a hard press: that left its own effect.
-    if (last - r.heldSince >= 300 && last >= r.hardUp + 100) Freeze(r, LightEffect(r));
+    // And only a hold that was really seen, not the guess for a remote that is not set up yet.
+    if (r.p.Connected() && r.p.LightFromMotion() && last - r.heldSince >= 300 && last >= r.hardUp + kLettingGo)
+      Freeze(r, LightEffect(r));
   }
 }
 
@@ -823,8 +833,8 @@ void App::OnButtons(Remote& r, LPARAM mask) {
   }
   if (up & BTN_HARD) {
     r.hardUp = NowMs();
-    Freeze(r, s_.keys[r.model].second);
-  } else if ((up & BTN_SOFT) && !(mask & highlight) && NowMs() - r.heldSince >= 300 && NowMs() - r.hardUp > 350) {
+    Freeze(r, HardEffect(r));
+  } else if ((up & BTN_SOFT) && !(mask & highlight) && NowMs() - r.heldSince >= 300 && NowMs() - r.hardUp > kLettingGo) {
     Freeze(r, LightEffect(r));
   }
   if (down & BTN_HARD) {
@@ -860,7 +870,7 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
     r.presses.Drop();
     r.swallowTaps = NowMs() + PressLogic::Window(PressLogic::Highlight);
   }
-  if ((down & BTN_TAP) && r.p.LightFromMotion()) r.motionUntil = 0;  // it was no hold after all
+  if ((down & BTN_TAP) && s_.freeze && r.p.LightFromMotion()) r.motionUntil = 0, r.motionBurst = 0;  // it was no hold
   const bool taps = NowMs() >= r.swallowTaps;
   if (taps && (down & BTN_TAP)) press(PressLogic::Highlight, G_TAP, G_TAP2, KeyAction::Default);
   if (down & BTN_BACK) press(PressLogic::Back, G_BACK, G_BACK2, KeyAction::PreviousSlide);
@@ -1514,6 +1524,8 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           r.presses.Drop();
           EndMove(r);
           frozen_ = Effect::None;  // nothing might be left to end it with
+          r.motionUntil = r.holdHardUntil = 0;
+          r.motionBurst = 0;
           [[fallthrough]];
         case PE_CONNECTED:
           UpdateEffect();

@@ -3,71 +3,45 @@
 
 Run from the repository root:  python3 tools/make_icons.py
 """
-import math
 import os
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "res")
 
 LIGHT = (255, 190, 60)
-CORE = (255, 246, 214)
+EDGE = (214, 140, 20)
+INK = (30, 30, 36)
+
+
+def disc_with_arrow(size: int, margin: float, rim: float) -> Image.Image:
+    """A round yellow light with the "next" arrow. Drawn large and scaled down."""
+    k = 8 if size <= 64 else 4
+    s = size * k
+    img = Image.new("RGBA", (s, s), LIGHT + (0,))
+    d = ImageDraw.Draw(img)
+    m = s * margin
+    if rim:  # keeps the edge visible on a light taskbar
+        d.ellipse([m, m, s - 1 - m, s - 1 - m], fill=EDGE + (255,))
+        m += s * rim
+    d.ellipse([m, m, s - 1 - m, s - 1 - m], fill=LIGHT + (255,))
+    # Small sizes get a bolder arrow, or it would turn grey.
+    w = s * (0.15 if size <= 24 else 0.125 if size <= 48 else 0.11)
+    dx, dy, cx, cy = s * 0.115, s * 0.2, s * 0.53, s * 0.5
+    pts = [(cx - dx, cy - dy), (cx + dx, cy), (cx - dx, cy + dy)]
+    d.line(pts, fill=INK + (255,), width=round(w))
+    for x, y in pts:  # round ends and corner
+        d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=INK + (255,))
+    return img.resize((size, size), Image.LANCZOS)
 
 
 def app_icon(size: int) -> Image.Image:
-    s = size * 4  # supersample
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    # rounded-square background with a vertical gradient
-    bg = Image.new("RGBA", (s, s))
-    top, bottom = (40, 44, 56), (16, 18, 24)
-    px = bg.load()
-    for y in range(s):
-        t = y / (s - 1)
-        c = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
-        for x in range(s):
-            px[x, y] = c + (255,)
-    mask = Image.new("L", (s, s), 0)
-    r = int(s * 0.22)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=r, fill=255)
-    img.paste(bg, (0, 0), mask)
-
-    # a beam from the top left onto a pool of light
-    lamp, cx, cy, rx, ry = (s * 0.25, s * 0.17), s * 0.56, s * 0.70, s * 0.29, s * 0.135
-    beam = Image.new("RGBA", (s, s), LIGHT + (0,))
-    bd = ImageDraw.Draw(beam)
-    bd.polygon([lamp, (cx + rx * 0.97, cy - ry * 0.35), (cx - rx * 0.97, cy + ry * 0.35)],
-               fill=LIGHT + (120,))
-    beam = beam.filter(ImageFilter.GaussianBlur(s * 0.008))
-    img = Image.alpha_composite(img, beam)
-    glow = Image.new("RGBA", (s, s), LIGHT + (0,))
-    ImageDraw.Draw(glow).ellipse([cx - rx * 1.2, cy - ry * 1.4, cx + rx * 1.2, cy + ry * 1.4],
-                                 fill=LIGHT + (120,))
-    glow = glow.filter(ImageFilter.GaussianBlur(s * 0.05))
-    img = Image.alpha_composite(img, Image.composite(glow, Image.new("RGBA", (s, s)), mask))
-    d = ImageDraw.Draw(img)
-    d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=LIGHT + (255,))
-    d.ellipse([cx - rx * 0.62, cy - ry * 0.6, cx + rx * 0.62, cy + ry * 0.6], fill=CORE + (255,))
-    r = s * 0.075
-    d.ellipse([lamp[0] - r, lamp[1] - r, lamp[0] + r, lamp[1] + r], fill=CORE + (255,))
-    return img.resize((size, size), Image.LANCZOS)
+    return disc_with_arrow(size, 0.04 if size > 48 else 0.0, 0)
 
 
 def tray_icon(size: int) -> Image.Image:
-    s = size * 8
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    c = s / 2
-    outer = s * 0.46
-    ring = max(s * 0.07, 8)
-    # dark outline keeps it visible on light taskbars
-    d.ellipse([c - outer, c - outer, c + outer, c + outer], fill=(20, 22, 28, 235))
-    inner = outer - ring
-    d.ellipse([c - inner, c - inner, c + inner, c + inner], fill=LIGHT + (255,))
-    core = inner * 0.42
-    d.ellipse([c - core - inner * 0.2, c - core - inner * 0.22, c + core - inner * 0.2,
-               c + core - inner * 0.22], fill=CORE + (255,))
-    return img.resize((size, size), Image.LANCZOS)
+    return disc_with_arrow(size, 0.0, 0.05)
 
 
 def save_ico(path, frames):
