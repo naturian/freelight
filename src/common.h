@@ -40,7 +40,7 @@
 #include <vector>
 
 #define APP_NAME L"Freelight"
-#define APP_VERSION L"1.1.0"
+#define APP_VERSION L"1.2.0"
 #define APP_MAIN_CLASS L"FreelightMainWindow"
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -68,6 +68,12 @@ enum : UINT {
 // Marks key presses that Freelight sends, so that its own window can ignore them.
 constexpr ULONG_PTR FREELIGHT_KEY = 0x46524545;
 
+// Keys that share their scan code with the number pad and need the "extended" mark.
+inline bool IsExtendedKey(WORD vk) {
+  return (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE || vk == VK_DIVIDE ||
+         vk == VK_NUMLOCK || vk == VK_SNAPSHOT || vk == VK_APPS || (vk >= VK_BROWSER_BACK && vk <= VK_LAUNCH_APP2);
+}
+
 // The two remotes Freelight knows. They can be used at the same time.
 enum Model : int { SPOTLIGHT_2 = 0, SPOTLIGHT_1 = 1, MODEL_COUNT = 2 };
 
@@ -77,6 +83,7 @@ enum PresenterEvent : WPARAM {
   PE_CONNECTED,        // lParam = transport (1 = Bolt receiver, 2 = Bluetooth)
   PE_DISCONNECTED,
   PE_BATTERY,          // lParam = percent (0..100) | (charging << 8)
+  PE_MOVE,             // back or next is held and the remote moves: MAKELPARAM(dx, dy), signed
   PE_STATUS,           // status text changed (read with Presenter::StatusText)
 };
 

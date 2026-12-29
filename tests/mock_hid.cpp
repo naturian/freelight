@@ -41,6 +41,8 @@ bool forceReporting = false;  // switched on with 0x19C0 function 6 (button, 3)
 uint16_t hardAs = 0x01A8;  // the control the remote reports for a hard press
 bool needsDefaultForce = false;  // hard press only fires once the force is at most default
 int deliberateDrops = 0;
+uint8_t speed = 0x14;
+std::set<uint16_t> held;
 const uint8_t kSlot = 2;     // the Spotlight's pairing slot on the receiver
 const uint8_t kOtherSlot = 1;  // another Logitech device (a mouse) on the same receiver
 std::atomic<int> opens{0};
@@ -51,13 +53,13 @@ struct Feat {
 };
 const Feat kFeats[] = {{0, 0x0000}, {1, 0x0001}, {2, 0x0003}, {3, 0x0005}, {9, 0x1004},
                        {11, 0x1B04}, {12, 0x1814}, {13, 0x1815}, {17, 0x1A01}, {20, 0x19B0},
-                       {21, 0x1D4B}, {22, 0x19C0}, {27, 0x18A1}};
+                       {21, 0x1D4B}, {22, 0x19C0}, {24, 0x2205}, {27, 0x18A1}};
 struct Ctl {
   uint16_t cid, flags;
   uint8_t group, gmask;
 };
 const Ctl kCtls[] = {{0x00D8, 0x0130, 1, 0x02}, {0x01A8, 0x0130, 1, 0x02}, {0x00D9, 0x0030, 0, 0},
-                     {0x00DA, 0x0030, 0, 0},    {0x00DB, 0x0030, 0, 0},    {0x00DC, 0x0030, 0, 0},
+                     {0x00DA, 0x0730, 0, 0},    {0x00DB, 0x0030, 0, 0},    {0x00DC, 0x0730, 0, 0},
                      {0x01B0, 0x0030, 0, 0},    {0x00FB, 0x00A0, 2, 0},    {0x00FC, 0x00A0, 2, 0}};
 // The Spotlight 1, as read from a real one.
 const Feat kFeats1[] = {{0, 0x0000}, {1, 0x0001}, {2, 0x0003}, {3, 0x0005}, {4, 0x1D4B}, {6, 0x1000},
@@ -191,6 +193,12 @@ void Handle(const uint8_t* q) {
     case 0x1004:
       if (fn == 1) Reply(q, {83, 4, 0});
       return;
+    case 0x2205:
+      if (fn == 1) {
+        if (p[0] < 0x10 || p[0] > 0x19) return Error(q, 2);
+        speed = p[0];
+      }
+      return Reply(q, {speed});
     case 0x19B0:
       if (fn == 0) Reply(q, {0, 0, 0, 0, 0x00, 0x00, 0x40, 0xBF});
       else Reply(q, {});
@@ -266,11 +274,30 @@ void PressButtons(std::initializer_list<uint16_t> cids) {
   r[2] = one ? 7 : 11;
   r[3] = quirky ? 0x05 : 0x00;
   size_t i = 4;
+  {
+    std::lock_guard<std::mutex> lk(m);
+    held = cids;
+  }
   for (uint16_t c : cids) {
     r[i++] = uint8_t(c >> 8);
     r[i++] = uint8_t(c);
   }
   Push(r);
+}
+
+void Move(int dx, int dy) {
+  {
+    std::lock_guard<std::mutex> lk(m);
+    bool raw = false;
+    for (uint16_t c : held) raw |= (reporting[c] & 0x11) == 0x11;
+    if (!raw) return;
+  }
+  Push({0x11, uint8_t(receiver ? Slot() : 1), uint8_t(one ? 7 : 11), 0x10, uint8_t(dx >> 8), uint8_t(dx),
+        uint8_t(dy >> 8), uint8_t(dy), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+}
+int SpeedValue() {
+  std::lock_guard<std::mutex> lk(m);
+  return speed;
 }
 
 void Press(int force) {
@@ -334,6 +361,7 @@ void ForgetSetup() {
   lastFlags.clear();
   forceReporting = false;
   forceCur = kForceUnset;
+  speed = 0x14;
 }
 
 void AnnounceReconnect() {

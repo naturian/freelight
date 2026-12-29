@@ -66,6 +66,14 @@ class TalkTimer {
   double start_ = 0, last_ = 0, seen_ = 0;
 };
 
+// Has the clock reached "alarm" since the last look? All in minutes since midnight. After a
+// longer gap (the PC slept) the moment has passed, and vibrating late would only confuse.
+inline bool ClockReached(int last, int now, int alarm) {
+  if (alarm < 0) return false;
+  const int gone = (now - last + 1440) % 1440, until = (alarm - last + 1440) % 1440;
+  return gone > 0 && gone <= 10 && until > 0 && until <= gone;
+}
+
 // A short lead-in, then six slow breaths: 4 s in, 2 s hold, 6 s out. 75 seconds in all.
 struct Breath {
   enum Phase { Ready = 0, In, Hold, Out, Done };

@@ -14,7 +14,10 @@ enum class KeyAction : int {
   HoldSpotlight, HoldSquarelight, HoldMagnifier, HoldLaser, HoldDraw,
   PreviousSlide, NextSlide, FirstSlide, LastSlide, StartShow, ContinueShow, EndShow,
   BlackScreen, WhiteScreen, NextEffect, ClearDrawing, RestartTimer, Breathe,
-  VolumeUp, VolumeDown, Mute, PlayPause, Count
+  VolumeUp, VolumeDown, Mute, PlayPause,
+  PageBack, PageForward,             // held back / next only: page on until it is let go
+  MoveScroll, MoveVolume, MovePan,   // held back / next only: hold and move the remote
+  Custom, Count                      // Custom: the key combination in KeyPrefs::chord
 };
 
 // Every press that can be given an action. The highlight button shows its effect while held.
@@ -23,6 +26,11 @@ enum Gesture : int {
   G_ACTION, G_ACTION2,  // Spotlight 2 only
   G_COUNT
 };
+inline bool IsHold(int g) { return g == G_BACK_HOLD || g == G_NEXT_HOLD; }
+inline bool IsMove(KeyAction a) { return a >= KeyAction::MoveScroll && a <= KeyAction::MovePan; }
+// A key combination: the virtual key, plus these.
+enum : uint16_t { CHORD_CTRL = 0x100, CHORD_ALT = 0x200, CHORD_SHIFT = 0x400 };
+std::wstring ChordName(uint16_t chord);  // "Ctrl + Shift + F5", in the interface language
 inline bool IsShortPress(int g) { return g == G_TAP || g == G_BACK || g == G_NEXT || g == G_ACTION; }
 
 // The effect an action chooses for holding the highlight button (None for every other action).
@@ -34,12 +42,15 @@ inline Effect HoldEffect(KeyAction a) {
 const wchar_t* ActionLabel(Gesture g, KeyAction a);
 // False for actions that would only repeat what Default already does for this press.
 bool ActionOffered(Gesture g, KeyAction a);
+struct KeyPrefs;
+std::wstring ActionText(const KeyPrefs& k, Gesture g);  // what this press is set to do
 
 // What the buttons of one remote do.
 struct KeyPrefs {
   Effect light = Effect::Spotlight;  // highlight held (Spotlight 2: lightly)
   Effect second = Effect::Laser;     // highlight pressed hard (Spotlight 2 only)
   KeyAction act[G_COUNT] = {};
+  uint16_t chord[G_COUNT] = {};      // for KeyAction::Custom
 };
 
 struct Settings {
@@ -66,6 +77,10 @@ struct Settings {
   // Behaviour.
   bool hideCursor = true;
   bool recenter = true;
+  bool centerOnSlide = false;  // put the pointer in the middle when the slide changes
+  bool freeze = false;         // the effect stays where it is after letting go
+  int pointerSpeed = 4;        // 0..9, 4 = as delivered
+  bool batteryAlarm = true;    // vibrate when the battery runs low
   bool clearInkOnSlide = true;
   HapticMode haptics = HapticMode::HardPress;
   int hapticStrength = 60;  // 0..100
@@ -75,6 +90,8 @@ struct Settings {
   int talkMinutes = 30;     // 1..120
   int remind1 = 5;          // minutes before the end, 0..30, 0 = off
   int remind2 = 0;
+  int alarmAt = -1;         // vibrate at this time of day once (minutes since midnight), -1 = off
+  int ownScreen = 1;        // with two screens, on the one without the show: 0 nothing, 1 timer, 2 clock
 
   // Real laser (found by the laser finder in diagnostics).
   bool physicalLaser = false;

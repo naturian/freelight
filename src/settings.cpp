@@ -15,7 +15,8 @@ static const char* kActionKeys[] = {"default", "nothing", "click", "spotlight", 
                                     "laser", "draw", "previousslide", "nextslide", "firstslide",
                                     "lastslide", "startshow", "continueshow", "endshow", "black",
                                     "white", "nexteffect", "cleardrawing", "restarttimer", "breathe", "volumeup", "volumedown",
-                                    "mute", "playpause"};
+                                    "mute", "playpause", "pageback", "pageforward", "movescroll", "movevolume",
+                                    "movepan", "custom"};
 static_assert(sizeof kActionKeys / sizeof kActionKeys[0] == size_t(KeyAction::Count), "");
 static const wchar_t* kGestureKeys[] = {L"Tap", L"TapDouble", L"Back", L"BackDouble", L"BackHold",
                                         L"Next", L"NextDouble", L"NextHold", L"Action", L"ActionDouble"};
@@ -55,15 +56,47 @@ const wchar_t* ActionLabel(Gesture g, KeyAction a) {
     case KeyAction::VolumeDown: return Tr(L"Volume down", L"Leiser");
     case KeyAction::Mute: return Tr(L"Mute", L"Ton aus/an");
     case KeyAction::PlayPause: return Tr(L"Play or pause", L"Wiedergabe/Pause");
+    case KeyAction::PageBack: return Tr(L"Keep paging back", L"Schnell zurückblättern");
+    case KeyAction::PageForward: return Tr(L"Keep paging on", L"Schnell weiterblättern");
+    case KeyAction::MoveScroll: return Tr(L"Move to scroll", L"Bewegen: Scrollen");
+    case KeyAction::MoveVolume: return Tr(L"Move for volume", L"Bewegen: Lautstärke");
+    case KeyAction::MovePan: return Tr(L"Move to pan", L"Bewegen: Schwenken");
+    case KeyAction::Custom: return Tr(L"Own key…", L"Eigene Taste …");
     default: return L"?";
   }
 }
+std::wstring ChordName(uint16_t chord) {
+  std::wstring t;
+  if (chord & CHORD_CTRL) t += Tr(L"Ctrl + ", L"Strg + ");
+  if (chord & CHORD_ALT) t += L"Alt + ";
+  if (chord & CHORD_SHIFT) t += Tr(L"Shift + ", L"Umschalt + ");
+  const UINT vk = chord & 0xFF;
+  LONG scan = LONG(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC)) << 16;
+  if (IsExtendedKey(WORD(vk))) scan |= 1 << 24;
+  wchar_t name[64] = {};
+  const wchar_t* media = vk == VK_VOLUME_MUTE ? Tr(L"Mute", L"Ton aus") : vk == VK_VOLUME_DOWN ? Tr(L"Volume down", L"Leiser")
+                         : vk == VK_VOLUME_UP ? Tr(L"Volume up", L"Lauter") : nullptr;
+  if (media) t += media;
+  else if (scan && GetKeyNameTextW(scan, name, 64) > 0) t += name;
+  else t += Tr(L"Key ", L"Taste ") + std::to_wstring(vk);
+  return t;
+}
+
+std::wstring ActionText(const KeyPrefs& k, Gesture g) {
+  return k.act[g] == KeyAction::Custom ? ChordName(k.chord[g]) : ActionLabel(g, k.act[g]);
+}
+
 bool ActionOffered(Gesture g, KeyAction a) {
   switch (a) {
     case KeyAction::Nothing: return IsShortPress(g);  // elsewhere Default already is "nothing"
     case KeyAction::MouseClick: return g != G_TAP;
     case KeyAction::PreviousSlide: return g != G_BACK;
     case KeyAction::NextSlide: return g != G_NEXT;
+    case KeyAction::PageBack:
+    case KeyAction::PageForward:
+    case KeyAction::MoveScroll:
+    case KeyAction::MoveVolume:
+    case KeyAction::MovePan: return IsHold(g);
     default: return true;
   }
 }
@@ -135,6 +168,7 @@ void Settings::Load() {
       const KeyAction fallback =
           g == G_ACTION2 && number >= 0 ? old[Clamp(number, 0, 3)] : dk.act[g];
       k.act[g] = action(kGestureKeys[g], fallback);
+      k.chord[g] = uint16_t(GetInt(sec, (std::wstring(kGestureKeys[g]) + L"Key").c_str(), 0, p));
     }
   }
   model = Clamp(GetInt(L"Behaviour", L"SettingsRemote", 0, p), 0, MODEL_COUNT - 1);
@@ -155,6 +189,10 @@ void Settings::Load() {
 
   hideCursor = GetInt(L"Behaviour", L"HideCursor", d.hideCursor, p) != 0;
   recenter = GetInt(L"Behaviour", L"StartFromCentre", d.recenter, p) != 0;
+  centerOnSlide = GetInt(L"Behaviour", L"CentreOnSlideChange", d.centerOnSlide, p) != 0;
+  freeze = GetInt(L"Behaviour", L"FreezeEffect", d.freeze, p) != 0;
+  pointerSpeed = GetInt(L"Behaviour", L"PointerSpeed", d.pointerSpeed, p);
+  batteryAlarm = GetInt(L"Behaviour", L"BatteryAlarm", d.batteryAlarm, p) != 0;
   clearInkOnSlide = GetInt(L"Behaviour", L"ClearDrawingOnSlideChange", d.clearInkOnSlide, p) != 0;
   haptics = HapticMode(GetInt(L"Behaviour", L"Vibration", int(d.haptics), p));
   hapticStrength = GetInt(L"Behaviour", L"VibrationStrength", d.hapticStrength, p);
@@ -166,6 +204,8 @@ void Settings::Load() {
   talkMinutes = GetInt(L"Talk", L"Minutes", d.talkMinutes, p);
   remind1 = GetInt(L"Talk", L"Reminder1", d.remind1, p);
   remind2 = GetInt(L"Talk", L"Reminder2", d.remind2, p);
+  alarmAt = GetInt(L"Talk", L"AlarmAt", d.alarmAt, p);
+  ownScreen = GetInt(L"Talk", L"OwnScreen", d.ownScreen, p);
 
   physicalLaser = GetInt(L"Laser", L"Enabled", 0, p) != 0;
   laserKnown = GetInt(L"Laser", L"Found", 0, p) != 0;
@@ -179,6 +219,11 @@ void Settings::Sanitize() {
   for (KeyPrefs& k : keys) {
     if (!validEffect(k.light)) k.light = Effect::Spotlight;
     if (!validEffect(k.second)) k.second = Effect::Laser;
+    for (int g = 0; g < G_COUNT; ++g) {
+      if (k.act[g] == KeyAction::Custom && !(k.chord[g] & 0xFF)) k.act[g] = KeyAction::Default;
+      if (!ActionOffered(Gesture(g), k.act[g]) && (IsMove(k.act[g]) || k.act[g] == KeyAction::PageBack || k.act[g] == KeyAction::PageForward))
+        k.act[g] = KeyAction::Default;
+    }
   }
   pressure = Clamp(pressure, 0, 3);
   if (hardCid < 0 || hardCid > 0xFFFF || hardCid == 0x00D8 || hardCid == 0x01A8) hardCid = 0;
@@ -195,6 +240,9 @@ void Settings::Sanitize() {
   talkMinutes = Clamp(talkMinutes, 1, 120);
   remind1 = Clamp(remind1, 0, 30);
   remind2 = Clamp(remind2, 0, 30);
+  if (alarmAt < 0 || alarmAt > 1439) alarmAt = -1;
+  ownScreen = Clamp(ownScreen, 0, 2);
+  pointerSpeed = Clamp(pointerSpeed, 0, 9);
   if (!laserKnown) physicalLaser = false;
 }
 
@@ -207,6 +255,7 @@ void Settings::Save() const {
     PutStr(sec, L"LightPress", EffectKey(k.light), p);
     PutStr(sec, L"HardPress", EffectKey(k.second), p);
     for (int g = 0; g < G_COUNT; ++g) PutStr(sec, kGestureKeys[g], kActionKeys[int(k.act[g])], p);
+    for (int g = 0; g < G_COUNT; ++g) PutInt(sec, (std::wstring(kGestureKeys[g]) + L"Key").c_str(), k.chord[g], p);
   }
   PutInt(L"Behaviour", L"SettingsRemote", model, p);
   PutInt(L"Buttons", L"HardPressLevel", pressure, p);
@@ -226,6 +275,10 @@ void Settings::Save() const {
 
   PutInt(L"Behaviour", L"HideCursor", hideCursor, p);
   PutInt(L"Behaviour", L"StartFromCentre", recenter, p);
+  PutInt(L"Behaviour", L"CentreOnSlideChange", centerOnSlide, p);
+  PutInt(L"Behaviour", L"FreezeEffect", freeze, p);
+  PutInt(L"Behaviour", L"PointerSpeed", pointerSpeed, p);
+  PutInt(L"Behaviour", L"BatteryAlarm", batteryAlarm, p);
   PutInt(L"Behaviour", L"ClearDrawingOnSlideChange", clearInkOnSlide, p);
   PutInt(L"Behaviour", L"Vibration", int(haptics), p);
   PutInt(L"Behaviour", L"VibrationStrength", hapticStrength, p);
@@ -237,6 +290,8 @@ void Settings::Save() const {
   PutInt(L"Talk", L"Minutes", talkMinutes, p);
   PutInt(L"Talk", L"Reminder1", remind1, p);
   PutInt(L"Talk", L"Reminder2", remind2, p);
+  PutInt(L"Talk", L"AlarmAt", alarmAt, p);
+  PutInt(L"Talk", L"OwnScreen", ownScreen, p);
 
   PutInt(L"Laser", L"Enabled", physicalLaser, p);
   PutInt(L"Laser", L"Found", laserKnown, p);

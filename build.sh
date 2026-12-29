@@ -36,7 +36,7 @@ if [ "${1:-}" = "test" ]; then
   echo "built build/test_diag.exe"
   "$CXX" -std=c++17 -O1 tests/test_nav.cpp -o build/test_nav.exe -static
   "$CXX" -std=c++17 -O1 -municode -DUNICODE -D_UNICODE -DFREELIGHT_UI_PREVIEW tests/ui_preview.cpp \
-    src/ui.cpp src/settings.cpp src/log.cpp build/res.o -o build/ui_preview.exe -static $LIBS
+    src/ui.cpp src/timerwin.cpp src/settings.cpp src/log.cpp build/res.o -o build/ui_preview.exe -static $LIBS
   echo "built build/test_nav.exe and build/ui_preview.exe"
 fi
 

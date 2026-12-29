@@ -59,6 +59,12 @@ int main() {
   t = fresh; t.Start(0, false); run(0, 60 * M, false); is("by hand without a presentation", "R25 E30 G40 ");
   t = fresh; t.Start(0, false); run(0, 5 * M, false); run(5 * M, 20 * M); next(20 * M); run(20 * M, 40 * M, false);
   is("by hand before the presentation: ends with it", "- G23 ");
+  for (auto c : {std::make_pair(889, 890), {890, 890}, {890, 891}, {880, 889}, {600, 890}, {889, 895}})
+    log += ClockReached(c.first, c.second, 890) ? "1" : "0";
+  log += ClockReached(1439, 0, 0) ? "1" : "0";
+  log += ClockReached(1438, 2, 1439) ? "1" : "0";
+  log += ClockReached(10, 11, -1) ? "1 " : "0 ";
+  is("alarm at 14:50: on time, only once, not after a long sleep, past midnight", "100001110 ");
   // breathing: phases in order, and never a jump in size
   float size = 0, jump = 0;
   int last = -1;

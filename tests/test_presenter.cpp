@@ -161,6 +161,35 @@ int main(int argc, char** argv) {
     }
     CHECK(buzz == 1);
     CHECK(again == 0);  // set up once, not over and over
+    printf("pointer speed, and motion while back is held\n");
+    CHECK(s.HasPointerSpeed() && mock::SpeedValue() == 0x14);
+    auto moved = [&](int dx, int dy) {
+      g_events.clear();
+      mock::PressButtons({0x00DC});
+      mock::Move(dx, dy);
+      Pump(150);
+      mock::PressButtons({});
+      Pump(100);
+      for (auto& e : g_events)
+        if (e.first == (PE_MOVE | tag)) return int(short(LOWORD(e.second))) == dx && int(short(HIWORD(e.second))) == dy;
+      return false;
+    };
+    CHECK(!moved(5, -7));
+    sc.pointerSpeed = 7;
+    sc.moveKeys = {0x00DC};
+    s.Configure(sc);
+    Pump(500);
+    CHECK(mock::SpeedValue() == 0x17);
+    CHECK(Rep(0x00DC) == 0x99 && Rep(0x00D8) == 1);  // raw XY for back only
+    CHECK(moved(5, -7) && moved(-300, 12));
+    mock::ForgetSetup();  // switched off and on again
+    mock::AnnounceReconnect();
+    Pump(1500);
+    CHECK(mock::SpeedValue() == 0x17 && Rep(0x00DC) == 0x99 && moved(1, 1));
+    sc.moveKeys.clear();
+    s.Configure(sc);
+    Pump(500);
+    CHECK(Rep(0x00DC) == 1 && !moved(5, -7));
     printf("settings changed while the remote is out of range\n");
     mock::SetOutOfRange(true);
     sc.divertKeys = {0x00DA};  // next held is new, back held is given up

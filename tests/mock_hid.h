@@ -17,6 +17,8 @@ void PressButtons(std::initializer_list<uint16_t> cids);
 // Press the highlight button with some force (0 = let go). The remote reports the hard
 // press only if it is set up to and the force reaches its force-sensing threshold.
 void Press(int force);
+void Move(int dx, int dy);  // the remote moves while a button with raw XY is held
+int SpeedValue();         // pointer speed as last set
 int ForceValue();         // the remote's current force-sensing threshold
 void SetHardAs(uint16_t cid);  // the remote reports the hard press as this control
 // Start with this force value; with needsDefault the hard press only fires once the value

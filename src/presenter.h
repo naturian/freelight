@@ -26,6 +26,8 @@ class Presenter {
     bool divertTap = false;     // short taps on the highlight button are reported to us
     bool holdFromMotion = false;  // no hard press: leave the hold to the remote all the same
     std::set<uint16_t> divertKeys;  // back / next, short or held, that have an action
+    std::set<uint16_t> moveKeys;    // ... of these, held ones that also report motion (PE_MOVE)
+    int pointerSpeed = hidpp::kSpeedDefault;  // 0..9
     bool laserOn = false;
     uint16_t laserSrc = 0, laserDst = 0;
     bool hapticEnabled = true;
@@ -38,7 +40,8 @@ class Presenter {
              holdFromMotion == o.holdFromMotion && divertKeys == o.divertKeys && laserOn == o.laserOn && laserSrc == o.laserSrc &&
              laserDst == o.laserDst && hapticEnabled == o.hapticEnabled &&
              hapticLevel == o.hapticLevel && pressure == o.pressure && hardCid == o.hardCid &&
-             lightFromMotion == o.lightFromMotion;
+             lightFromMotion == o.lightFromMotion && moveKeys == o.moveKeys &&
+             pointerSpeed == o.pointerSpeed;
     }
   };
 
@@ -61,6 +64,7 @@ class Presenter {
   bool Charging() const { return charging_.load(); }
   bool HasHaptics() const { return hasHaptics_.load(); }
   bool HasActionButton() const { return hasAction_.load(); }
+  bool HasPointerSpeed() const { return hasSpeed_.load(); }
   bool HasPressure() const { return hasPressure_.load(); }  // force needed is adjustable
   // True while the light press is left to the remote: the app treats the remote moving the
   // pointer as "light press held".
@@ -78,7 +82,8 @@ class Presenter {
   void ApplyConfig(bool deviceForgot);
   void RestoreDevice();
   void QuickCheck();
-  uint8_t DivertFlags(uint16_t cid, bool on) const;
+  uint8_t DivertFlags(uint16_t cid, bool on, bool motion = false) const;
+  void ApplySpeed(int level);
   void ReadForceButtons();
   bool EnableForceButtons();  // false = could not be delivered, try again
   void ApplyPressure(int level, bool always);
@@ -108,6 +113,8 @@ class Presenter {
   std::unique_ptr<hidpp::Device> dev_;
   std::vector<hidpp::Control> controls_;
   std::set<uint16_t> diverted_;
+  std::set<uint16_t> moving_;  // diverted ones that report motion as well
+  int speedApplied_ = -1;
   std::set<uint16_t> unsupported_;  // controls the remote said it does not have
   bool laserApplied_ = false;
   uint16_t laserAppliedSrc_ = 0;
@@ -133,7 +140,7 @@ class Presenter {
 
   // read from reader threads
   std::atomic<uint8_t> devIdx_{0xFF}, idxReprog_{0}, idxHaptic_{0}, idxBattery_{0},
-      idxWireless_{0}, idxForce_{0}, idxVibrate_{0};
+      idxWireless_{0}, idxForce_{0}, idxVibrate_{0}, idxSpeed_{0};
   std::atomic<bool> viaReceiver_{false}, unifiedBattery_{true};
   std::atomic<LPARAM> buttons_{0};
   std::atomic<uint16_t> hardCid_{0};  // extra control that means "hard press" (finder)
@@ -142,6 +149,6 @@ class Presenter {
   // status
   std::atomic<bool> lightFromMotion_{false}, receiverShared_{false};
   std::atomic<bool> connected_{false}, charging_{false}, hasHaptics_{false}, hasAction_{false},
-      hasPressure_{false}, paused_{false};
+      hasPressure_{false}, hasSpeed_{false}, paused_{false};
   std::atomic<int> transport_{0}, battery_{-1};
 };

@@ -9,9 +9,11 @@ using std::max;
 using std::min;
 }
 #include "../src/ui.h"
+#include "../src/timerwin.h"
 #include <gdiplus.h>
 
 void UiPreviewKey(int k);
+void UiPreviewCapture(int gesture);
 HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark);
 
 struct FakeHost : UiHost {
@@ -35,6 +37,7 @@ struct FakeHost : UiHost {
   void Preview(Effect) override {}
   void OpenDiagnostics() override {}
   bool HasActionButton(Model m) override { return connected && m == SPOTLIGHT_2; }
+  bool HasPointerSpeed() override { return connected; }
   bool HasPressure(Model m) override { return connected && m == SPOTLIGHT_2; }
   LPARAM RemoteButtons(Model) override { return now; }
   LPARAM RemoteSeen(Model) override { return seen; }
@@ -86,7 +89,7 @@ static void TestInput(FakeHost& host) {
   press(350, 380);
   release(700, 20);  // let go somewhere else: nothing happens
   CHECK(s.keys[0].second == Effect::Squarelight);
-  click(290, 94);
+  click(202, 94);
   CHECK(s.pane == 1);
   click(100, 170);
   press(322, 300);  // first slider, far left ... far right
@@ -99,21 +102,23 @@ static void TestInput(FakeHost& host) {
   CHECK(host.tried == int(Effect::Spotlight));
   click(290, 501);
   CHECK(s.spotRadius == Settings().spotRadius);
-  click(380, 94);
-  CHECK(s.pane == 2);
+  click(439, 94);
+  CHECK(s.pane == 3);
   click(690, 190);
   CHECK(s.timerOn);
   click(690, 380);
   CHECK(host.timer);
-  click(690, 538);
+  click(690, 585);
   CHECK(host.breath >= 0);
-  click(690, 538);
+  click(690, 585);
   CHECK(host.breath < 0);
-  click(522, 94);
-  CHECK(s.pane == 3);
-  click(690, 190);
-  CHECK(!s.hideCursor);
-  click(680, 614);
+  click(321, 94);
+  CHECK(s.pane == 2);
+  click(690, 240);
+  CHECK(!s.recenter);
+  click(558, 94);
+  CHECK(s.pane == 4);
+  click(680, 561);
   CHECK(host.resets == 1);
   printf("Spotlight 1\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
@@ -132,6 +137,27 @@ static void TestInput(FakeHost& host) {
   CHECK(s.keys[0].act[G_BACK_HOLD] == KeyAction::FirstSlide);
   click(153, 144);
   CHECK(s.model == SPOTLIGHT_2);
+  printf("own key\n");
+  UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
+  s = Settings();
+  UiPreviewCapture(G_NEXT_HOLD);
+  key(VK_CONTROL);  // waits for the key itself
+  CHECK(s.keys[0].act[G_NEXT_HOLD] == KeyAction::Default);
+  key(VK_F9);
+  CHECK(s.keys[0].act[G_NEXT_HOLD] == KeyAction::Custom && s.keys[0].chord[G_NEXT_HOLD] == VK_F9);
+  UiPreviewCapture(G_NEXT_HOLD);
+  key(VK_ESCAPE);  // given up: stays as it was, and the window stays open
+  CHECK(IsWindow(h) && s.keys[0].chord[G_NEXT_HOLD] == VK_F9);
+  UiPreviewCapture(G_BACK);
+  click(202, 94);  // another page: no longer waiting
+  key(VK_F8);
+  CHECK(s.keys[0].act[G_BACK] == KeyAction::Default);
+  s.keys[0].act[G_TAP] = KeyAction::MoveScroll;  // makes no sense for a short press
+  s.keys[0].act[G_NEXT] = KeyAction::Custom;     // without a key
+  s.alarmAt = 5000;
+  s.Sanitize();
+  CHECK(s.keys[0].act[G_TAP] == KeyAction::Default && s.keys[0].act[G_NEXT] == KeyAction::Default && s.alarmAt == -1);
+  CHECK(ChordName(CHORD_CTRL | CHORD_SHIFT | VK_F5) == L"Strg + Umschalt + F5");
   printf("only one remote connected\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
   s = Settings();
@@ -190,12 +216,17 @@ static void TestInput(FakeHost& host) {
   key(VK_TAB);
   key(VK_RIGHT);
   key(VK_RIGHT);
+  CHECK(s.pane == 2);
+  key(VK_TAB);
   key(VK_RIGHT);
-  CHECK(s.pane == 3);
+  CHECK(s.pointerSpeed == 5);
   key(VK_TAB);
   key(VK_SPACE);
-  CHECK(!s.hideCursor);
-  for (int p = 0; p < 5; ++p) {  // every pane: tab through everything, both languages
+  CHECK(!s.recenter);
+  key(VK_TAB);
+  key(VK_SPACE);
+  CHECK(s.centerOnSlide);
+  for (int p = 0; p < 6; ++p) {  // every pane: tab through everything, both languages
     UiPreviewSetup(p, Effect(1 + p % 5), 192, false, true);
     g_german = p & 1;
     for (int i = 0; i < 20; ++i) {
@@ -227,12 +258,29 @@ static void Save(HWND h, const std::wstring& file) {
   ReleaseDC(nullptr, sdc);
 }
 
+// The clock on the presenter's screen, in its three looks and with a long text.
+static void SaveTimers(const std::wstring& file) {
+  Gdiplus::Bitmap b(560, 340, PixelFormat32bppARGB);
+  Gdiplus::Graphics g(&b);
+  g.Clear(Gdiplus::Color(255, 90, 110, 130));
+  const wchar_t* texts[] = {L"24:59", L"4:12", L"+1:08", L"+125:30"};
+  for (int i = 0; i < 4; ++i) {
+    g.ResetTransform();
+    g.TranslateTransform(20.f + (i % 2) * 270.f, 30.f + (i / 2) * 150.f);
+    DrawTimer(g, 252, 96, texts[i], TimerWindow::Look(i > 2 ? 2 : i));
+  }
+  CLSID png;
+  CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
+  b.Save(file.c_str(), &png, nullptr);
+}
+
 int wmain(int argc, wchar_t** argv) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   const std::wstring dir = argc > 1 ? argv[1] : L".";
   ULONG_PTR tok;
   Gdiplus::GdiplusStartupInput in;
   Gdiplus::GdiplusStartup(&tok, &in, nullptr);
+  SaveTimers(dir + L"\\29-uhr.png");
   FakeHost host;
   host.s.keys[0].second = Effect::Magnifier;
   ShowSettingsWindow(GetModuleHandleW(nullptr), &host);
@@ -250,14 +298,17 @@ int wmain(int argc, wchar_t** argv) {
   host.now = 0;
   shot(L"4-effekt-spotlight-hell", 1, Effect::Spotlight, 144, false, true);
   shot(L"5-effekt-stift-dunkel", 1, Effect::Draw, 144, true, true);
-  shot(L"20-vortrag-hell", 2, Effect::Spotlight, 144, false, true);
+  host.s.alarmAt = 890;
+  shot(L"27-zeiger-hell", 2, Effect::Spotlight, 144, false, true);
+  shot(L"28-zeiger-dunkel", 2, Effect::Spotlight, 144, true, true);
+  shot(L"20-vortrag-hell", 3, Effect::Spotlight, 144, false, true);
   host.timer = true;
   host.breath = 6200;
-  shot(L"21-vortrag-dunkel", 2, Effect::Spotlight, 144, true, true);
+  shot(L"21-vortrag-dunkel", 3, Effect::Spotlight, 144, true, true);
   host.timer = false;
   host.breath = -1;
-  shot(L"6-allgemein-hell", 3, Effect::Spotlight, 144, false, true);
-  shot(L"7-hilfe-dunkel", 4, Effect::Spotlight, 144, true, true);
+  shot(L"6-allgemein-hell", 4, Effect::Spotlight, 144, false, true);
+  shot(L"7-hilfe-dunkel", 5, Effect::Spotlight, 144, true, true);
   shot(L"8-fokus-100-prozent", 0, Effect::Spotlight, 96, false, true, true);
   UiPreviewKey(1);
   host.now = BTN_BACK;
@@ -270,7 +321,7 @@ int wmain(int argc, wchar_t** argv) {
   UiPreviewKey(2);
   host.s.keys[0].act[G_ACTION2] = KeyAction::BlackScreen;
   shot(L"13-action-hell", 0, Effect::Spotlight, 144, false, true);
-  shot(L"14-hilfe-voll", 4, Effect::Spotlight, 144, false, true);
+  shot(L"14-hilfe-voll", 5, Effect::Spotlight, 144, false, true);
   UiPreviewKey(0);
   host.s.model = SPOTLIGHT_1;
   host.now = BTN_SOFT;
@@ -279,8 +330,11 @@ int wmain(int argc, wchar_t** argv) {
   host.now = 0;
   shot(L"16-spotlight1-dunkel", 0, Effect::Spotlight, 144, true, true);
   UiPreviewKey(1);
+  host.s.keys[1].act[G_BACK_HOLD] = KeyAction::MoveScroll;
+  host.s.keys[1].act[G_NEXT_HOLD] = KeyAction::Custom;
+  host.s.keys[1].chord[G_NEXT_HOLD] = CHORD_CTRL | CHORD_SHIFT | VK_F5;
   shot(L"17-spotlight1-tasten", 0, Effect::Spotlight, 144, false, true);
-  shot(L"18-spotlight1-hilfe", 4, Effect::Spotlight, 144, false, true);
+  shot(L"18-spotlight1-hilfe", 5, Effect::Spotlight, 144, false, true);
   shot(L"19-effekt-lupe", 1, Effect::Magnifier, 144, false, true);
   UiPreviewKey(0);
   host.s = Settings();
@@ -288,8 +342,8 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"docs-settings", 0, Effect::Spotlight, 144, false, false);
   shot(L"docs-settings.de", 0, Effect::Spotlight, 144, false, true);
   host.breath = 6200;
-  shot(L"docs-talk", 2, Effect::Spotlight, 144, false, false);
-  shot(L"docs-talk.de", 2, Effect::Spotlight, 144, false, true);
+  shot(L"docs-talk", 3, Effect::Spotlight, 144, false, false);
+  shot(L"docs-talk.de", 3, Effect::Spotlight, 144, false, true);
   host.breath = -1;
   host.only = SPOTLIGHT_1;
   shot(L"24-nur-spotlight1", 0, Effect::Spotlight, 144, false, true);

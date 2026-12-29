@@ -156,7 +156,12 @@ void Presenter::OnNotify(const uint8_t* r, size_t n) {
       }
       return;
     }
-    if (ir && feat == ir) return;  // raw motion and the like
+    if (ir && feat == ir && fn == 1 && n >= 8) {  // the remote moves while back or next is held
+      const auto d16 = [r](int i) { return int16_t(uint16_t(r[i] << 8 | r[i + 1])); };
+      if (buttons_.load() & (BTN_BACK_HOLD | BTN_NEXT_HOLD)) Post(PE_MOVE, MAKELPARAM(d16(4), d16(6)));
+      return;
+    }
+    if (ir && feat == ir) return;
     const uint8_t iw = idxWireless_.load();
     if (iw && feat == iw && fn == 0) {  // the device (re)connected: it forgot our setup
       Log("presenter: wireless status event -> reconfigure");
@@ -373,6 +378,9 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   controls_ = dev_->ReadControls(false);
   idxVibrate_ = idxHaptic_.load() ? uint8_t(0) : dev_->FeatureIndex(F_PRESENTER);
   hasHaptics_ = idxHaptic_.load() || idxVibrate_.load();
+  idxSpeed_ = dev_->FeatureIndex(F_POINTER_SPEED);
+  hasSpeed_ = idxSpeed_.load() != 0;
+  speedApplied_ = -1;
   bool action = false;
   for (auto& k : controls_)
     if (k.cid == CID_ACTION && (k.flags & KF_DIVERTABLE)) action = true;
@@ -410,6 +418,7 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   }
   receiverShared_ = shared;
   diverted_.clear();
+  moving_.clear();
   laserApplied_ = false;
   pressureApplied_ = -1;
   ApplyConfig(true);
@@ -423,7 +432,9 @@ void Presenter::Disconnect() {
   dev_.reset();
   controls_.clear();
   diverted_.clear();
+  moving_.clear();
   unsupported_.clear();
+  speedApplied_ = -1;
   laserApplied_ = false;
   retryAt_ = 0;
   retryRounds_ = 0;
@@ -433,13 +444,14 @@ void Presenter::Disconnect() {
   forceReportingOn_ = false;
   pressureApplied_ = -1;
   checkLogs_ = 0;
-  idxReprog_ = idxHaptic_ = idxBattery_ = idxWireless_ = idxForce_ = idxVibrate_ = 0;
+  idxReprog_ = idxHaptic_ = idxBattery_ = idxWireless_ = idxForce_ = idxVibrate_ = idxSpeed_ = 0;
   buttons_ = 0;
   transport_ = 0;
   battery_ = -1;
   hasHaptics_ = false;
   hasAction_ = false;
   hasPressure_ = false;
+  hasSpeed_ = false;
   lightFromMotion_ = false;
   receiverShared_ = false;
   if (connected_.exchange(false)) Post(PE_DISCONNECTED, 0);
@@ -448,11 +460,12 @@ void Presenter::Disconnect() {
 // setCidReporting flags: divert (bit 0) with its "valid" bit (bit 1). The highlight
 // button's two levels also get "raw XY valid, raw XY off" (0x20): exactly the 0x23 that is
 // known to work on a real Spotlight 2, and it keeps the gyro moving the pointer.
-uint8_t Presenter::DivertFlags(uint16_t cid, bool on) const {
+// Back and next can report the motion to us while they are held (raw XY on, 0x33).
+uint8_t Presenter::DivertFlags(uint16_t cid, bool on, bool motion) const {
   bool raw = cid == CID_HIGHLIGHT_SOFT || cid == CID_HIGHLIGHT_HARD;
   for (auto& k : controls_)
     if (k.cid == cid && (k.flags & KF_RAW_XY)) raw = true;
-  return uint8_t((on ? 0x03 : 0x02) | (raw ? 0x20 : 0x00));
+  return uint8_t((on ? 0x03 : 0x02) | (raw ? 0x20 : 0x00) | (raw && on && motion ? 0x10 : 0x00));
 }
 
 void Presenter::ApplyConfig(bool deviceForgot) {
@@ -511,6 +524,8 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   // Set up again what is wanted; what is not wanted any more stays listed and is released.
   if (deviceForgot)
     for (uint16_t cid : want) diverted_.erase(cid);
+  for (uint16_t cid : want)  // now with, or without, reporting its motion
+    if (moving_.count(cid) != c.moveKeys.count(cid)) diverted_.erase(cid);
 
   // 0) The light press must not stay taken over (an earlier version, or a crash, may have
   //    left it that way): that alone stops the hard press from being reported.
@@ -545,7 +560,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   //    are remembered, so anything that failed is tried again a little later.
   for (uint16_t cid : want) {
     if (diverted_.count(cid)) continue;
-    uint8_t flags = DivertFlags(cid, true);
+    uint8_t flags = DivertFlags(cid, true, c.moveKeys.count(cid) != 0);
     Reply r;
     for (int attempt = 0; attempt < 4; ++attempt) {
       if (attempt) Sleep(DWORD(90 * attempt));
@@ -575,6 +590,8 @@ void Presenter::ApplyConfig(bool deviceForgot) {
       continue;
     }
     diverted_.insert(cid);
+    if (flags & 0x10) moving_.insert(cid);
+    else moving_.erase(cid);
     Reply g = dev_->GetCidReporting(cid);
     bool kept = g.ok && (g.d[2] & 0x01);
     bool secondTry = false;
@@ -617,6 +634,8 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   //    button itself is set up.
   ApplyPressure(c.pressure, deviceForgot || pressureApplied_ != c.pressure);
   pressureApplied_ = c.pressure;
+
+  if (deviceForgot || speedApplied_ != c.pointerSpeed) ApplySpeed(c.pointerSpeed);
 
   const uint8_t ih = idxHaptic_.load();
   if (ih) {
@@ -840,8 +859,25 @@ void Presenter::RestoreDevice() {
   }
   LetGo(~LPARAM(0));
   diverted_.clear();
+  moving_.clear();
+  if (idxSpeed_.load() && speedApplied_ >= 0 && speedApplied_ != kSpeedDefault)
+    dev_->Send(idxSpeed_.load(), 1, {SpeedValue(kSpeedDefault)});
+  speedApplied_ = -1;
   if (laserApplied_) dev_->SetCidReporting(laserAppliedSrc_, 0x00, laserAppliedSrc_);
   laserApplied_ = false;
+}
+
+void Presenter::ApplySpeed(int level) {
+  const uint8_t fi = idxSpeed_.load();
+  if (!dev_ || !fi) return;
+  Reply r = dev_->Call(fi, 1, {SpeedValue(level)});
+  if (r.timeout && !r.writeFailed) r = dev_->Call(fi, 1, {SpeedValue(level)});
+  Log("presenter: pointer speed %d -> %s", level, r.Describe().c_str());
+  if (r.Temporary()) {
+    needSetup_ = true;  // again with the next press
+  } else {
+    speedApplied_ = level;
+  }
 }
 
 void Presenter::ReadBattery() {

@@ -134,7 +134,9 @@ struct Widget {
   std::vector<Effect> effects;        // tiles
   std::vector<KeyAction> actions;     // menu entries of a pop-up button
   bool stacked = false;               // label above the control instead of beside it
+  std::wstring shown;                 // pop-up button: this instead of the chosen entry
   int minV = 0, maxV = 100;
+  int step = 0;                       // slider: one press of an arrow key, 0 = a fortieth
   std::function<int()> get;
   std::function<void(int)> set;
   std::function<std::wstring(int)> fmt;
@@ -148,7 +150,7 @@ struct Widget {
   std::vector<RectF> parts;
 };
 
-enum Pane { PANE_BUTTONS = 0, PANE_EFFECTS, PANE_TALK, PANE_GENERAL, PANE_HELP, PANE_COUNT };
+enum Pane { PANE_BUTTONS = 0, PANE_EFFECTS, PANE_POINTER, PANE_TALK, PANE_GENERAL, PANE_HELP, PANE_COUNT };
 constexpr int kTabs = -3;       // "widget index" of the pane tabs
 constexpr int kScrollbar = -2;  // ... and of the scroll bar
 
@@ -174,6 +176,7 @@ struct Ui {
   float scrollGrabY = 0, scrollGrabStart = 0;
   std::map<int, float> toggleAnim;  // widget index -> knob position 0..1
   bool animating = false;
+  int capture = -1;        // gesture whose own key is being chosen: the next key press is it
   bool stale = false;  // something changed while the widgets had to stay: rebuild when done
   HBITMAP back = nullptr;
   HDC backDc = nullptr;
@@ -200,6 +203,7 @@ const wchar_t* PaneName(int p) {
   switch (p) {
     case PANE_BUTTONS: return Tr(L"Buttons", L"Tasten");
     case PANE_EFFECTS: return Tr(L"Effects", L"Effekte");
+    case PANE_POINTER: return Tr(L"Pointer", L"Zeiger");
     case PANE_TALK: return Tr(L"Talk", L"Vortrag");
     case PANE_GENERAL: return Tr(L"General", L"Allgemein");
     default: return Tr(L"Help", L"Hilfe");
@@ -387,7 +391,17 @@ void Build() {
         if (actions[i] == *field) return int(i);
       return 0;
     };
-    w.set = [field, actions, h](int i) { *field = actions[size_t(i)]; h->PrefsChanged(); };
+    if (u.capture == g) w.shown = Tr(L"Press the key now…", L"Jetzt Taste drücken …");
+    else if (*field == KeyAction::Custom) w.shown = ChordName(s.keys[u.model].chord[g]);
+    w.set = [field, actions, g, h](int i) {
+      if (actions[size_t(i)] == KeyAction::Custom) {
+        g_ui->capture = g;  // set once a key has been pressed
+        SetFocus(g_ui->hwnd);
+        return;
+      }
+      *field = actions[size_t(i)];
+      h->PrefsChanged();
+    };
     w.enabled = std::move(enabled);
     add(w);
   };
@@ -572,6 +586,26 @@ void Build() {
                 h->PrefsChanged();
               }
             });
+  } else if (u.pane == PANE_POINTER) {
+    plain(W::Section, Tr(L"Movement", L"Bewegung"));
+    plain(W::CardBegin);
+    slider(Tr(L"Speed", L"Geschwindigkeit"), 0, 9, &s.pointerSpeed,
+           [](int v) { return std::to_wstring(v + 1) + Tr(L" of 10", L" von 10"); }, Effect::None,
+           [h] { return h->HasPointerSpeed(); });
+    toggle(Tr(L"Start in the middle of the screen", L"In der Bildschirmmitte beginnen"),
+           Tr(L"After a short pause", L"Nach einer kurzen Pause"), &s.recenter);
+    toggle(Tr(L"Back to the middle on every slide", L"Bei jeder Folie zurück in die Mitte"),
+           Tr(L"When you turn the slide with the remote", L"Wenn du mit dem Spotlight weiterblätterst"),
+           &s.centerOnSlide);
+    plain(W::CardEnd);
+    plain(W::Section, Tr(L"While an effect is on", L"Während ein Effekt läuft"));
+    plain(W::CardBegin);
+    toggle(Tr(L"Hide the pointer", L"Mauszeiger ausblenden"),
+           Tr(L"The effect shows where you point", L"Der Effekt zeigt, wohin du zeigst"), &s.hideCursor);
+    toggle(Tr(L"Leave the effect on after letting go", L"Effekt nach dem Loslassen stehen lassen"),
+           Tr(L"A short press or the next slide ends it", L"Kurzer Druck oder die nächste Folie beendet ihn"),
+           &s.freeze);
+    plain(W::CardEnd);
   } else if (u.pane == PANE_TALK) {
     plain(W::Section, Tr(L"Timer", L"Timer"));
     plain(W::CardBegin);
@@ -580,6 +614,7 @@ void Build() {
     const auto mins = [](int v) { return std::to_wstring(v) + Tr(L" min", L" Min."); };
     const auto before = [mins](int v) { return v ? mins(v) : std::wstring(Tr(L"Off", L"Aus")); };
     slider(Tr(L"Length of the talk", L"Länge des Vortrags"), 1, 120, &s.talkMinutes, mins, Effect::None);
+    ws.back().step = 1;
     slider(Tr(L"First reminder", L"Erste Erinnerung vorher"), 0, 30, &s.remind1, before, Effect::None);
     slider(Tr(L"Second reminder", L"Zweite Erinnerung vorher"), 0, 30, &s.remind2, before, Effect::None);
     buttons(Tr(L"Vibrates twice as a reminder, four times at the end",
@@ -587,6 +622,10 @@ void Build() {
             {h->TimerRunning() ? Tr(L"Stop", L"Stoppen") : Tr(L"Start now", L"Jetzt starten")},
             [h](int) { h->ToggleTimer(); });
     ws.back().live = [h] { return h->TimerLine(); };
+    segmented(Tr(L"Show on your own screen", L"Auf deinem Bildschirm zeigen"),
+              Tr(L"With two screens, never to the audience", L"Bei zwei Bildschirmen, nie auf der Leinwand"),
+              {Tr(L"Nothing", L"Nichts"), Tr(L"Timer", L"Timer"), Tr(L"Time of day", L"Uhrzeit")}, false,
+              [&s] { return s.ownScreen; }, [&s](int i) { s.ownScreen = i; });
     plain(W::CardEnd);
     plain(W::Section, Tr(L"Take a breath", L"Durchatmen"));
     plain(W::CardBegin);
@@ -598,13 +637,6 @@ void Build() {
     ws.back().type = W::Breathe;
     plain(W::CardEnd);
   } else if (u.pane == PANE_GENERAL) {
-    plain(W::Section, Tr(L"While an effect is on", L"Während ein Effekt läuft"));
-    plain(W::CardBegin);
-    toggle(Tr(L"Hide the pointer", L"Mauszeiger ausblenden"),
-           Tr(L"The effect shows where you point", L"Der Effekt zeigt, wohin du zeigst"), &s.hideCursor);
-    toggle(Tr(L"Start in the middle of the screen", L"In der Bildschirmmitte beginnen"),
-           Tr(L"After a short pause", L"Nach einer kurzen Pause"), &s.recenter);
-    plain(W::CardEnd);
     plain(W::Section, Tr(L"Vibration in the remote", L"Vibration im Spotlight"));
     plain(W::CardBegin);
     segmented(Tr(L"Vibrate", L"Vibrieren"), L"",
@@ -612,6 +644,19 @@ void Build() {
                Tr(L"On every press", L"Bei jedem Druck")},
               false, [&s] { return int(s.haptics); }, [&s](int i) { s.haptics = HapticMode(i); });
     slider(Tr(L"Strength", L"Stärke"), 0, 100, &s.hapticStrength, Pct, Effect::None);
+    slider(Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, 288, &s.alarmAt,
+           [](int v) -> std::wstring {
+             if (!v) return Tr(L"Off", L"Aus");
+             wchar_t t[8];
+             swprintf(t, 8, L"%d:%02d", (v - 1) * 5 / 60, (v - 1) * 5 % 60);
+             return t;
+           }, Effect::None);
+    ws.back().sub = Tr(L"Vibrates four times, once", L"Vibriert viermal, danach wieder aus");
+    ws.back().step = 1;
+    ws.back().get = [&s] { return s.alarmAt < 0 ? 0 : s.alarmAt / 5 + 1; };
+    ws.back().set = [&s, h](int v) { s.alarmAt = v ? (v - 1) * 5 : -1; h->PrefsChanged(); };
+    toggle(Tr(L"Battery alarm", L"Akku-Alarm"),
+           Tr(L"Vibrates three times below 15%", L"Vibriert dreimal, sobald unter 15 % übrig sind"), &s.batteryAlarm);
     plain(W::CardEnd);
     plain(W::Section, L"Freelight");
     plain(W::CardBegin);
@@ -645,7 +690,7 @@ void Build() {
       std::wstring name = GestureName(Gesture(g));
       name[0] = wchar_t(towupper(name[0]));
       if (IsShortPress(g) || keys.act[g] != KeyAction::Default)
-        info(name.c_str(), ActionLabel(Gesture(g), keys.act[g]));
+        info(name.c_str(), ActionText(keys, Gesture(g)));
     }
     if (!one)
       info(Tr(L"Action, held", L"Action halten"),
@@ -701,7 +746,7 @@ void Layout(Graphics& g) {
       case W::Popup: w.h = 44; break;
       case W::Note: w.h = 32; break;
       case W::Buttons: w.h = 56; break;
-      case W::Breathe: w.h = 124; break;
+      case W::Breathe: w.h = 100; break;
       case W::Remote: w.h = 0; break;  // as tall as the other column, see below
       default: w.h = 50; break;
     }
@@ -1093,11 +1138,11 @@ void Paint(HDC dc) {
       case W::Breathe: {
         const double ms = u.host->BreathMs();
         const Breath b = Breath::At(ms);
-        const RectF o = Px(RectF(lx, w.y + 10, 104, 104));
+        const RectF o = Px(RectF(lx, w.y + 8, 84, 84));
         const float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2;
         // Without animations the circle only changes between breathing in and out.
         const float full = Animations() ? b.size : b.phase == Breath::In || b.phase == Breath::Hold ? 1.f : 0.f;
-        const float rad = (18 + 34 * full) * k;
+        const float rad = (14 + 28 * full) * k;
         Pen edge(t.track, 1.5f * k);
         g.DrawEllipse(&edge, o);
         SolidBrush halo(Fade(t.accent, 50)), core(t.accent);
@@ -1107,7 +1152,7 @@ void Paint(HDC dc) {
                              : b.phase == Breath::In   ? Tr(L"Breathe in", L"Einatmen")
                              : b.phase == Breath::Hold ? Tr(L"Hold", L"Halten")
                              : b.phase == Breath::Out  ? Tr(L"Breathe out", L"Ausatmen") : w.label.c_str();
-        const float tx = lx + 124, room = w.parts[0].X - tx - 8, ty = w.y + w.h / 2 - 21;
+        const float tx = lx + 104, room = w.parts[0].X - tx - 8, ty = w.y + w.h / 2 - 21;
         Text(g, now, ms >= 0 ? *fSection : *fBody, Px(RectF(tx, ty, room, 22)), t.text);
         Text(g, w.sub, *fSmall, Px(RectF(tx, ty + 21, room, 19)), t.sub);
         break;
@@ -1229,7 +1274,7 @@ void Paint(HDC dc) {
       FillRound(g, r, 7 * k, t.dark ? Rgb(0x3A3A3A) : Rgb(0xFDFDFD));
       StrokeRound(g, r, 7 * k, t.track, 1.f);
       if (hoverHere) FillRound(g, r, 7 * k, t.hover);
-      Text(g, w.options[size_t(w.get())], *fBody, Px(RectF(w.ctrl.X + 12, w.ctrl.Y, w.ctrl.Width - 40, 32)), textC);
+      Text(g, w.shown.empty() ? w.options[size_t(w.get())] : w.shown, *fBody, Px(RectF(w.ctrl.X + 12, w.ctrl.Y, w.ctrl.Width - 40, 32)), textC);
       Pen p(textC, 1.6f * k);
       p.SetStartCap(Gdiplus::LineCapRound);
       p.SetEndCap(Gdiplus::LineCapRound);
@@ -1370,6 +1415,7 @@ void ShowPane(int p) {
   Ui& u = *g_ui;
   if (GetCapture() == u.hwnd) ReleaseCapture();  // ends a drag while its slider still exists
   u.pane = (p + PANE_COUNT) % PANE_COUNT;
+  u.capture = -1;
   u.scroll = u.scrollTarget = 0;
   u.toggleAnim.clear();
   u.hover = u.pressed = -1;
@@ -1390,7 +1436,7 @@ void OpenPopup(const Widget& w) {
   for (int i = 0; i < int(w.options.size()); ++i) {
     const auto group = [](KeyAction a) {
       return a <= KeyAction::MouseClick ? 0 : a <= KeyAction::HoldDraw ? 1 : a <= KeyAction::EndShow ? 2
-             : a <= KeyAction::Breathe ? 3 : 4;
+             : a <= KeyAction::Breathe ? 3 : a <= KeyAction::PlayPause ? 4 : a <= KeyAction::MovePan ? 5 : 6;
     };
     if (i > 0 && group(w.actions[size_t(i)]) != group(w.actions[size_t(i - 1)]))
       AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -1469,13 +1515,15 @@ bool StepFocused(int dir) {
   Widget w = u.ws[size_t(u.focus)];
   if (!Enabled(w)) return false;
   if (w.type == W::Slider) {
-    const int step = std::max(1, (w.maxV - w.minV) / 40);
+    const int step = w.step ? w.step : std::max(1, (w.maxV - w.minV) / 40);
     w.set(Clamp(w.get() + dir * step, w.minV, w.maxV));
     if (g_ui) Rebuild();
     return true;
   }
   if (w.type == W::Popup) {
-    w.set(Clamp(w.get() + dir, 0, int(w.options.size()) - 1));
+    const int next = Clamp(w.get() + dir, 0, int(w.options.size()) - 1);
+    if (w.actions[size_t(next)] == KeyAction::Custom) return true;  // needs the menu: a key is asked for
+    w.set(next);
     if (g_ui) Rebuild();
     return true;
   }
@@ -1557,6 +1605,11 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       ScrollTo(u->scrollTarget - delta * 72.f);
       return 0;
     }
+    case WM_SYSKEYDOWN:
+    case WM_SYSCHAR:
+      if (u->capture < 0) break;
+      if (msg == WM_SYSCHAR) return 0;  // no beep
+      [[fallthrough]];
     case WM_KEYDOWN: {
       // What a press on the remote sends is meant for the slides, not for this window.
       if (ULONG_PTR(GetMessageExtraInfo()) == FREELIGHT_KEY) return 0;
@@ -1564,6 +1617,22 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const LPARAM nav = BTN_BACK | BTN_NEXT;
         if (((u->host->RemoteButtons(SPOTLIGHT_1) | u->host->RemoteButtons(SPOTLIGHT_2)) & nav) != 0)
           return 0;
+      }
+      if (u->capture >= 0) {
+        if (wp == VK_SHIFT || wp == VK_CONTROL || wp == VK_MENU || wp == VK_LWIN || wp == VK_RWIN ||
+            wp == VK_CAPITAL || wp == VK_PROCESSKEY || wp > 0xFE)
+          return 0;  // the key itself is still to come
+        const Gesture g = Gesture(u->capture);
+        u->capture = -1;
+        if (wp != VK_ESCAPE) {  // Esc: leave it as it was
+          KeyPrefs& k = u->host->Prefs().keys[u->model];
+          k.act[g] = KeyAction::Custom;
+          k.chord[g] = uint16_t(wp | (GetKeyState(VK_CONTROL) < 0 ? CHORD_CTRL : 0) |
+                                (GetKeyState(VK_MENU) < 0 ? CHORD_ALT : 0) | (GetKeyState(VK_SHIFT) < 0 ? CHORD_SHIFT : 0));
+          u->host->PrefsChanged();
+        }
+        if (g_ui) Rebuild();
+        return 0;
       }
       const bool shift = GetKeyState(VK_SHIFT) < 0, ctrl = GetKeyState(VK_CONTROL) < 0;
       switch (wp) {
@@ -1630,7 +1699,17 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(hwnd, nullptr, FALSE);
       }
       return 0;
+    case WM_KILLFOCUS:
+      if (u->capture >= 0) {
+        u->capture = -1;
+        Rebuild();
+      }
+      break;
     case WM_LBUTTONDOWN: {
+      if (u->capture >= 0) {  // changed their mind
+        u->capture = -1;
+        Rebuild();
+      }
       const float k = K();
       const float xd = GET_X_LPARAM(lp) / k, yv = GET_Y_LPARAM(lp) / k;
       SetFocus(hwnd);
@@ -1806,6 +1885,10 @@ void ShowSettingsWindow(HINSTANCE inst, UiHost* host) {
 
 #ifdef FREELIGHT_UI_PREVIEW
 void UiPreviewKey(int k) { g_previewKey = k; }
+void UiPreviewCapture(int gesture) {
+  g_ui->capture = gesture;
+  Rebuild();
+}
 HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark) {
   g_previewDark = dark;
   Ui& u = *g_ui;

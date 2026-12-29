@@ -21,5 +21,5 @@ exit /b %errorlevel%
 :bilder
 if not exist build\bilder mkdir build\bilder
 rc /nologo /I res /fo build\bilder\res.res res\freelight.rc || exit /b 1
-cl %FLAGS% /DFREELIGHT_UI_PREVIEW /Fobuild\bilder\ tests\ui_preview.cpp src\ui.cpp src\settings.cpp src\log.cpp build\bilder\res.res /Fe:build\ui_preview.exe /link /SUBSYSTEM:CONSOLE /MANIFEST:NO %LIBS%
+cl %FLAGS% /DFREELIGHT_UI_PREVIEW /Fobuild\bilder\ tests\ui_preview.cpp src\ui.cpp src\timerwin.cpp src\settings.cpp src\log.cpp build\bilder\res.res /Fe:build\ui_preview.exe /link /SUBSYSTEM:CONSOLE /MANIFEST:NO %LIBS%
 exit /b %errorlevel%

@@ -15,6 +15,7 @@ struct UiHost {
   virtual void Preview(Effect e) = 0;       // live preview while a slider is dragged (None = stop)
   virtual void OpenDiagnostics() = 0;
   virtual bool HasActionButton(Model m) = 0;
+  virtual bool HasPointerSpeed() = 0;             // a connected remote lets us set its speed
   virtual bool HasPressure(Model m) = 0;          // the remote lets us set how hard the hard press is
   virtual LPARAM RemoteButtons(Model m) = 0;      // BTN_* bits pressed right now
   virtual LPARAM RemoteSeen(Model m) = 0;         // BTN_* bits pressed at least once so far

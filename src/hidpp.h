@@ -44,6 +44,7 @@ enum : uint16_t {
   F_PRESENTER = 0x1A00,
   F_REPROG_V4 = 0x1B04,
   F_WIRELESS_STATUS = 0x1D4B,
+  F_POINTER_SPEED = 0x2205,
 };
 
 enum : uint16_t {
@@ -154,6 +155,11 @@ bool IsReceiverPid(uint16_t pid);
 
 // What Logi Options+ sends (0x19C0 function 6: button, 3, 0) so that the hard press is reported.
 constexpr uint8_t kForceReportingOn = 3;
+
+// Pointer speed (0x2205: function 0 reads, 1 sets): both remotes take 0x10..0x19 and start
+// with 0x14. We call that 0..9 with 4 in the middle.
+constexpr int kSpeedLevels = 10, kSpeedDefault = 4;
+inline uint8_t SpeedValue(int level) { return uint8_t(0x10 + (level < 0 ? 0 : level > 9 ? 9 : level)); }
 
 // Force sensing value for a hard press "force" level (like "pressure" in Logi Options+),
 // around the remote's own default: 0 Lightest = the lowest value the remote allows,

@@ -26,7 +26,13 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
   laser dot and Draw. On the Spotlight 2, a light and a hard press each have their own.
 - **Every button is yours**: give each short, double and long press an action, such as first
   slide, black screen, volume, or another hold effect.
-- **Talk timer**: starts with your first *Next*, vibrates before the end and at the end.
+- **Hold and move**: hold *Next* or *Back* and move the remote to scroll, change the volume or
+  pan. Or keep paging while you hold.
+- **Own keys**: put any key combination on a button.
+- **Talk timer**: starts with your first *Next*, vibrates before the end and at the end. With two
+  screens it shows the time left on yours, never to the audience.
+- **Alarms**: at a time of day, and when the battery runs low.
+- **Pointer**: speed, back to the middle on every slide, or an effect that stays after letting go.
 - **Breathing exercise**: 75 calm seconds before the talk, guided by vibration.
 - **Vibration** strength and **hard press force** can be set.
 - **Real laser** of the Spotlight 2: hold its Action button. The remote does this itself.
@@ -79,7 +85,8 @@ and **Settings → General → Factory settings** brings the defaults back.
 ## State of testing
 
 The Spotlight 2 (Logi Bolt receiver) and the Spotlight 1 (its own receiver) are tested on real
-hardware with PowerPoint on Windows 11. Bluetooth is only tested against a simulated remote so
+hardware with PowerPoint on Windows 11. What came with version 1.2 (hold and move, pointer speed,
+alarms, the clock on your own screen) is only covered by automatic tests so far. Bluetooth is only tested against a simulated remote so
 far. Reports are welcome.
 
 Linux and macOS versions are planned. Nothing is ready yet.
@@ -111,6 +118,7 @@ GitHub Actions builds every push, runs the tests on Windows and attaches the fil
 | `src/main.cpp` | Tray app: what each button does, raw input, timer |
 | `src/nav.h`, `src/talk.h` | Press, timer and breathing logic, without Windows calls |
 | `src/overlay.cpp`, `src/raster.cpp` | Drawing the effects |
+| `src/timerwin.cpp` | The clock on the presenter's own screen |
 | `src/ui.cpp` | The settings window |
 | `src/diag.cpp` | `Freelight.exe --diagnostics` |
 
@@ -125,6 +133,10 @@ What we learned about the remotes (Logitech documents none of it):
   (strength) and 4 (play).
 - The real laser is control `0x00FC`, Action held. Taking that control over does not switch the
   laser off.
+- Pointer speed is feature `0x2205` on both: function 0 reads, 1 sets, `0x10` to `0x19`, delivered
+  with `0x14`.
+- *Next held* (`0x00DA`) and *Back held* (`0x00DC`) can report the remote's motion: taken over with
+  flags `0x33`, it arrives as event 1 of `0x1B04` (dx, dy, 16 bits each).
 - **Spotlight 1** reports a quick double press of the highlight button as its own control `0x00DF`
   and vibrates with feature `0x1A00`, function 1 (length, `0xE8`, strength).
 
