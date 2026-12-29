@@ -27,9 +27,11 @@ void DrawTimer(Gdiplus::Graphics& g, int w, int h, const std::wstring& text, Tim
   g.SetSmoothingMode(SmoothingModeAntiAlias);
   g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
   // White on dark red, black on amber, white on near black: all readable from a step away.
-  const Color back = look == TimerWindow::Over ? Color(240, 176, 24, 24)
+  const Color back = look == TimerWindow::Flash ? Color(250, 255, 255, 255)
+                     : look == TimerWindow::Over ? Color(240, 176, 24, 24)
                      : look == TimerWindow::Soon ? Color(240, 255, 190, 60) : Color(235, 28, 28, 32);
-  const Color fore = look == TimerWindow::Soon ? Color(255, 24, 24, 24) : Color(255, 255, 255, 255);
+  const Color fore = look == TimerWindow::Flash ? Color(255, 176, 24, 24)
+                     : look == TimerWindow::Soon ? Color(255, 24, 24, 24) : Color(255, 255, 255, 255);
   const REAL d = REAL(h) * 0.5f, W = REAL(w) - 1, H = REAL(h) - 1;
   GraphicsPath p;
   p.AddArc(REAL(0), REAL(0), d, d, 180.f, 90.f);
@@ -99,13 +101,13 @@ LRESULT CALLBACK TimerWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
   return DefWindowProcW(h, msg, w, l);
 }
 
-void TimerWindow::Show(HMONITOR mon, const std::wstring& text, Look look) {
+void TimerWindow::Show(HMONITOR mon, const std::wstring& text, Look look, bool big) {
   UINT dx = 96, dy = 96;
   GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
   MONITORINFO mi{sizeof mi};
   if (!GetMonitorInfoW(mon, &mi)) return Hide();
   const bool same = hwnd_ && mon == mon_ && int(dx) == dpi_ && EqualRect(&area_, &mi.rcWork);
-  if (same && text == text_ && look == look_) return;
+  if (same && text == text_ && look == look_ && big == big_) return;
   if (!same && moving_) return Hide();  // its screen has changed under it
   if (!hwnd_) {
     static const ATOM cls = [] {
@@ -128,11 +130,12 @@ void TimerWindow::Show(HMONITOR mon, const std::wstring& text, Look look) {
   mon_ = mon;
   text_ = text;
   look_ = look;
+  big_ = big;
   dpi_ = int(dx);
   area_ = mi.rcWork;
   // Readable from a step away: a good tenth of the screen's height.
   const RECT& a = mi.rcWork;
-  const int h = std::max(MulDiv(72, dpi_, 96), int(a.bottom - a.top) / 9), w = h * kW / kH;
+  const int h = std::max(MulDiv(72, dpi_, 96), int(a.bottom - a.top) / 9) * (big ? 2 : 1), w = h * kW / kH;
   POINT at{(a.left + a.right - w) / 2 + MulDiv(x_, a.right - a.left, 1000), a.top + MulDiv(y_, a.bottom - a.top, 1000)};
   at.x = std::max(a.left, std::min(at.x, a.right - w));
   at.y = std::max(a.top, std::min(at.y, a.bottom - h));

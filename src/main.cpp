@@ -50,6 +50,7 @@ enum : UINT_PTR {
   TIMER_MOVE,
   TIMER_CLOCK,
   TIMER_SCREEN,
+  TIMER_FLASH,
 };
 
 enum : UINT {
@@ -329,6 +330,7 @@ class App : public UiHost {
   void CheckBattery(Remote& r);
   void OnClock();
   void UpdateTimerWindow();
+  void FlashClock(int ms, const std::wstring& text = L"");
   void ArmLens();
   void StartTimer();
   void TimerStarted();
@@ -361,6 +363,8 @@ class App : public UiHost {
   double breathStart_ = -1, breathEnd_ = -1e9;
   Breath::Phase breathPhase_ = Breath::Done;
   TimerWindow timerWindow_;
+  double flashUntil_ = 0;      // the clock is large and blinks
+  std::wstring flashText_;     // ... showing this, if it would not show the time left
   int alarmSet_ = -1, lastClock_ = 0;  // the alarm as last seen, and the minute of the last look
   Effect frozen_ = Effect::None;       // stays on the screen after letting go
   double buzzUntil_ = -1;     // vibration stays on in the remote for the pulses
@@ -617,7 +621,7 @@ Presenter::Config App::PresenterConfig(Model m) const {
   // "Never" is about presses: the timer and the breathing exercise need the vibration.
   c.hapticEnabled = s_.haptics != HapticMode::Off || s_.timerOn || talk_.Running() || breathStart_ >= 0 ||
                     NowMs() < buzzUntil_;
-  c.hapticLevel = s_.hapticStrength;
+  c.hapticLevel = m == SPOTLIGHT_2 ? 100 : s_.hapticStrength;  // that one is weak enough as it is
   c.pointerSpeed = s_.pointerSpeed;
   c.pressure = s_.pressure;
   c.lightFromMotion = s_.lightFromMotion;
@@ -1029,6 +1033,8 @@ void App::OnTalkTick() {
     Log("app: timer %s", a == TalkTimer::End ? "is over" : "reminder");
     StopBreath();
     Buzz(a == TalkTimer::End ? 4 : 2);
+    if (a == TalkTimer::End) FlashClock(10000, L"0:00");
+    else FlashClock(4000);
   }
   RepaintSettingsWindow();
   const int minute = int(talk_.Left(NowMs()) / 60000);
@@ -1101,10 +1107,25 @@ void App::OnClock() {
   lastClock_ = now;
   if (!due) return;
   Log("app: alarm at %02d:%02d", s_.alarmAt / 60, s_.alarmAt % 60);
+  wchar_t at[16];
+  swprintf(at, 16, L"%d:%02d", s_.alarmAt / 60, s_.alarmAt % 60);
+  FlashClock(10000, at);
+  if (!PresentationRunning())
+    Balloon((std::wstring(Tr(L"It is ", L"Es ist ")) + at + Tr(L"", L" Uhr")).c_str(),
+            Tr(L"The alarm you set in Freelight.", L"Dein Alarm aus Freelight."));
   s_.alarmAt = -1;  // once
   StopBreath();
   Buzz(4);
   PrefsChanged();
+}
+
+// The Spotlight 2 only vibrates softly, so what matters is also hard to miss on the presenter's
+// own screen: the clock is twice as large for a while and blinks once a second.
+void App::FlashClock(int ms, const std::wstring& text) {
+  flashUntil_ = NowMs() + ms;
+  flashText_ = text;
+  SetTimer(hwnd_, TIMER_FLASH, 500, nullptr);
+  UpdateTimerWindow();
 }
 
 // Only with a second screen, and never on one the audience sees. PowerPoint tells which that
@@ -1129,6 +1150,17 @@ void App::UpdateTimerWindow() {
     swprintf(t, 16, L"%d:%02d", int(now.wHour), int(now.wMinute));
     text = t;
   }
+  const bool flash = NowMs() < flashUntil_ && s_.ownScreen != 0;
+  if (flash) {
+    if (!flashText_.empty() && !(s_.ownScreen == 1 && talk_.Running())) {
+      text = flashText_;
+      look = TimerWindow::Over;
+    }
+    BOOL animations = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+    if (animations && int((flashUntil_ - NowMs()) / 500) % 2)
+      look = look == TimerWindow::Over ? TimerWindow::Flash : TimerWindow::Plain;
+  }
   if (text.empty()) return timerWindow_.Hide();
   const HMONITOR main = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
   HMONITOR show = nullptr, mine = main;
@@ -1141,7 +1173,7 @@ void App::UpdateTimerWindow() {
     const std::set<HMONITOR> covered = CoveredMonitors();
     if (covered.size() == 1) show = *covered.begin();
   }
-  if (show && mine != show) timerWindow_.Show(mine, text, look);
+  if (show && mine != show) timerWindow_.Show(mine, text, look, flash);
   else timerWindow_.Hide();
 }
 
@@ -1607,6 +1639,10 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
         case TIMER_CLOCK:
           OnClock();
           break;
+        case TIMER_FLASH:
+          if (NowMs() >= flashUntil_) KillTimer(hwnd_, TIMER_FLASH);
+          UpdateTimerWindow();
+          break;
         case TIMER_SCREEN:
           UpdateTimerWindow();
           break;
@@ -1617,7 +1653,7 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
         case TIMER_FEEL:
           KillTimer(hwnd_, TIMER_FEEL);
           feltStrength_ = s_.hapticStrength;
-          if (breathStart_ < 0) Buzz(1);
+          if (breathStart_ < 0) Buzz(1, kWaveSharp, &r_[SPOTLIGHT_1]);
           break;
         case TIMER_NAV_LIT:
           KillTimer(hwnd_, TIMER_NAV_LIT);

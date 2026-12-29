@@ -27,12 +27,13 @@ Siehe [Danksagung](#danksagung).
   Windows-Taste).
 - **Vortragstimer**: startet mit deinem ersten „Weiter“ und vibriert vor dem Ende und am Ende. Bei zwei
   Bildschirmen zeigt er die Restzeit auf deinem: dort, wo PowerPoint die Referentenansicht hat, sonst auf
-  dem Hauptbildschirm, solange die Präsentation auf dem anderen läuft.
+  dem Hauptbildschirm, solange die Präsentation auf dem anderen läuft. Wenn es darauf ankommt, wird sie groß
+  und blinkt, denn der Spotlight 2 vibriert nur sanft.
 - **Alarme**: zu einer Uhrzeit und bei schwachem Akku.
 - **Zeiger**: Geschwindigkeit, bei jeder Folie zurück in die Mitte, oder ein Effekt, der nach dem
   Loslassen stehen bleibt.
 - **Durchatmen**: 75 ruhige Sekunden vor dem Vortrag, geführt durch Vibration.
-- **Vibrationsstärke** und **nötiger Druck** sind einstellbar.
+- **Vibrationsstärke** (Spotlight 1) und **nötiger Druck** (Spotlight 2) sind einstellbar.
 - **Echter Laser** des Spotlight 2: Action-Taste halten. Das macht das Gerät selbst.
 - Funktioniert mit den USB-Empfängern, auch mit einem gemeinsam genutzten Logi-Bolt-Empfänger, und
   über Bluetooth.

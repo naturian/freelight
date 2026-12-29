@@ -648,7 +648,11 @@ void Build() {
               {Tr(L"Never", L"Nie"), Tr(L"On hard press", L"Bei festem Druck"),
                Tr(L"On every press", L"Bei jedem Druck")},
               false, [&s] { return int(s.haptics); }, [&s](int i) { s.haptics = HapticMode(i); });
-    slider(Tr(L"Strength", L"Stärke"), 0, 100, &s.hapticStrength, Pct, Effect::None);
+    // The Spotlight 2 only vibrates softly even at full strength: nothing to choose there.
+    if (!single || one) {
+      slider(Tr(L"Strength", L"Stärke"), 0, 100, &s.hapticStrength, Pct, Effect::None);
+      if (!single) ws.back().sub = Tr(L"Spotlight 1 only", L"Nur Spotlight 1");
+    }
     slider(Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, 288, &s.alarmAt,
            [](int v) -> std::wstring {
              if (!v) return Tr(L"Off", L"Aus");

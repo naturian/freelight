@@ -11,9 +11,9 @@ class Graphics;
 
 class TimerWindow {
  public:
-  enum Look { Plain = 0, Soon, Over };  // Soon: after the first reminder
+  enum Look { Plain = 0, Soon, Over, Flash };  // Soon: after the first reminder; Flash: Over, inverted
   ~TimerWindow() { Hide(); }
-  void Show(HMONITOR mon, const std::wstring& text, Look look);
+  void Show(HMONITOR mon, const std::wstring& text, Look look, bool big = false);
   void Hide();
   // Where it sits: its centre from the middle of the screen, and its top from the top edge, in
   // thousandths of the screen. moved is called when the user has dragged it somewhere else.
@@ -26,6 +26,7 @@ class TimerWindow {
   HMONITOR mon_ = nullptr;
   std::wstring text_;
   Look look_ = Plain;
+  bool big_ = false;
   int dpi_ = 0;
   RECT area_{};
   bool moving_ = false;  // being dragged

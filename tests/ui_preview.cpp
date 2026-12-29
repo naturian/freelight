@@ -281,14 +281,14 @@ static void Save(HWND h, const std::wstring& file) {
 
 // The clock on the presenter's screen, in its three looks and with a long text.
 static void SaveTimers(const std::wstring& file) {
-  Gdiplus::Bitmap b(560, 340, PixelFormat32bppARGB);
+  Gdiplus::Bitmap b(560, 480, PixelFormat32bppARGB);
   Gdiplus::Graphics g(&b);
   g.Clear(Gdiplus::Color(255, 90, 110, 130));
-  const wchar_t* texts[] = {L"24:59", L"4:12", L"+1:08", L"+125:30"};
-  for (int i = 0; i < 4; ++i) {
+  const wchar_t* texts[] = {L"24:59", L"4:12", L"+1:08", L"+125:30", L"0:00"};
+  for (int i = 0; i < 5; ++i) {
     g.ResetTransform();
     g.TranslateTransform(20.f + (i % 2) * 270.f, 30.f + (i / 2) * 150.f);
-    DrawTimer(g, 252, 96, texts[i], TimerWindow::Look(i > 2 ? 2 : i));
+    DrawTimer(g, 252, 96, texts[i], i == 4 ? TimerWindow::Flash : TimerWindow::Look(i > 2 ? 2 : i));
   }
   CLSID png;
   CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
@@ -370,6 +370,7 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"24-nur-spotlight1", 0, Effect::Spotlight, 144, false, true);
   shot(L"25-nur-spotlight1-effekte", 1, Effect::Magnifier, 144, false, true);
   host.only = SPOTLIGHT_2;
+  shot(L"30-nur-spotlight2-allgemein", 4, Effect::Spotlight, 144, false, true);
   shot(L"26-nur-spotlight2", 0, Effect::Spotlight, 144, true, true);
   host.only = -1;
   host.connected = false;

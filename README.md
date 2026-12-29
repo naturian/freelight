@@ -31,11 +31,12 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - **Own keys**: put a key on a button, also with Ctrl, Alt or Shift (not Esc or the Windows key).
 - **Talk timer**: starts with your first *Next*, vibrates before the end and at the end. With two
   screens it shows the time left on yours: where PowerPoint has its presenter view, otherwise on
-  the main screen while the show is on the other one.
+  the main screen while the show is on the other one. When it matters it gets large and blinks,
+  because the Spotlight 2 only vibrates softly.
 - **Alarms**: at a time of day, and when the battery runs low.
 - **Pointer**: speed, back to the middle on every slide, or an effect that stays after letting go.
 - **Breathing exercise**: 75 calm seconds before the talk, guided by vibration.
-- **Vibration** strength and **hard press force** can be set.
+- **Vibration** strength (Spotlight 1) and **hard press force** (Spotlight 2) can be set.
 - **Real laser** of the Spotlight 2: hold its Action button. The remote does this itself.
 - Works with the USB receivers, including a shared Logi Bolt receiver, and over Bluetooth.
 - English and German, light and dark, several monitors with different scaling.
