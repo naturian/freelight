@@ -22,3 +22,11 @@ The Windows app stays as it is. Both share the core (`src/hidpp`, `presenter`, `
 - GNOME on Wayland has no official way to put something above a full-screen show. It may work
   through XWayland; otherwise only X11 and KDE will be supported.
 - The magnifier needs a picture of the screen. GNOME may ask for permission each time.
+
+## macOS (branch `macos`)
+
+Done: core and access to the remotes through IOKit, folders, language, autostart; builds and tests on
+a Mac at GitHub, for Apple and Intel processors. Next, after a try with a real remote on a MacBook:
+input (CGEvent, needs "Accessibility"), motion and keys of the remotes, effects with the same Qt front
+end, the magnifier (needs "Screen Recording"), signing. Without a paid Apple developer account macOS
+warns before the first start.
