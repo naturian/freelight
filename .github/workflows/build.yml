@@ -82,10 +82,19 @@ jobs:
         run: cmake -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" && cmake --build build -j4 -- -k
       - name: Tests
         run: ctest --test-dir build --output-on-failure -j4 && file build/freelight-probe
+      # Zipped here: the artifact itself would lose the permission to run it.
+      - name: Check and pack Freelight.app
+        run: |
+          plutil -lint build/Freelight.app/Contents/Info.plist
+          codesign --verify --strict --verbose=2 build/Freelight.app
+          lipo -archs build/Freelight.app/Contents/MacOS/Freelight
+          ditto -c -k --keepParent build/Freelight.app build/Freelight-mac.zip
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: build/freelight-probe
+          path: |
+            build/Freelight-mac.zip
+            build/freelight-probe
 
   test-on-windows:
     needs: build
