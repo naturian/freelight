@@ -67,29 +67,22 @@ bool Presenter::Pulse(uint8_t waveform, bool strong, bool wait) {
   return dev_->CallBuf(ih ? ih : iv, ih ? 4 : 1, p, sizeof p, kReceiverTimeoutMs).ok;
 }
 
-// A resting remote listens only about once a second. Pulses that are sent without waiting
-// then get lost or run together, so each one waits until the one before has arrived.
-void Presenter::RunAlarm() {
-  int sent = 0, misses = 0;
-  const auto apart = std::chrono::milliseconds(idxHaptic_.load() ? 900 : 420);  // that one lasts longer
-  while (misses < 3) {
-    {
-      std::unique_lock<std::mutex> lk(m_);
-      if (sent) cv_.wait_for(lk, apart, [this] { return quit_ || pauseReq_ || gone_ || !alarm_; });
-      if (quit_ || pauseReq_ || gone_ || alarm_ <= 0) break;
-    }
-    if (!Pulse(0, true, true)) {
-      ++misses;
-      Sleep(150);
-      continue;
-    }
-    ++sent;
-    std::lock_guard<std::mutex> lk(m_);
-    if (alarm_ > 0) --alarm_;
-  }
-  Log("presenter: alarm: %d pulses delivered%s", sent, misses ? " (some had to be repeated)" : "");
+// Sends the next pulse of an alarm when it is due. A resting remote listens only about once a
+// second. Pulses that are sent without waiting then get lost or run together, so each one waits
+// until the one before has arrived. In between the worker is free for everything else.
+void Presenter::StepAlarm() {
+  if (NowMs() < alarmAt_) return;
+  const bool ok = Pulse(0, true, true);
+  // The Spotlight 2's vibration lasts longer.
+  alarmAt_ = NowMs() + (!ok ? 150 : idxHaptic_.load() ? 900 : 420);
+  alarmMisses_ = ok ? 0 : alarmMisses_ + 1;
+  alarmSent_ += ok;
   std::lock_guard<std::mutex> lk(m_);
-  alarm_ = 0;
+  if (ok && alarm_ > 0) --alarm_;
+  if (alarmMisses_ >= 3) alarm_ = 0;
+  if (alarm_ > 0) return;
+  Log("presenter: alarm: %d pulses delivered%s", alarmSent_, alarmMisses_ ? ", then no answer" : "");
+  alarmSent_ = alarmMisses_ = 0;
 }
 
 void Presenter::Rescan() {
@@ -269,9 +262,10 @@ void Presenter::Run() {
     bool alarm = false;
     {
       std::unique_lock<std::mutex> lk(m_);
-      cv_.wait_for(lk, std::chrono::milliseconds(1000), [this] {
+      const double wait = alarm_ > 0 && dev_ ? Clamp(alarmAt_ - NowMs(), 1., 1000.) : 1000;
+      cv_.wait_for(lk, std::chrono::milliseconds(int(wait)), [this] {
         return quit_ || rescan_ || reconfigure_ || gone_ || pauseReq_ || resumeReq_ ||
-               !hapticQueue_.empty() || (alarm_ > 0 && dev_) || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
+               !hapticQueue_.empty() || (alarm_ > 0 && dev_ && NowMs() >= alarmAt_) || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
       });
       if (quit_) break;
       doRescan = rescan_;
@@ -333,7 +327,7 @@ void Presenter::Run() {
       ApplyConfig(false);
     }
     for (uint8_t wf : haptics) Pulse(wf, false, false);
-    if (alarm) RunAlarm();
+    if (alarm) StepAlarm();
     if (retryAt_ && NowMs() >= retryAt_) {
       Log("presenter: retrying the button setup");
       ApplyConfig(false);
@@ -424,10 +418,12 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   hasHaptics_ = idxHaptic_.load() || idxVibrate_.load();
   // Tried in the hand: of the Spotlight 2's waveforms 0 to 14 only "ringing" (14) is a
   // vibration, the others are single or repeated clicks. "Completed" (7) if there is no 14.
-  alarmWave_ = 7;
+  alarmWave_ = 14;
   if (idxHaptic_.load()) {
-    Reply caps = dev_->Call(idxHaptic_.load(), 0, {});
-    if (caps.ok && (caps.d[6] & 0x40)) alarmWave_ = 14;  // bit mask in bytes 4 to 7
+    Reply caps;
+    for (int i = 0; i < 2 && !caps.ok; ++i) caps = dev_->CallBuf(idxHaptic_.load(), 0, nullptr, 0, kReceiverTimeoutMs);
+    if (caps.ok && !(caps.d[6] & 0x40)) alarmWave_ = 7;  // bit mask in bytes 4 to 7
+    Log("presenter: alarms use waveform %d", alarmWave_);
   }
   idxSpeed_ = dev_->FeatureIndex(F_POINTER_SPEED);
   hasSpeed_ = idxSpeed_.load() != 0;

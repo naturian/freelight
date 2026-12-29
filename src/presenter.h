@@ -89,7 +89,9 @@ class Presenter {
   void ApplySpeed(int level);
   bool Pulse(uint8_t waveform, bool strong, bool wait);
   uint8_t alarmWave_ = 0;  // Spotlight 2: the waveform that really vibrates
-  void RunAlarm();
+  void StepAlarm();
+  double alarmAt_ = 0;  // when the next pulse is due
+  int alarmSent_ = 0, alarmMisses_ = 0;
   void ReadForceButtons();
   bool EnableForceButtons();  // false = could not be delivered, try again
   void ApplyPressure(int level, bool always);

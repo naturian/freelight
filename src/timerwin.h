@@ -29,6 +29,7 @@ class TimerWindow {
   int dpi_ = 0;
   RECT area_{};
   bool moving_ = false;  // being dragged
+  RECT before_{};        // where it was when that began
   int x_ = 0, y_ = 15;
 };
 

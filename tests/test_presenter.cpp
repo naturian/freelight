@@ -200,6 +200,23 @@ int main(int argc, char** argv) {
     Pump(600);
     s.StopAlarm();
     CHECK(alarm(1, 1000) == 1);
+    // A press during an alarm is felt at once, not after it.
+    {
+      std::lock_guard<std::mutex> lk(mock::m);
+      before = mock::fromHost.size();
+    }
+    s.PlayAlarm(4);
+    Pump(250);
+    s.PlayHaptic(0);
+    Pump(150);
+    int during = 0;
+    {
+      std::lock_guard<std::mutex> lk(mock::m);
+      for (size_t i = before; i < mock::fromHost.size(); ++i)
+        if (mock::fromHost[i][2] == 9 && mock::fromHost[i][4] == 2) ++during;
+    }
+    CHECK(during == 1);
+    s.StopAlarm();
     CHECK(again == 0);  // set up once, not over and over
     printf("pointer speed, and motion while back is held\n");
     CHECK(s.HasPointerSpeed() && mock::SpeedValue() == 0x14);

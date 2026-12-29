@@ -68,7 +68,7 @@ LRESULT CALLBACK TimerWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_NCRBUTTONUP:
     case WM_SYSKEYDOWN: return 0;  // no maximizing, no window menu
     case WM_ENTERSIZEMOVE:
-      if (self) self->moving_ = true;
+      if (self) self->moving_ = true, GetWindowRect(h, &self->before_);
       return 0;
     case WM_MOVING: {  // not onto the audience's screen
       if (!self) break;
@@ -85,9 +85,10 @@ LRESULT CALLBACK TimerWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         RECT r;
         MONITORINFO mi{sizeof mi};
         GetWindowRect(h, &r);
-        if (MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == self->mon_ && GetMonitorInfoW(self->mon_, &mi)) {
+        // Only clicked: rounding would let it creep a little each time.
+        if (!EqualRect(&r, &self->before_) && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == self->mon_ && GetMonitorInfoW(self->mon_, &mi)) {
           const RECT& a = mi.rcWork;
-          self->x_ = MulDiv((r.left + r.right) / 2 - (a.left + a.right) / 2, 1000, std::max(1L, a.right - a.left));
+          self->x_ = MulDiv(r.left - (a.left + a.right - (r.right - r.left)) / 2, 1000, std::max(1L, a.right - a.left));
           self->y_ = MulDiv(r.top - a.top, 1000, std::max(1L, a.bottom - a.top));
           if (self->moved) self->moved(self->x_, self->y_);
         }

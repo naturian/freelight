@@ -150,7 +150,11 @@ bool PresentationRunning() {
 // slide, except while it is zoomed in: then the pointer is a hand of its own. (The system's
 // hand means a link, and that should not be clicked either.)
 bool CanPan() {
-  if (!SlideShow() || GetForegroundWindow() != SlideShow()) return true;
+  // What counts is the window under the pointer: with two screens the presenter view is in front.
+  POINT at{};
+  GetCursorPos(&at);
+  const HWND show = SlideShow();
+  if (!show || GetAncestor(WindowFromPoint(at), GA_ROOT) != show) return true;
   CURSORINFO c{sizeof c};
   return GetCursorInfo(&c) && (c.flags & CURSOR_SHOWING) && c.hCursor && c.hCursor != LoadCursorW(nullptr, IDC_ARROW) &&
          c.hCursor != LoadCursorW(nullptr, IDC_HAND);
