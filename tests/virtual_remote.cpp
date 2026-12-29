@@ -2,6 +2,8 @@
 // Linux: plugs the simulated remote of mock_hid.cpp into the kernel as a HID device (/dev/uhid,
 // needs root), so that the real hidraw code can be tested without hardware.
 //   virtual_remote receiver|one|bluetooth     then commands on stdin, see below
+#include "mock_hid.h"  // before linux/input.h, which has macros called BTN_BACK and the like
+
 #include <fcntl.h>
 #include <linux/uhid.h>
 #include <poll.h>
@@ -9,8 +11,6 @@
 
 #include <deque>
 #include <sstream>
-
-#include "mock_hid.h"
 
 namespace mock {
 void Handle(const uint8_t* q);

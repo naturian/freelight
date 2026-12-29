@@ -73,7 +73,7 @@ enum : UINT {
 #endif
 
 // Marks key presses that Freelight sends, so that its own window can ignore them.
-constexpr ULONG_PTR FREELIGHT_KEY = 0x46524545;
+constexpr uintptr_t FREELIGHT_KEY = 0x46524545;
 
 #ifdef _WIN32
 // Keys that share their scan code with the number pad and need the "extended" mark.
