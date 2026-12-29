@@ -36,8 +36,31 @@ The Windows app stays as it is. Both share the core (`src/hidpp`, `presenter`, `
 
 ## macOS (branch `macos`)
 
-Done: core and access to the remotes through IOKit, folders, language, autostart; builds and tests on
-a Mac at GitHub, for Apple and Intel processors. Next, after a try with a real remote on a MacBook:
-input (CGEvent, needs "Accessibility"), motion and keys of the remotes, effects with the same Qt front
-end, the magnifier (needs "Screen Recording"), signing. Without a paid Apple developer account macOS
-warns before the first start.
+A native app in `mac/` (AppKit, Core Animation), not the Qt front end. Build it with `mac/bauen.sh`
+(`mac/bauen.sh test` also runs the tests) or with CMake; both give `Freelight.app` for Apple and Intel
+processors, macOS 12 or newer.
+
+**Written, and tested without a screen:**
+
+- core and access to the remotes through IOKit, folders, language, autostart (no switch for it yet);
+- motion and keys of the remotes, device by device (IOKit), and the keys, clicks and wheel of
+  everything else (an event tap that only listens): needs "Input Monitoring";
+- sending keys, clicks, wheel and pointer: needs "Accessibility". Starting a show uses the shortcuts
+  of PowerPoint and Keynote for the Mac;
+- spotlight, squarelight and the short message, in a click-through window on each screen;
+- a menu bar item: state, missing permissions, pause, start again, quit.
+
+`tests/test_mac_wiring.mm` sends recorded-style reports through the real decoder, engine and timers.
+
+**Not tried yet:** nobody has started the app. To look at first: both permissions, the circle over a
+full-screen PowerPoint and Keynote show, the light hold with a real remote, clicks through the
+overlay, two screens, sleep, Bluetooth, the Spotlight 1.
+
+**Not built yet:** magnifier (needs "Screen Recording"), laser dot (what a hard press shows by
+default, so for now that shows nothing), pen, presenter clock, settings window, installer. They log
+one line and show nothing. The settings can only be changed in `settings.ini`.
+
+**Limits:** the pointer stays visible (hiding it from the background has no public way), a Mac has no
+public pointer speed for the Spotlight 1, no panning inside a show, and a document edited in full
+screen counts as a show. The app is only signed ad hoc: macOS warns before the first start, and after
+every new build both permissions have to be given again. Better needs a paid Apple developer account.
