@@ -416,7 +416,7 @@ void App::ShowMenu() {
               Tr(L"Clear drawing", L"Zeichnung löschen"));
   AppendMenuW(m, MF_STRING, ID_TIMER,
               TimerRunning() ? (Tr(L"Stop the timer (", L"Timer stoppen (") + TimerLine() + L")").c_str()
-                              : Tr(L"Start the timer", L"Timer starten"));
+                             : Tr(L"Start the timer", L"Timer starten"));
   AppendMenuW(m, MF_STRING | (BreathMs() >= 0 ? MF_CHECKED : 0), ID_BREATHE,
               Tr(L"Breathing exercise", L"Durchatmen"));
   AppendMenuW(m, MF_STRING | (s_.paused ? MF_CHECKED : 0), ID_PAUSE,
