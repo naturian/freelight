@@ -1,6 +1,6 @@
 # Freelight on Linux
 
-Work in progress. So far there is the part that talks to the remotes, and `freelight-probe`, which
+Work in progress, see [PLAN.md](PLAN.md). So far there is the part that talks to the remotes, and `freelight-probe`, which
 shows whether they are found and what their buttons send. There are no effects on the screen yet.
 
 ## Access to the remotes
