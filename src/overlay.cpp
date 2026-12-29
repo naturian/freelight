@@ -35,7 +35,7 @@ namespace {
 
 constexpr float kFadeInMs = 90.f;
 constexpr float kFadeOutMs = 150.f;
-constexpr wchar_t kLayerClass[] = L"LimelightLayer";
+constexpr wchar_t kLayerClass[] = L"FreelightLayer";
 
 struct Mon {
   HMONITOR h = nullptr;

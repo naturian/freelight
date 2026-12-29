@@ -99,6 +99,9 @@ struct Settings {
   static std::wstring Path();
 };
 
+// First start: take over the settings of Limelight, which this app grew out of.
+void AdoptLimelightSettings();
+
 // Start-with-Windows lives in HKCU\...\Run, not in the ini.
 bool AutostartEnabled();
 void SetAutostart(bool on);

@@ -261,7 +261,7 @@ int main(int argc, char** argv) {
   Pump(2200);  // the setup check runs at most every few seconds
   mock::ForgetPressure();
   g_events.clear();
-  mock::Press(60);  // light press: Limelight checks the setup straight away...
+  mock::Press(60);  // light press: Freelight checks the setup straight away...
   if (motion) p.Activity();  // (the app sees the pointer move and says so)
   Pump(300);
   mock::Press(300);  // ...so pressing all the way still works

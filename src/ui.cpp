@@ -29,7 +29,7 @@ using Gdiplus::StringFormat;
 
 namespace {
 
-constexpr wchar_t kClass[] = L"LimelightSettings";
+constexpr wchar_t kClass[] = L"FreelightSettings";
 #ifndef DWMWA_CAPTION_COLOR
 #define DWMWA_CAPTION_COLOR 35
 #endif
@@ -63,12 +63,12 @@ float Contrast(uint32_t a, uint32_t b) {  // WCAG contrast ratio
   return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
 }
 
-#ifdef LIMELIGHT_UI_PREVIEW
+#ifdef FREELIGHT_UI_PREVIEW
 int g_previewDark = -1, g_previewKey = 0;
 #endif
 
 bool SystemDark() {
-#ifdef LIMELIGHT_UI_PREVIEW
+#ifdef FREELIGHT_UI_PREVIEW
   if (g_previewDark >= 0) return g_previewDark == 1;
 #endif
   DWORD v = 1, sz = sizeof v;
@@ -608,11 +608,11 @@ void Build() {
               false, [&s] { return int(s.haptics); }, [&s](int i) { s.haptics = HapticMode(i); });
     slider(Tr(L"Strength", L"Stärke"), 0, 100, &s.hapticStrength, Pct, Effect::None);
     plain(W::CardEnd);
-    plain(W::Section, L"Limelight");
+    plain(W::Section, L"Freelight");
     plain(W::CardBegin);
     toggle(Tr(L"Pause effects", L"Effekte pausieren"),
-           Tr(L"The remote then works as if Limelight was not running",
-              L"Der Spotlight verhält sich dann wie ohne Limelight"), &s.paused);
+           Tr(L"The remote then works as if Freelight was not running",
+              L"Der Spotlight verhält sich dann wie ohne Freelight"), &s.paused);
     {
       Widget w;
       w.type = W::Toggle;
@@ -650,8 +650,8 @@ void Build() {
     plain(W::CardEnd);
     plain(W::CardBegin);
     buttons(Tr(L"A button does not react?", L"Eine Taste reagiert nicht?"),
-            Tr(L"The diagnostics pauses Limelight while it is open",
-               L"Die Diagnose pausiert Limelight, solange sie offen ist"),
+            Tr(L"The diagnostics pauses Freelight while it is open",
+               L"Die Diagnose pausiert Freelight, solange sie offen ist"),
             {Tr(L"Open diagnostics", L"Diagnose öffnen")}, [h](int) { h->OpenDiagnostics(); });
     plain(W::CardEnd);
   }
@@ -1264,7 +1264,7 @@ void Paint(HDC dc) {
       g.ReleaseHDC(hdc);
       DestroyIcon(ico);
     }
-    Text(g, L"Limelight", *fTitle, Fix(RectF(kMargin + 56, 12, 300, 30)), t.text);
+    Text(g, L"Freelight", *fTitle, Fix(RectF(kMargin + 56, 12, 300, 30)), t.text);
     Text(g, std::wstring(Tr(L"Version ", L"Version ")) + APP_VERSION, *fSmall,
          Fix(RectF(kMargin + kInner - 220, 14, 218, 22)), t.sub, StringAlignmentFar);
     Text(g, Tr(L"Saved automatically", L"Wird sofort gespeichert"), *fSmall,
@@ -1553,7 +1553,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN: {
       // What a press on the remote sends is meant for the slides, not for this window.
-      if (ULONG_PTR(GetMessageExtraInfo()) == LIMELIGHT_KEY) return 0;
+      if (ULONG_PTR(GetMessageExtraInfo()) == FREELIGHT_KEY) return 0;
       if (wp == VK_LEFT || wp == VK_RIGHT) {
         const LPARAM nav = BTN_BACK | BTN_NEXT;
         if (((u->host->RemoteButtons(SPOTLIGHT_1) | u->host->RemoteButtons(SPOTLIGHT_2)) & nav) != 0)
@@ -1776,7 +1776,7 @@ void ShowSettingsWindow(HINSTANCE inst, UiHost* host) {
   const int ww = r.right - r.left, wh = r.bottom - r.top;
   const int x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - ww) / 2;
   const int y = mi.rcWork.top + (workH - wh) / 2;
-  HWND h = CreateWindowExW(0, kClass, Tr(L"Limelight Settings", L"Limelight – Einstellungen"), style,
+  HWND h = CreateWindowExW(0, kClass, Tr(L"Freelight Settings", L"Freelight – Einstellungen"), style,
                            x, y, ww, wh, nullptr, nullptr, inst, nullptr);
   if (!h) {
     delete g_ui;
@@ -1788,14 +1788,14 @@ void ShowSettingsWindow(HINSTANCE inst, UiHost* host) {
   g_ui->dpi = float(real) * TextScale(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), real);
   ApplyTheme();
   Relayout();
-#ifndef LIMELIGHT_UI_PREVIEW  // the preview tool only prints the window
+#ifndef FREELIGHT_UI_PREVIEW  // the preview tool only prints the window
   ShowWindow(h, SW_SHOWNORMAL);
   UpdateWindow(h);
   SetForegroundWindow(h);
 #endif
 }
 
-#ifdef LIMELIGHT_UI_PREVIEW
+#ifdef FREELIGHT_UI_PREVIEW
 void UiPreviewKey(int k) { g_previewKey = k; }
 HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark) {
   g_previewDark = dark;

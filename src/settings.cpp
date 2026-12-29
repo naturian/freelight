@@ -243,6 +243,15 @@ void Settings::Save() const {
   PutInt(L"Laser", L"TargetCid", laserDstCid, p);
 }
 
+void AdoptLimelightSettings() {
+  const std::wstring to = Settings::Path();
+  std::wstring from = to;
+  const size_t at = from.rfind(L"\\Freelight\\");
+  if (at == std::wstring::npos) return;
+  from.replace(at, 11, L"\\Limelight\\");
+  if (CopyFileW(from.c_str(), to.c_str(), TRUE)) Log("app: took over the settings of Limelight");
+}
+
 static const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 bool AutostartEnabled() {

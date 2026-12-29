@@ -1,4 +1,4 @@
-// Limelight - a lightweight, local companion app for the Logitech Spotlight 2.
+// Freelight - a lightweight, local companion app for the Logitech Spotlight 2.
 // SPDX-License-Identifier: MIT
 #pragma once
 
@@ -39,9 +39,9 @@
 #include <string>
 #include <vector>
 
-#define APP_NAME L"Limelight"
-#define APP_VERSION L"1.0.4-fix9"
-#define APP_MAIN_CLASS L"LimelightMainWindow"
+#define APP_NAME L"Freelight"
+#define APP_VERSION L"1.1.0"
+#define APP_MAIN_CLASS L"FreelightMainWindow"
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -65,10 +65,10 @@ enum : UINT {
   WM_APP_QUIT,                   // installer / --quit
 };
 
-// Marks key presses that Limelight sends, so that its own window can ignore them.
-constexpr ULONG_PTR LIMELIGHT_KEY = 0x4C494D45;
+// Marks key presses that Freelight sends, so that its own window can ignore them.
+constexpr ULONG_PTR FREELIGHT_KEY = 0x46524545;
 
-// The two remotes Limelight knows. They can be used at the same time.
+// The two remotes Freelight knows. They can be used at the same time.
 enum Model : int { SPOTLIGHT_2 = 0, SPOTLIGHT_1 = 1, MODEL_COUNT = 2 };
 
 // WM_APP_PRESENTER: wParam = PresenterEvent | Model << 8.
@@ -120,7 +120,7 @@ inline std::string Narrow(const std::wstring& w) {
   return s;
 }
 
-// %LOCALAPPDATA%\Limelight (logs) and %APPDATA%\Limelight (settings)
+// %LOCALAPPDATA%\Freelight (logs) and %APPDATA%\Freelight (settings)
 std::wstring AppDataDir(bool roaming);
 
 // Interface language: German on a German Windows, English everywhere else.
@@ -129,6 +129,6 @@ bool German();
 inline const wchar_t* Tr(const wchar_t* en, const wchar_t* de) { return German() ? de : en; }
 inline const char* Tr(const char* en, const char* de) { return German() ? de : en; }
 
-// Simple thread-safe logger -> %LOCALAPPDATA%\Limelight\limelight.log
+// Simple thread-safe logger -> %LOCALAPPDATA%\Freelight\freelight.log
 void LogInit();
 void Log(const char* fmt, ...);

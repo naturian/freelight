@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Limelight: tray app that turns the Logitech Spotlight 2 highlight button into
+// Freelight: tray app that turns the Logitech Spotlight 2 highlight button into
 // smooth on-screen effects, without Logi Options+.
 #include "common.h"
 
@@ -31,7 +31,7 @@ namespace {
 enum : UINT_PTR {
   TIMER_HOLD = 1,
   TIMER_MOTION,
-  TIMER_OPTIONS_PLUS,
+  TIMER_OTHER_APPS,
   TIMER_RESCAN,
   TIMER_SAVE,
   TIMER_DIAG,
@@ -69,20 +69,22 @@ const GUID kHidGuid = {0x4D1E55B2, 0xF16F, 0x11CF, {0x88, 0xCB, 0x00, 0x11, 0x11
 constexpr uint8_t kWaveSharp = 0x00;
 constexpr uint8_t kWaveSubtle = 0x04;
 
-bool IsLogiOptionsRunning() {
+// Another program that talks to the remote and would fight with us, or null.
+const wchar_t* OtherRemoteApp() {
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snap == INVALID_HANDLE_VALUE) return false;
+  if (snap == INVALID_HANDLE_VALUE) return nullptr;
   PROCESSENTRY32W pe{};
   pe.dwSize = sizeof pe;
-  bool found = false;
+  const wchar_t* found = nullptr;
   if (Process32FirstW(snap, &pe)) {
     do {
       if (_wcsicmp(pe.szExeFile, L"logioptionsplus_agent.exe") == 0 ||
           _wcsicmp(pe.szExeFile, L"LogiOptionsPlus.exe") == 0 ||
           _wcsicmp(pe.szExeFile, L"LogiOptions.exe") == 0) {
-        found = true;
+        found = L"Logi Options+";
         break;
       }
+      if (_wcsicmp(pe.szExeFile, L"Limelight.exe") == 0) found = L"Limelight";
     } while (Process32NextW(snap, &pe));
   }
   CloseHandle(snap);
@@ -115,7 +117,7 @@ void SendKeyTap(WORD vk, WORD modifier = 0) {
     INPUT& i = in[n++];
     i.type = INPUT_KEYBOARD;
     i.ki.wVk = key;
-    i.ki.dwExtraInfo = LIMELIGHT_KEY;
+    i.ki.dwExtraInfo = FREELIGHT_KEY;
     i.ki.wScan = WORD(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
     const bool ext = key == VK_HOME || key == VK_END || key == VK_LEFT || key == VK_RIGHT ||
                      (key >= VK_VOLUME_MUTE && key <= VK_MEDIA_PLAY_PAUSE);
@@ -206,6 +208,7 @@ class App : public UiHost {
   void AddTrayIcon();
   void UpdateTray();
   void Balloon(const wchar_t* title, const wchar_t* text);
+  void WarnOtherApp();
   void ShowMenu();
   void OnCommand(UINT id);
   void ApplySettings();
@@ -262,8 +265,8 @@ class App : public UiHost {
   Effect shown_ = Effect::None;
   bool shownFromRemote_ = false;
   double lastEffectEnd_ = -1e9;
-  bool optionsPlus_ = false;
-  bool optionsPlusWarned_ = false;
+  const wchar_t* otherApp_ = nullptr;
+  bool otherAppWarned_ = false;
   HANDLE diagProcess_ = nullptr;
   Effect demo_ = Effect::None;
   std::map<HANDLE, int> rawKinds_;
@@ -286,6 +289,7 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS*) {
 
 int App::Run(HINSTANCE inst, bool background, Effect demo) {
   inst_ = inst;
+  AdoptLimelightSettings();
   s_.Load();
   feltStrength_ = s_.hapticStrength;
   talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
@@ -351,32 +355,25 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
   }
   AddTrayIcon();
 
-  optionsPlus_ = IsLogiOptionsRunning();
-  Log("app: Logi Options+ %s", optionsPlus_ ? "is running" : "is not running");
-  SetTimer(hwnd_, TIMER_OPTIONS_PLUS, 30000, nullptr);
+  otherApp_ = OtherRemoteApp();
+  Log("app: other programs for the remote: %s", otherApp_ ? Narrow(otherApp_).c_str() : "none");
+  SetTimer(hwnd_, TIMER_OTHER_APPS, 30000, nullptr);
 
   if (firstRun) {
     s_.welcomed = true;
     s_.Save();
     ShowSettingsWindow(inst_, this);
-    Balloon(Tr(L"Limelight is running", L"Limelight läuft"),
+    Balloon(Tr(L"Freelight is running", L"Freelight läuft"),
             Tr(L"Hold the highlight button for the spotlight, press it hard "
-               L"(Spotlight 1: twice) for the second one. "
+               L"(Spotlight 1: press twice, then hold) for the second one. "
                L"Settings live in the tray icon.",
                L"Highlight-Taste halten für den ersten Effekt, fest drücken (Spotlight 1: "
-               L"doppelt) für den zweiten. "
+               L"doppelt drücken, dann halten) für den zweiten. "
                L"Die Einstellungen findest du über das Symbol neben der Uhr."));
   } else if (!background) {
     ShowSettingsWindow(inst_, this);
   }
-  if (optionsPlus_) {
-    optionsPlusWarned_ = true;
-    Balloon(Tr(L"Logi Options+ is running", L"Logi Options+ läuft"),
-            Tr(L"It also controls the Spotlight 2 and will fight with Limelight. Quit it from its "
-               L"tray icon, or uninstall it.",
-               L"Es steuert den Spotlight 2 ebenfalls und stört Limelight. Beende es über sein "
-               L"Symbol neben der Uhr oder deinstalliere es."));
-  }
+  if (otherApp_) WarnOtherApp();
 
   if (demo != Effect::None) {  // developer aid: --demo=<effect> shows it for 5 seconds
     Latch(demo);
@@ -409,7 +406,7 @@ void App::AddTrayIcon() {
   nid_.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE | NIF_SHOWTIP;
   nid_.uCallbackMessage = WM_APP_TRAY;
   nid_.hIcon = trayIcon_;
-  wcscpy_s(nid_.szTip, L"Limelight");
+  wcscpy_s(nid_.szTip, L"Freelight");
   Shell_NotifyIconW(NIM_ADD, &nid_);
   nid_.uVersion = NOTIFYICON_VERSION_4;
   Shell_NotifyIconW(NIM_SETVERSION, &nid_);
@@ -417,7 +414,7 @@ void App::AddTrayIcon() {
 }
 
 void App::UpdateTray() {
-  std::wstring tip = L"Limelight — " + (talk_.Running() ? TimerLine() + L" · " : L"") + StatusLine();
+  std::wstring tip = L"Freelight — " + (talk_.Running() ? TimerLine() + L" · " : L"") + StatusLine();
   wcsncpy_s(nid_.szTip, tip.c_str(), _TRUNCATE);
   nid_.uFlags = NIF_TIP | NIF_SHOWTIP;
   Shell_NotifyIconW(NIM_MODIFY, &nid_);
@@ -432,6 +429,15 @@ void App::Balloon(const wchar_t* title, const wchar_t* text) {
   n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
   n.hBalloonIcon = appIcon_;
   Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+
+void App::WarnOtherApp() {
+  otherAppWarned_ = true;
+  Balloon((std::wstring(otherApp_) + Tr(L" is running", L" läuft")).c_str(),
+          Tr(L"It also controls the remote and will fight with Freelight. Quit it from its "
+             L"tray icon, or uninstall it.",
+             L"Es steuert den Spotlight ebenfalls und stört Freelight. Beende es über sein "
+             L"Symbol neben der Uhr oder deinstalliere es."));
 }
 
 std::wstring App::StatusLine() {
@@ -453,14 +459,14 @@ std::wstring App::StatusLine() {
   if (t.empty())
     return Tr(L"Looking for your Spotlight… press a button on it",
               L"Suche deinen Spotlight … drück eine Taste daran");
-  if (optionsPlus_) t += Tr(L" · Logi Options+ is running", L" · Logi Options+ stört");
+  if (otherApp_) t += std::wstring(L" · ") + otherApp_ + Tr(L" is running", L" stört");
   if (s_.paused) t += Tr(L" · effects paused", L" · Effekte pausiert");
   return t;
 }
 
 int App::StatusLevel() {
   if (!r_[0].p.Connected() && !r_[1].p.Connected()) return 0;
-  return optionsPlus_ || s_.paused ? 2 : 1;
+  return otherApp_ || s_.paused ? 2 : 1;
 }
 
 Presenter::Config App::PresenterConfig(Model m) const {
@@ -1101,7 +1107,7 @@ void App::ShowMenu() {
   AppendMenuW(m, MF_STRING | (AutostartEnabled() ? MF_CHECKED : 0), ID_AUTOSTART,
               Tr(L"Start with Windows", L"Mit Windows starten"));
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(m, MF_STRING, ID_QUIT, Tr(L"Quit Limelight", L"Limelight beenden"));
+  AppendMenuW(m, MF_STRING, ID_QUIT, Tr(L"Quit Freelight", L"Freelight beenden"));
   POINT pt;
   GetCursorPos(&pt);
   SetForegroundWindow(hwnd_);
@@ -1269,18 +1275,13 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           RepaintSettingsWindow();  // the live test shows the light press let go
           UpdateEffect();
           break;
-        case TIMER_OPTIONS_PLUS: {
-          const bool running = IsLogiOptionsRunning();
-          if (running != optionsPlus_) {
-            optionsPlus_ = running;
-            Log("app: Logi Options+ %s", running ? "started" : "stopped");
+        case TIMER_OTHER_APPS: {
+          const wchar_t* running = OtherRemoteApp();
+          if (running != otherApp_) {
+            otherApp_ = running;
+            Log("app: other programs for the remote: %s", running ? Narrow(running).c_str() : "none");
             UpdateTray();
-            if (running && !optionsPlusWarned_) {
-              optionsPlusWarned_ = true;
-              Balloon(Tr(L"Logi Options+ is running", L"Logi Options+ läuft"),
-                      Tr(L"It also controls the Spotlight 2 and will fight with Limelight.",
-                         L"Es steuert den Spotlight 2 ebenfalls und stört Limelight."));
-            }
+            if (running && !otherAppWarned_) WarnOtherApp();
             if (!running)
               for (Remote& r : r_) r.p.Reconfigure();
           }
@@ -1390,7 +1391,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
   if (has(L"--quit")) return QuitRunningInstance();
 
   LogInit();
-  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\LimelightSingleInstance");
+  HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\FreelightSingleInstance");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
     if (HWND h = FindWindowW(APP_MAIN_CLASS, nullptr))
       if (!has(L"--background")) {
@@ -1400,7 +1401,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     return 0;
   }
 
-  Log("Limelight %s starting", Narrow(APP_VERSION).c_str());
+  Log("Freelight %s starting", Narrow(APP_VERSION).c_str());
   SetUnhandledExceptionFilter(CrashFilter);
   syscursor::RepairAfterCrash();
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -1423,6 +1424,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
   Gdiplus::GdiplusShutdown(gdipToken);
   CoUninitialize();
   if (mutex) CloseHandle(mutex);
-  Log("Limelight exiting");
+  Log("Freelight exiting");
   return rc;
 }

@@ -1,0 +1,36 @@
+#include <windows.h>
+#include "resource.h"
+
+IDI_APP  ICON "freelight.ico"
+IDI_TRAY ICON "tray.ico"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "freelight.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Freelight (open source)"
+            VALUE "FileDescription", "Freelight - effects for the Logitech Spotlight 2"
+            VALUE "FileVersion", "1.1.0"
+            VALUE "InternalName", "Freelight"
+            VALUE "LegalCopyright", "MIT License"
+            VALUE "OriginalFilename", "Freelight.exe"
+            VALUE "ProductName", "Freelight"
+            VALUE "ProductVersion", "1.1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

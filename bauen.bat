@@ -1,5 +1,5 @@
 @echo off
-rem Baut Limelight mit Visual Studio (statt MinGW). "bauen.bat test" baut die Tests.
+rem Baut Freelight mit Visual Studio (statt MinGW). "bauen.bat test" baut die Tests.
 set PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\WindowsPowerShell\v1.0
 call "F:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
 cd /d "%~dp0"
@@ -9,8 +9,8 @@ if "%1"=="test" goto test
 if "%1"=="bilder" goto bilder
 if not exist build\app mkdir build\app
 if not exist dist mkdir dist
-rc /nologo /I res /fo build\app\res.res res\limelight.rc || exit /b 1
-cl %FLAGS% /Fobuild\app\ src\*.cpp build\app\res.res /Fe:dist\Limelight.exe /link /SUBSYSTEM:WINDOWS %LIBS%
+rc /nologo /I res /fo build\app\res.res res\freelight.rc || exit /b 1
+cl %FLAGS% /Fobuild\app\ src\*.cpp build\app\res.res /Fe:dist\Freelight.exe /link /SUBSYSTEM:WINDOWS %LIBS%
 exit /b %errorlevel%
 :test
 if not exist build\test mkdir build\test
@@ -20,6 +20,6 @@ cl %FLAGS% /Fobuild\nav\ tests\test_nav.cpp /Fe:build\test_nav.exe /link /SUBSYS
 exit /b %errorlevel%
 :bilder
 if not exist build\bilder mkdir build\bilder
-rc /nologo /I res /fo build\bilder\res.res res\limelight.rc || exit /b 1
-cl %FLAGS% /DLIMELIGHT_UI_PREVIEW /Fobuild\bilder\ tests\ui_preview.cpp src\ui.cpp src\settings.cpp src\log.cpp build\bilder\res.res /Fe:build\ui_preview.exe /link /SUBSYSTEM:CONSOLE /MANIFEST:NO %LIBS%
+rc /nologo /I res /fo build\bilder\res.res res\freelight.rc || exit /b 1
+cl %FLAGS% /DFREELIGHT_UI_PREVIEW /Fobuild\bilder\ tests\ui_preview.cpp src\ui.cpp src\settings.cpp src\log.cpp build\bilder\res.res /Fe:build\ui_preview.exe /link /SUBSYSTEM:CONSOLE /MANIFEST:NO %LIBS%
 exit /b %errorlevel%

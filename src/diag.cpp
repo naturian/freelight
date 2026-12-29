@@ -122,7 +122,7 @@ Reply ForceWrite(uint8_t fi, uint8_t b, const Reply& cur, uint16_t v) {
 }
 
 // Prints everything about it (raw, so that nothing is lost on a remote we do not know
-// yet). apply = set it the way Limelight does (the "Hard press force" choice in Settings).
+// yet). apply = set it the way Freelight does (the "Hard press force" choice in Settings).
 // Returns false if the remote has no adjustable pressure.
 bool Pressure(bool apply) {
   const uint8_t fi = g_dev->FeatureIndex(F_FORCE_BUTTON);
@@ -422,9 +422,9 @@ void Report() {
 void Watch() {
   if (g_controls.empty()) g_controls = g_dev->ReadControls(true);
   Out("\n");
-  const bool pressure = Pressure(true);  // like Limelight does
+  const bool pressure = Pressure(true);  // like Freelight does
   Out(Tr("\nSetting the buttons to report here (temporarily)...\n"
-         "  (The light press is left to the remote, like Limelight does.)\n",
+         "  (The light press is left to the remote, like Freelight does.)\n",
          "\nDie Tasten melden sich jetzt vorübergehend hier ...\n"
          "  (Den leichten Druck zeigt diese Liste nicht, er bleibt beim Spotlight.)\n"));
   g_dev->SetCidReporting(CID_HIGHLIGHT_SOFT, 0x22, 0);
@@ -463,7 +463,7 @@ void Watch() {
   if (!(g_seen & 2))
     Out(Tr("If you did press hard: try option 3, the Hard press finder.%s\n",
            "Falls du fest gedrückt hast: Punkt 3 probieren, Festen Druck suchen.%s\n"),
-        pressure ? "" : " (This remote does not let Limelight set how hard the hard press is.)");
+        pressure ? "" : " (This remote does not let Freelight set how hard the hard press is.)");
   Out(Tr("Restoring the buttons...\n", "Tasten werden zurückgestellt ...\n"));
   for (uint16_t cid : g_diverted) {
     const bool level = cid == CID_HIGHLIGHT_SOFT || cid == CID_HIGHLIGHT_HARD;
@@ -477,7 +477,7 @@ void Watch() {
 // ------------------------------------------------------------------ hard press finder
 // Tries, one at a time, the ways the remote could be set up so that it reports the hard
 // press, and watches for it by itself: the user only presses. Everything is undone
-// afterwards; a way that Limelight can use is saved to settings.ini.
+// afterwards; a way that Freelight can use is saved to settings.ini.
 namespace finder {
 
 struct ForceBtn {
@@ -567,7 +567,7 @@ bool Base(std::string& note) {  // both levels taken over (what Limelight 1.0.3 
   return a && b;
 }
 
-bool Motion(std::string& note) {  // what Limelight does now: only the hard press taken over
+bool Motion(std::string& note) {  // what Freelight does now: only the hard press taken over
   g_dev->SetCidReporting(CID_HIGHLIGHT_SOFT, 0x22, 0);
   Sleep(40);
   const bool ok = Divert(CID_HIGHLIGHT_HARD, 0x23, note);
@@ -608,7 +608,7 @@ std::string Cids(const std::set<uint16_t>& s) {
 void Fingerprint() {
   uint8_t maj = 0, min = 0;
   g_dev->ProtocolVersion(maj, min);
-  Out("Remote: '%s' via %s, HID++ %u.%u, Limelight %s\n", g_dev->ReadName().c_str(),
+  Out("Remote: '%s' via %s, HID++ %u.%u, Freelight %s\n", g_dev->ReadName().c_str(),
       g_dev->viaReceiver ? "USB receiver" : "Bluetooth", maj, min, Narrow(APP_VERSION).c_str());
   for (uint16_t cid : {CID_HIGHLIGHT_SOFT, CID_HIGHLIGHT_HARD}) {
     uint16_t flags = 0;
@@ -671,10 +671,10 @@ void HardPressFinder() {
     const char* note;  // shown to the user, or nullptr
     std::function<bool(std::string&)> apply;  // false = not possible here: skipped
     int save;  // 0 nothing needed, 1 force Medium, 2 force Lightest, 3 other control,
-               // 4 vibration off, 5 needs a change in Limelight, 6 both levels taken over
+               // 4 vibration off, 5 needs a change in Freelight, 6 both levels taken over
   };
   const std::vector<Step> steps = {
-      {Tr("Limelight's setup (light press left alone)", "Normale Einstellung von Limelight"), Tr("the light press shows nothing here", "leichter Druck zeigt hier nichts an"),
+      {Tr("Freelight's setup (light press left alone)", "Normale Einstellung von Freelight"), Tr("the light press shows nothing here", "leichter Druck zeigt hier nichts an"),
        [](std::string& n) { return Motion(n); }, 0},
       {Tr("Pressure set to the remote's default", "Druckkraft auf Werkseinstellung"), nullptr,
        [](std::string& n) { return Motion(n) && Force(0, n); }, 1},
@@ -798,10 +798,10 @@ void HardPressFinder() {
   for (size_t i = 0; i < steps.size(); ++i)
     Out(" %zu %-46s %s\n", i + 1, steps[i].name, results[i].empty() ? "-" : results[i].c_str());
   if (found < 0) {
-    Out(Tr("\nNothing made the remote report the hard press. Please send a photo of this\n"
-           "screen (from \"=== Hard press finder ===\" down) to the Limelight developer.\n",
-           "\nMit keiner Einstellung kam der feste Druck an. Ein Foto dieses Fensters hilft\n"
-           "dem Limelight-Entwickler bei der Suche.\n"));
+    Out(Tr("\nNothing made the remote report the hard press. Please open an issue on\n"
+           "GitHub with a photo of this screen (from \"=== Hard press finder ===\" down).\n",
+           "\nMit keiner Einstellung kam der feste Druck an. Melde es am besten auf GitHub,\n"
+           "mit einem Foto dieses Fensters.\n"));
     return;
   }
   Settings s;
@@ -809,7 +809,7 @@ void HardPressFinder() {
   s.Sanitize();
   switch (steps[found].save) {
     case 0:
-      Out(Tr("\nThe hard press works with Limelight's own setup right now.\n",
+      Out(Tr("\nThe hard press works with Freelight's own setup right now.\n",
              "\nDer feste Druck funktioniert bereits mit den normalen Einstellungen.\n"));
       return;
     case 1:
@@ -828,16 +828,16 @@ void HardPressFinder() {
       s.lightFromMotion = false;
       break;
     default:
-      Out(Tr("\n*** Found a way (step %d), but Limelight needs a small change to use it.\n"
-             "Please send a photo of this screen to the Limelight developer. ***\n",
-             "\n*** Schritt %d funktioniert, dafür muss Limelight aber angepasst werden.\n"
-             "Bitte schick ein Foto dieses Fensters an den Limelight-Entwickler. ***\n"),
+      Out(Tr("\n*** Found a way (step %d), but Freelight needs a small change to use it.\n"
+             "Please open an issue on GitHub with a photo of this screen. ***\n",
+             "\n*** Schritt %d funktioniert, dafür muss Freelight aber angepasst werden.\n"
+             "Bitte melde es auf GitHub, mit einem Foto dieses Fensters. ***\n"),
           found + 1);
       return;
   }
   s.Save();
-  Out(Tr("\n*** Found it (step %d) and saved it: Limelight uses it from now on. ***\n",
-         "\n*** Gefunden (Schritt %d) und gespeichert. Limelight nutzt das ab jetzt. ***\n"), found + 1);
+  Out(Tr("\n*** Found it (step %d) and saved it: Freelight uses it from now on. ***\n",
+         "\n*** Gefunden (Schritt %d) und gespeichert. Freelight nutzt das ab jetzt. ***\n"), found + 1);
 }
 
 // ------------------------------------------------------------------ vibration
@@ -895,9 +895,9 @@ bool SaveLaser(uint16_t src, uint16_t dst) {
   s.Save();
   Out("\n*** Found it! Saved: %s%s%04X. ***\n", ControlName(src), dst ? " -> laser function " : "",
       dst);
-  Out(Tr("Limelight will now switch the real laser on. You can turn it off any time with\n"
+  Out(Tr("Freelight will now switch the real laser on. You can turn it off any time with\n"
          "\"Real laser\" in the tray menu.\n",
-         "Limelight schaltet den echten Laser jetzt ein. Abschalten kannst du ihn jederzeit mit\n"
+         "Freelight schaltet den echten Laser jetzt ein. Abschalten kannst du ihn jederzeit mit\n"
          "\"Echter Laser\" im Menü neben der Uhr.\n"));
   return true;
 }
@@ -972,45 +972,45 @@ void LaserFinder() {
     g_remapped.pop_back();
     if (ok) return (void)SaveLaser(t.first, t.second);
   }
-  Out(Tr("\nNo other button works. The report is saved on the Desktop as \"Limelight report.txt\".\n",
-         "\nKeine andere Taste geht. Der Bericht liegt auf dem Desktop: \"Limelight report.txt\".\n"));
+  Out(Tr("\nNo other button works. The report is saved on the Desktop as \"Freelight report.txt\".\n",
+         "\nKeine andere Taste geht. Der Bericht liegt auf dem Desktop: \"Freelight report.txt\".\n"));
   Report();
 }
 
 }  // namespace
 
 int RunDiagnostics() {
-#ifndef LIMELIGHT_DIAG_TEST  // the test drives it through ordinary stdin/stdout
+#ifndef FREELIGHT_DIAG_TEST  // the test drives it through ordinary stdin/stdout
   AllocConsole();
   FILE* f;
   freopen_s(&f, "CONOUT$", "w", stdout);
   freopen_s(&f, "CONIN$", "r", stdin);
 #endif
   SetConsoleOutputCP(CP_UTF8);
-  SetConsoleTitleW(Tr(L"Limelight diagnostics", L"Limelight – Diagnose"));
+  SetConsoleTitleW(Tr(L"Freelight diagnostics", L"Freelight – Diagnose"));
   SetConsoleCtrlHandler(CtrlHandler, TRUE);
 
   PWSTR desk = nullptr;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &desk))) {
-    g_reportPath = std::wstring(desk) + L"\\Limelight report.txt";
+    g_reportPath = std::wstring(desk) + L"\\Freelight report.txt";
     CoTaskMemFree(desk);
     g_report = _wfopen(g_reportPath.c_str(), L"ab");
   }
   SYSTEMTIME st;
   GetLocalTime(&st);
-  Out(Tr("Limelight %s diagnostics - %04d-%02d-%02d %02d:%02d\n", "Limelight %s Diagnose - %04d-%02d-%02d %02d:%02d\n"),
+  Out(Tr("Freelight %s diagnostics - %04d-%02d-%02d %02d:%02d\n", "Freelight %s Diagnose - %04d-%02d-%02d %02d:%02d\n"),
       Narrow(APP_VERSION).c_str(),
       st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
   Out(Tr("Report file: %s\n", "Bericht: %s\n"), Narrow(g_reportPath).c_str());
 
-  // Ask the running Limelight to let go of the remote while we work.
+  // Ask the running Freelight to let go of the remote while we work.
   HWND main = FindWindowW(APP_MAIN_CLASS, nullptr);
   if (main) {
     DWORD_PTR res = 0;
     SendMessageTimeoutW(main, WM_APP_PAUSE_DEVICE, GetCurrentProcessId(), 0, SMTO_ABORTIFHUNG,
                         6000, &res);
-    Out(Tr("Limelight paused its connection to the remote.\n",
-           "Limelight ist pausiert, solange dieses Fenster offen ist.\n"));
+    Out(Tr("Freelight paused its connection to the remote.\n",
+           "Freelight ist pausiert, solange dieses Fenster offen ist.\n"));
   }
 
   for (;;) {

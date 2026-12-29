@@ -21,7 +21,7 @@ std::wstring AppDataDir(bool roaming) {
     GetTempPathW(MAX_PATH, tmp);
     dir = tmp;
   }
-  dir += L"\\Limelight";
+  dir += L"\\Freelight";
   CreateDirectoryW(dir.c_str(), nullptr);
   return dir;
 }
@@ -32,7 +32,7 @@ static FILE* g_logFile = nullptr;
 void LogInit() {
   std::lock_guard<std::mutex> lock(g_logMutex);
   if (g_logFile) return;
-  std::wstring path = AppDataDir(false) + L"\\limelight.log";
+  std::wstring path = AppDataDir(false) + L"\\freelight.log";
   // Keep the log small: start over when it grows past 1 MB.
   WIN32_FILE_ATTRIBUTE_DATA fad{};
   bool big = GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad) &&

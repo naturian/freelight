@@ -1,6 +1,6 @@
 name: build
 
-# Builds Limelight.exe and Limelight-Setup.exe on every push, tests them on Windows,
+# Builds Freelight.exe and Freelight-Setup.exe on every push, tests them on Windows,
 # and attaches them to a GitHub release:
 #   * automatically when you publish a release (Releases -> Draft a new release), or
 #   * for a release that already exists: Actions -> build -> Run workflow -> enter its tag.
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Attach the .exe files to this existing release (for example v1.0.4)"
+        description: "Attach the .exe files to this existing release (for example v1.1.0)"
         required: false
         default: ""
 
@@ -32,18 +32,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-posix nsis
 
-      - name: Build Limelight.exe, Limelight-Setup.exe and the tests
+      - name: Build Freelight.exe, Freelight-Setup.exe and the tests
         run: bash build.sh test
 
       # Everything goes into one flat folder, so the files sit at the top of the artifact.
       - name: Collect the files
         run: |
           mkdir -p out
-          cp dist/Limelight.exe dist/Limelight-Setup.exe build/test_presenter.exe build/test_diag.exe out/
+          cp dist/Freelight.exe dist/Freelight-Setup.exe build/test_*.exe build/ui_preview.exe out/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Limelight
+          name: Freelight
           path: out/
 
   test-on-windows:
@@ -52,16 +52,28 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Limelight
+          name: Freelight
 
       - name: HID++ logic against the simulated remote
         run: |
-          .\test_presenter.exe
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\test_presenter.exe receiver
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\test_presenter.exe quirky
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($mode in 'bluetooth', 'receiver', 'quirky', 'slow', 'one') {
+            .\test_presenter.exe $mode
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Presses, talk timer, breathing exercise
+        run: .\test_nav.exe
+
+      - name: Settings window
+        run: |
+          mkdir pictures | Out-Null
+          .\ui_preview.exe pictures
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures/
 
       - name: Hard press finder against the simulated remote
         run: |
@@ -74,12 +86,12 @@ jobs:
       - name: Smoke test (shows the spotlight for 5 seconds, then quits)
         continue-on-error: true
         run: |
-          $p = Start-Process -FilePath .\Limelight.exe -ArgumentList '--background','--demo=spotlight' -PassThru
+          $p = Start-Process -FilePath .\Freelight.exe -ArgumentList '--background','--demo=spotlight' -PassThru
           Start-Sleep -Seconds 9
-          Start-Process -FilePath .\Limelight.exe -ArgumentList '--quit' -Wait
+          Start-Process -FilePath .\Freelight.exe -ArgumentList '--quit' -Wait
           Start-Sleep -Seconds 1
           if (!$p.HasExited) { Stop-Process -Id $p.Id -Force }
-          $log = Get-Content "$env:LOCALAPPDATA\Limelight\limelight.log"
+          $log = Get-Content "$env:LOCALAPPDATA\Freelight\freelight.log"
           $log
           if (-not ($log -match 'overlay: \d+ frames')) { Write-Error 'no frames were rendered'; exit 1 }
 
@@ -90,10 +102,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Limelight
+          name: Freelight
 
-      - name: Attach Limelight-Setup.exe and Limelight.exe
+      - name: Attach Freelight-Setup.exe and Freelight.exe
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: gh release upload "$TAG" Limelight-Setup.exe Limelight.exe --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" Freelight-Setup.exe Freelight.exe --clobber --repo "$GITHUB_REPOSITORY"
