@@ -7,6 +7,9 @@
 
 #include <climits>
 #include <cstdlib>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 static const char* kEffectKeys[] = {"none", "spotlight", "squarelight", "magnifier", "laser", "draw"};
@@ -389,6 +392,41 @@ void SetAutostart(bool on) {
 #else
 void AdoptLimelightSettings() {}  // Limelight only exists for Windows
 
+#ifdef __APPLE__
+// Starting with the session: a launch agent of this user.
+static std::string AutostartFile() {
+  const char* home = getenv("HOME");
+  return std::string(home ? home : "/tmp") + "/Library/LaunchAgents/io.github.naturian.freelight.plist";
+}
+
+bool AutostartEnabled() { return access(AutostartFile().c_str(), F_OK) == 0; }
+
+void SetAutostart(bool on) {
+  const std::string file = AutostartFile();
+  if (!on) {
+    unlink(file.c_str());
+    return;
+  }
+  char exe[PATH_MAX] = {}, real[PATH_MAX] = {};
+  uint32_t size = sizeof exe;
+  if (_NSGetExecutablePath(exe, &size) != 0 || !realpath(exe, real)) return;
+  std::string path;
+  for (const char c : std::string(real)) path += c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : std::string(1, c);
+  mkdir(file.substr(0, file.rfind('/')).c_str(), 0755);
+  FILE* f = fopen(file.c_str(), "wb");
+  if (!f) return;
+  fprintf(f,
+          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+          "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+          "<plist version=\"1.0\"><dict>\n"
+          "  <key>Label</key><string>io.github.naturian.freelight</string>\n"
+          "  <key>ProgramArguments</key><array><string>%s</string><string>--background</string></array>\n"
+          "  <key>RunAtLoad</key><true/>\n"
+          "</dict></plist>\n",
+          path.c_str());
+  fclose(f);
+}
+#else
 // Starting with the session: a .desktop file in ~/.config/autostart.
 static std::string AutostartFile() {
   std::string dir = Narrow(AppDataDir(true));
@@ -430,4 +468,5 @@ void SetAutostart(bool on) {
           DesktopExec(path).c_str());
   fclose(f);
 }
+#endif
 #endif

@@ -7,7 +7,7 @@ name: build
 
 on:
   push:
-    branches: [main, master, linux]
+    branches: [main, master, linux, macos]
   pull_request:
   release:
     types: [published]
@@ -71,6 +71,21 @@ jobs:
           path: |
             build/freelight-probe
             linux/70-freelight.rules
+
+  # Minutes on a Mac count ten times in a private repository, so only when it is about macOS.
+  macos:
+    if: github.ref == 'refs/heads/macos' || github.event_name == 'release'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: cmake -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" && cmake --build build -j4 -- -k
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure -j4 && file build/freelight-probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: build/freelight-probe
 
   test-on-windows:
     needs: build

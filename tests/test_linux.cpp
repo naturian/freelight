@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Linux: settings.ini, the report descriptor reader, and (as root) the real hidraw code with
+// Linux and macOS: settings.ini, the report descriptor reader, and (Linux, as root) the real hidraw code with
 // the simulated remote plugged into the kernel.
 //   test_linux [path of virtual_remote]
 #include <signal.h>
@@ -14,7 +14,6 @@
 #include "../src/presenter.h"
 #include "../src/settings.h"
 
-std::vector<HidInfo> ParseReportDescriptor(const uint8_t* d, size_t n);
 std::string DesktopExec(const std::string& path);
 
 static int g_failures = 0;
@@ -35,16 +34,24 @@ static void TestText() {
   CHECK(ChordName(CHORD_CTRL | CHORD_SHIFT | VK_F5) == L"Strg + Umschalt + F5" && ChordName(VK_PRIOR) == L"Bild auf");
   CHECK(ChordName('K') == L"K" && ChordName(CHORD_ALT | '7') == L"Alt + 7");
   g_german = -1;
+#ifndef __APPLE__  // which asks the system instead
   setenv("LC_ALL", "de_AT.UTF-8", 1);
   CHECK(German());
   g_german = -1;
   setenv("LC_ALL", "en_US.UTF-8", 1);
   CHECK(!German());
+#endif
 }
+
+#ifdef __APPLE__
+static const char kConfig[] = "/Library/Application Support/Freelight", kState[] = "/Library/Logs/Freelight";
+#else
+static const char kConfig[] = "/config/freelight", kState[] = "/state/freelight";
+#endif
 
 static void TestSettings(const std::string& home) {
   printf("settings.ini\n");
-  CHECK(Narrow(Settings::Path()) == home + "/config/freelight/settings.ini");
+  CHECK(Narrow(Settings::Path()) == home + kConfig + "/settings.ini");
   Settings s;
   s.keys[0].act[G_NEXT_HOLD] = KeyAction::MoveScroll;
   s.keys[1].act[G_TAP2] = KeyAction::Custom;
@@ -56,7 +63,7 @@ static void TestSettings(const std::string& home) {
   s.freeze = true;
   s.Save();
   {  // what somebody else wrote into it must survive
-    std::ofstream f(home + "/config/freelight/settings.ini", std::ios::app);
+    std::ofstream f(home + kConfig + "/settings.ini", std::ios::app);
     f << "\n; a comment\n[Mine]\nkey = \"quoted value\"\n";
   }
   s.talkMinutes = 47;
@@ -66,7 +73,7 @@ static void TestSettings(const std::string& home) {
   CHECK(r.keys[0].act[G_NEXT_HOLD] == KeyAction::MoveScroll && r.keys[1].act[G_TAP2] == KeyAction::Custom);
   CHECK(r.keys[1].chord[G_TAP2] == (CHORD_CTRL | (VK_F1 + 8)) && r.keys[1].light == Effect::Draw);
   CHECK(r.laserColor == 0x12AB9F && r.alarmAt == 890 && r.clockX == -120 && r.freeze && r.talkMinutes == 47);
-  std::ifstream f(home + "/config/freelight/settings.ini");
+  std::ifstream f(home + kConfig + "/settings.ini");
   const std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   CHECK(all.find("; a comment\n[Mine]\nkey = \"quoted value\"\n") != std::string::npos);
   size_t talk = 0;
@@ -79,7 +86,7 @@ static void TestSettings(const std::string& home) {
   CHECK(std::wstring(v) == L"quoted");
   CHECK(int(GetPrivateProfileIntW(L"Mine", L"missing", -1, Settings::Path().c_str())) == -1);
   // A link to a file somewhere else stays a link.
-  const std::string ini = home + "/config/freelight/settings.ini", other = home + "/mine.ini";
+  const std::string ini = home + kConfig + "/settings.ini", other = home + "/mine.ini";
   CHECK(rename(ini.c_str(), other.c_str()) == 0 && symlink(other.c_str(), ini.c_str()) == 0);
   s.talkMinutes = 12;
   s.Save();
@@ -88,14 +95,16 @@ static void TestSettings(const std::string& home) {
   r.Load();
   CHECK(r.talkMinutes == 12);
   Settings fresh;
-  unlink((home + "/config/freelight/settings.ini").c_str());
+  unlink((home + kConfig + "/settings.ini").c_str());
   fresh.Load();
   CHECK(fresh.keys[0].act[G_ACTION2] == KeyAction::Breathe && fresh.alarmAt == -1);
   CHECK(!AutostartEnabled());
   SetAutostart(true);
   CHECK(AutostartEnabled());
+#ifndef __APPLE__
   CHECK(DesktopExec("/opt/100% my \"$apps\"/a`b\\c") ==
         "\"/opt/100%% my \\\\\"\\\\$apps\\\\\"/a\\\\`b\\\\\\\\c\"");
+#endif
   SetAutostart(false);
   CHECK(!AutostartEnabled());
 }
@@ -117,6 +126,7 @@ static void TestDescriptor() {
 }
 
 // ------------------------------------------------------------------ through the kernel
+#ifdef __linux__
 static std::mutex g_m;
 static std::vector<std::pair<WPARAM, LPARAM>> g_events;
 static void Collect(WPARAM w, LPARAM l) {
@@ -234,23 +244,28 @@ static void TestKernel(const std::string& exe, const char* mode) {
   r.Unplug();
 }
 
+#endif
+
 int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN);
   char tmp[] = "/tmp/freelight-test-XXXXXX";
   const std::string home = mkdtemp(tmp);
+  setenv("HOME", home.c_str(), 1);
   setenv("XDG_CONFIG_HOME", (home + "/config").c_str(), 1);
   setenv("XDG_STATE_HOME", (home + "/state").c_str(), 1);
   TestText();
   TestSettings(home);
   TestDescriptor();
+#ifdef __linux__
   if (argc > 1) {
     LogInit();
     for (const char* mode : {"receiver", "one", "bluetooth"}) TestKernel(argv[1], mode);
     if (g_failures) {
-      std::ifstream f(home + "/state/freelight/freelight.log");
+      std::ifstream f(home + kState + "/freelight.log");
       printf("--- log\n%s", std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()).c_str());
     }
   }
+#endif
   printf("\n%s (%d failures)\n", g_failures ? "FAILED" : "PASSED", g_failures);
   return g_failures ? 1 : 0;
 }

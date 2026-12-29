@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
-// freelight-probe: shows on Linux whether the remotes are found and what their buttons send.
+// freelight-probe: shows on Linux and macOS whether the remotes are found and what their buttons send.
 // Changes nothing for good: everything is given back when it ends (Ctrl+C).
 #include <signal.h>
 #include <unistd.h>
 
 #include <ctime>
+#ifdef __APPLE__
+#include <IOKit/hid/IOHIDLib.h>
+#endif
 
 #include "../src/presenter.h"
 
@@ -20,6 +23,7 @@ int main() {
   for (auto& i : infos)
     printf("  %s %04X:%04X usage %04X:%04X in %d out %d %s\n", Narrow(i.path).c_str(), i.vid, i.pid, i.usagePage, i.usage,
            i.inLen, i.outLen, Narrow(i.product).c_str());
+#ifdef __linux__
   bool locked = false;
   for (auto& i : infos)
     if (i.usagePage >= 0xFF00 && (hidpp::IsSpotlightPid(i.pid) || i.pid == 0xC548 || i.pid == 0xC53E))
@@ -29,6 +33,15 @@ int main() {
            "  sudo cp 70-freelight.rules /etc/udev/rules.d/\n"
            "  sudo udevadm control --reload && sudo udevadm trigger\n"
            "Then unplug the receiver and plug it in again. This program notices by itself.\n\n");
+#elif defined(__APPLE__)
+  // Only needed for Bluetooth, where the remote also is a keyboard. This makes macOS ask once.
+  if (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted) {
+    printf(Tr("For a remote on Bluetooth, allow this terminal under Privacy & Security, Input Monitoring.\n",
+              "Für einen Spotlight über Bluetooth: dieses Terminal unter Datenschutz & Sicherheit,\n"
+              "Eingabeüberwachung erlauben.\n"));
+    IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);
+  }
+#endif
   printf(Tr("Looking for the remotes. Press any of their buttons; Ctrl+C ends.\n",
             "Suche die Spotlights. Drück irgendeine Taste daran; Strg+C beendet.\n"));
   fflush(stdout);

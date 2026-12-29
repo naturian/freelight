@@ -1,4 +1,4 @@
-# Linux build. Windows is built with bauen.bat or build.sh.
+# Linux and macOS build. Windows is built with bauen.bat or build.sh.
 cmake_minimum_required(VERSION 3.16)
 project(Freelight CXX)
 set(CMAKE_CXX_STANDARD 17)
@@ -11,13 +11,24 @@ find_package(Threads REQUIRED)
 
 # Everything without a window: talking to the remotes, settings, press and timer logic.
 set(CORE src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp)
-add_library(freelight_core STATIC ${CORE} src/hid_linux.cpp)
+if(APPLE)
+  set(HID src/hid_mac.cpp)
+  link_libraries("-framework CoreFoundation" "-framework IOKit")
+else()
+  set(HID src/hid_linux.cpp)
+endif()
+add_library(freelight_core STATIC ${CORE} src/hid_desc.cpp ${HID})
 target_link_libraries(freelight_core PUBLIC Threads::Threads)
 
 add_executable(freelight-probe linux/probe.cpp)
-target_link_libraries(freelight-probe freelight_core -static-libstdc++ -static-libgcc)
+target_link_libraries(freelight-probe freelight_core)
+if(NOT APPLE)
+  target_link_options(freelight-probe PRIVATE -static-libstdc++ -static-libgcc)
+endif()
 install(TARGETS freelight-probe DESTINATION bin)
-install(FILES linux/70-freelight.rules DESTINATION lib/udev/rules.d)
+if(NOT APPLE)
+  install(FILES linux/70-freelight.rules DESTINATION lib/udev/rules.d)
+endif()
 
 enable_testing()
 add_executable(test_presenter tests/test_presenter.cpp tests/mock_hid.cpp ${CORE})
@@ -30,6 +41,8 @@ add_test(NAME nav COMMAND test_nav)
 add_executable(test_linux tests/test_linux.cpp)
 target_link_libraries(test_linux freelight_core)
 add_test(NAME linux COMMAND test_linux)
-# Needs root and the uhid module: sudo build/test_linux build/virtual_remote
-add_executable(virtual_remote tests/virtual_remote.cpp tests/mock_hid.cpp src/log.cpp)
-target_link_libraries(virtual_remote Threads::Threads)
+if(NOT APPLE)
+  # Needs root and the uhid module: sudo build/test_linux build/virtual_remote
+  add_executable(virtual_remote tests/virtual_remote.cpp tests/mock_hid.cpp src/log.cpp)
+  target_link_libraries(virtual_remote Threads::Threads)
+endif()

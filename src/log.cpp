@@ -9,6 +9,9 @@
 #include <cstdlib>
 #include <ctime>
 #endif
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
 int g_german = -1;
 
@@ -36,6 +39,17 @@ std::wstring AppDataDir(bool roaming) {
 }
 #else
 bool German() {
+#ifdef __APPLE__
+  if (g_german < 0) {
+    g_german = 0;
+    if (CFArrayRef langs = CFLocaleCopyPreferredLanguages()) {
+      if (CFArrayGetCount(langs) > 0 &&
+          CFStringHasPrefix(static_cast<CFStringRef>(CFArrayGetValueAtIndex(langs, 0)), CFSTR("de")))
+        g_german = 1;
+      CFRelease(langs);
+    }
+  }
+#endif
   if (g_german < 0) {
     const char* lang = "";
     for (const char* v : {"LC_ALL", "LC_MESSAGES", "LANG"})
@@ -46,10 +60,15 @@ bool German() {
 }
 
 std::wstring AppDataDir(bool roaming) {
-  const char* xdg = getenv(roaming ? "XDG_CONFIG_HOME" : "XDG_STATE_HOME");
   const char* home = getenv("HOME");
+#ifdef __APPLE__
+  std::string dir = std::string(home ? home : "/tmp") + (roaming ? "/Library/Application Support" : "/Library/Logs");
+  dir += "/Freelight";
+#else
+  const char* xdg = getenv(roaming ? "XDG_CONFIG_HOME" : "XDG_STATE_HOME");
   std::string dir = xdg && *xdg == '/' ? xdg : std::string(home ? home : "/tmp") + (roaming ? "/.config" : "/.local/state");
   dir += "/freelight";
+#endif
   for (size_t at = 1; at != std::string::npos;) {  // and the folders above it
     at = dir.find('/', at + 1);
     mkdir(dir.substr(0, at).c_str(), 0700);

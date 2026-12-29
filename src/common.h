@@ -147,7 +147,7 @@ std::string Narrow(const std::wstring& w);
 #endif
 
 // %LOCALAPPDATA%\Freelight (logs) and %APPDATA%\Freelight (settings); on Linux
-// ~/.local/state/freelight and ~/.config/freelight
+// ~/.local/state/freelight and ~/.config/freelight, on macOS in ~/Library
 std::wstring AppDataDir(bool roaming);
 
 // Interface language: German on a German Windows, English everywhere else.
