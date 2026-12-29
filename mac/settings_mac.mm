@@ -862,6 +862,12 @@ void HelpPage(Page& p) {
            L"Im Protokoll steht, was Freelight vom Spotlight hört. Was du tippst, steht nicht darin."),
         p.Button(Tr(L"Show the log", L"Protokoll zeigen"), [] { g_ui->host->OpenLogFolder(); }), L"log");
   p.End();
+  p.Section(Tr(L"About Freelight", L"Über Freelight"));
+  p.Begin();
+  p.Info(Tr(L"Author", L"Autor"), L"naturian", 250);
+  p.Info(Tr(L"Project", L"Projekt"), L"github.com/naturian/freelight", 250);
+  p.Info(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa", L"Limelight von raganapa"), 250);
+  p.End();
 }
 
 Page BuildPage(bool dry) {
