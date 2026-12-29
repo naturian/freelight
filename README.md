@@ -108,6 +108,7 @@ GitHub Actions builds every push, runs the tests on Windows and attaches the fil
 |---|---|
 | `test_presenter.exe [bluetooth\|receiver\|quirky\|slow\|one]` | The HID++ code against a simulated remote |
 | `test_nav.exe` | Single and double presses, talk timer, breathing exercise |
+| `test_engine.exe` | What the buttons, effects, timer and alarm do, on a made-up desktop with made-up time |
 | `ui_preview.exe <folder>` | Drives the settings window and saves pictures of it |
 | `test_diag.exe` | The hard press finder. Writes the real settings file. |
 
@@ -117,7 +118,9 @@ GitHub Actions builds every push, runs the tests on Windows and attaches the fil
 |---|---|
 | `src/presenter.cpp` | Finds a remote, takes over its buttons, vibration, battery |
 | `src/hidpp.cpp`, `src/hid.cpp` | HID++ 2.0 messages, Windows HID access |
-| `src/main.cpp` | Tray app: what each button does, raw input, timer |
+| `src/engine.cpp` | What each button does, effects, timer, alarm. Without Windows calls |
+| `src/platform.h`, `src/platform_win.cpp` | What the engine needs of the desktop, and how Windows does it |
+| `src/main.cpp` | Tray app around it: window, menu, raw input |
 | `src/nav.h`, `src/talk.h` | Press, timer and breathing logic, without Windows calls |
 | `src/overlay.cpp`, `src/raster.cpp` | Drawing the effects |
 | `src/timerwin.cpp` | The clock on the presenter's own screen |

@@ -390,7 +390,10 @@ void Freezing() {
   d.Buttons(S2, 0);
   d.Wait(1000);
   d.Is("a hard press does, however short", "e", "laser@0");
-  d.Press(S2, BTN_TAP);
+  d.s.freeze = false;
+  d.e.PrefsChanged();
+  d.Is("switching this off in Settings ends it", "e", "none@0");
+  d.s.freeze = true;
   d.s.keys[S2].light = Effect::Draw;
   d.Changed();
   d.Buttons(S2, BTN_SOFT);
@@ -507,13 +510,18 @@ void Keeping() {
   d.Buttons(S2, 0);
   d.Wait(1000);
   d.Is("volume: six a second", "kv", "quieter@0 quieter@160 quieter@320 quieter@480");
-  d.Buttons(S2, BTN_NEXT_HOLD);
-  d.Wait(60000);
-  int n = 0;
-  for (const auto& x : d.log.all) n += x.first == 'k';
-  const std::string last = d.log.all.back().second;
-  d.Same("never let go: it stops by itself", std::to_string(n) + " " + last, "75 right@23840");
-  d.Buttons(S2, 0);
+  auto forever = [&](LPARAM button) {
+    d.Buttons(S2, button);
+    d.Wait(60000);
+    int n = 0;
+    for (const auto& x : d.log.all) n += x.first == 'k';
+    const std::string last = d.log.all.back().second;
+    d.Buttons(S2, 0);
+    d.Forget();
+    return std::to_string(n) + " " + last;
+  };
+  d.Same("never let go: paging stops by itself", forever(BTN_NEXT_HOLD), "75 right@23840");
+  d.Same("... and so does the volume", forever(BTN_BACK_HOLD), "150 quieter@23840");
 
   next = KeyAction::MoveScroll;
   back = KeyAction::MoveVolume;
@@ -685,8 +693,10 @@ void Battery() {
   d.Is("this one does, with the next press", "tv", "two:pulses3");
   level(26);
   level(9);
-  d.Buttons(S2, BTN_SOFT);
-  d.Buttons(S2, 0);
+  for (int i = 0; i < 2; ++i) {
+    d.Buttons(S2, BTN_SOFT);
+    d.Buttons(S2, 0);
+  }
   d.Is("charged in between: again", "tv",
        "Spotlight 2: battery low/Only 9% left. Please charge it soon. two:pulses3");
   d.two.charging = true;
