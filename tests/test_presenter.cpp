@@ -237,7 +237,10 @@ int main(int argc, char** argv) {
       mock::PressButtons({});
       Pump(100);
       for (auto& e : g_events)
-        if (e.first == (PE_MOVE | tag)) return int(short(LOWORD(e.second))) == dx && int(short(HIWORD(e.second))) == dy;
+        if (e.first == (PE_MOVE | tag) && int(short(LOWORD(e.second))) == dx && int(short(HIWORD(e.second))) == dy) return true;
+      printf("        events for %d, %d:", dx, dy);
+      for (auto& e : g_events) printf(" %llx/%llx", (unsigned long long)e.first, (unsigned long long)e.second);
+      printf("\n");
       return false;
     };
     CHECK(!moved(5, -7));
