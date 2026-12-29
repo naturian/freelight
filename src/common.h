@@ -138,8 +138,14 @@ inline std::string Narrow(const std::wstring& w) {
   return s;
 }
 #else
+// Goes on while the PC sleeps, as on Windows. CLOCK_MONOTONIC stands still then (on macOS it does not).
 inline double NowMs() {
-  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  timespec t{};
+#ifdef CLOCK_BOOTTIME
+  if (clock_gettime(CLOCK_BOOTTIME, &t) != 0)
+#endif
+    clock_gettime(CLOCK_MONOTONIC, &t);
+  return double(t.tv_sec) * 1000.0 + double(t.tv_nsec) / 1e6;
 }
 // UTF-8 to and from wchar_t, which holds a whole character here.
 std::wstring Widen(const std::string& s);

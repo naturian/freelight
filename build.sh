@@ -36,9 +36,11 @@ if [ "${1:-}" = "test" ]; then
   echo "built build/test_diag.exe"
   "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE tests/test_nav.cpp src/cursor.cpp src/log.cpp -o build/test_nav.exe \
     -static -lole32 -lshell32 -luser32 -luuid
+  "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE tests/test_engine.cpp src/engine.cpp src/settings.cpp src/log.cpp \
+    -o build/test_engine.exe -static -lole32 -lshell32 -luser32 -luuid -ladvapi32
   "$CXX" -std=c++17 -O1 -municode -DUNICODE -D_UNICODE -DFREELIGHT_UI_PREVIEW tests/ui_preview.cpp \
     src/ui.cpp src/timerwin.cpp src/settings.cpp src/log.cpp build/res.o -o build/ui_preview.exe -static $LIBS
-  echo "built build/test_nav.exe and build/ui_preview.exe"
+  echo "built build/test_nav.exe, build/test_engine.exe and build/ui_preview.exe"
 fi
 
 if command -v makensis >/dev/null; then

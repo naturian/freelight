@@ -10,9 +10,16 @@ The Windows app stays as it is. Both share the core (`src/hidpp`, `presenter`, `
    Check on Windows with both real remotes before merging.
 3. **Input on Linux:** motion and keys of the remotes from hidraw (evdev drops reports without
    motion, which is how a light hold is seen), sending through uinput, pointer speed by scaling.
+   The engine also needs the keys and clicks of all other devices, which the udev rule does not
+   open: without them Esc does not end an effect (the message on the screen promises it does), and
+   paging with the keyboard leaves the drawing and the magnifier's picture as they were. On X11
+   XInput2 raw events show them. On Wayland at least Esc is needed, as a global shortcut (desktop
+   portal) or typed into our own window; where neither works, the message has to say something else.
 4. **Try first, build later:** a small transparent window that follows the pointer over a
-   full-screen show, on X11, KDE Plasma (Wayland) and GNOME (Wayland).
+   full-screen show, on X11, KDE Plasma (Wayland) and GNOME (Wayland). Also whether we can see
+   that a show is running at all (see the limits).
 5. **Qt 6 front end** in `qt/`: effects (X11 first, then KDE with layer-shell), tray, settings, clock.
+   Its timers must be `Qt::PreciseTimer`, see `src/platform.h`.
 6. **Packages:** .deb, AppImage; experimental until tried with real remotes on real desktops.
 
 ## Known limits
@@ -21,6 +28,10 @@ The Windows app stays as it is. Both share the core (`src/hidpp`, `presenter`, `
   follows the pointer, clicks do not reach the show. (Projecteur has the same limit.)
 - GNOME on Wayland has no official way to put something above a full-screen show. It may work
   through XWayland; otherwise only X11 and KDE will be supported.
+- GNOME on Wayland does not tell a program whether another window fills the screen. Without that
+  the talk timer does not start with the first Next, only by hand; the pointer does not go to the
+  middle on a new slide; and the alarm shows its message over a running show. Before the front end
+  is built, the engine needs a way to hear "cannot tell", so that Next can start the timer there.
 - The magnifier needs a picture of the screen. GNOME may ask for permission each time.
 
 ## macOS (branch `macos`)

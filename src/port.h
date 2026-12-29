@@ -5,6 +5,7 @@
 #ifndef _WIN32
 
 #include <strings.h>
+#include <time.h>
 
 #include <chrono>
 #include <cstdint>
