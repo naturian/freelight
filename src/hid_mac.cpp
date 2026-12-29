@@ -9,13 +9,15 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/hid/IOHIDLib.h>
+#include <IOKit/hidsystem/IOHIDLib.h>
 
 #include <condition_variable>
+#include <map>
 
 namespace {
 struct Open {
   IOHIDDeviceRef dev = nullptr;
-  CFRunLoopRef loop = nullptr;  // of the reader thread
+  CFRunLoopRef loop = nullptr;  // of the reader thread; held, because that may end before Close
   std::vector<uint8_t> buf;
   std::mutex m;
   std::condition_variable cv;
@@ -60,6 +62,27 @@ std::vector<IOHIDDeviceRef> Devices(uint16_t vid) {
   }
   IOObjectRelease(it);
   return out;
+}
+
+// Mice, keyboards and touch pads are what macOS guards.
+bool Guarded(IOHIDDeviceRef d) {
+  const auto desc = static_cast<CFDataRef>(IOHIDDeviceGetProperty(d, CFSTR(kIOHIDReportDescriptorKey)));
+  if (!desc || CFGetTypeID(desc) != CFDataGetTypeID()) return false;
+  for (const HidInfo& h : ParseReportDescriptor(CFDataGetBytePtr(desc), size_t(CFDataGetLength(desc))))
+    if ((h.usagePage == 0x01 && (h.usage == 1 || h.usage == 2 || h.usage == 6 || h.usage == 7)) || h.usagePage == 0x0D)
+      return true;
+  return false;
+}
+
+// Is this another answer than last time? There is a new try every few seconds.
+bool News(const std::wstring& path, IOReturn r) {
+  static std::mutex m;
+  static std::map<std::wstring, IOReturn> last;
+  std::lock_guard<std::mutex> lk(m);
+  IOReturn& l = last[path];  // 0 = success
+  const bool news = l != r;
+  l = r;
+  return news;
 }
 
 void OnReport(void* ctx, IOReturn result, void*, IOHIDReportType, uint32_t id, uint8_t* report, CFIndex n);
@@ -114,9 +137,13 @@ bool HidChannel::Open(const HidInfo& info, ReportFn onReport, GoneFn onGone) {
   o->dev = IOHIDDeviceCreate(kCFAllocatorDefault, s);
   IOObjectRelease(s);
   if (!o->dev) return false;
-  const IOReturn r = IOHIDDeviceOpen(o->dev, kIOHIDOptionsTypeNone);
+  // Without the permission not even a try: macOS would ask the user, and this call would wait for
+  // the answer. When to ask is up to the app; the next try after it will do.
+  const bool allowed = !Guarded(o->dev) || IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted;
+  const IOReturn r = allowed ? IOHIDDeviceOpen(o->dev, kIOHIDOptionsTypeNone) : kIOReturnNotPermitted;
+  const bool news = News(info.path, r);
   if (r != kIOReturnSuccess) {
-    Log("hid: cannot open %s (0x%08X)%s", Narrow(info.path).c_str(), unsigned(r),
+    if (news) Log("hid: cannot open %s (0x%08X)%s", Narrow(info.path).c_str(), unsigned(r),
         r == kIOReturnNotPermitted ? ": allow Freelight under Privacy & Security, Input Monitoring" : "");
     CFRelease(o->dev);
     return false;
@@ -157,7 +184,7 @@ void HidChannel::ReaderLoop() {
   IOHIDDeviceScheduleWithRunLoop(o->dev, loop, kCFRunLoopDefaultMode);
   {
     std::lock_guard<std::mutex> lk(o->m);
-    o->loop = loop;
+    o->loop = CFRunLoopRef(CFRetain(loop));
     o->ready = true;
   }
   o->cv.notify_all();
@@ -175,6 +202,7 @@ void HidChannel::Close() {
   closing_ = true;
   CFRunLoopStop(o->loop);
   if (reader_.joinable()) reader_.join();
+  CFRelease(o->loop);
   std::lock_guard<std::mutex> lk(writeMutex_);
   IOHIDDeviceClose(o->dev, kIOHIDOptionsTypeNone);
   CFRelease(o->dev);
