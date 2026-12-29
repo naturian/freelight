@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui.h"
+#include "options.h"
 #include "talk.h"
 
 #include <map>
@@ -150,7 +151,6 @@ struct Widget {
   std::vector<RectF> parts;
 };
 
-enum Pane { PANE_BUTTONS = 0, PANE_EFFECTS, PANE_POINTER, PANE_TALK, PANE_GENERAL, PANE_HELP, PANE_COUNT };
 constexpr int kTabs = -3;       // "widget index" of the pane tabs
 constexpr int kScrollbar = -2;  // ... and of the scroll bar
 
@@ -202,16 +202,6 @@ float K() { return g_ui->dpi / 96.f; }
 const wchar_t* kFont = L"Segoe UI";
 const wchar_t* kFontSemi = L"Segoe UI Semibold";
 
-const wchar_t* PaneName(int p) {
-  switch (p) {
-    case PANE_BUTTONS: return Tr(L"Buttons", L"Tasten");
-    case PANE_EFFECTS: return Tr(L"Effects", L"Effekte");
-    case PANE_POINTER: return Tr(L"Pointer", L"Zeiger");
-    case PANE_TALK: return Tr(L"Talk", L"Vortrag");
-    case PANE_GENERAL: return Tr(L"General", L"Allgemein");
-    default: return Tr(L"Help", L"Hilfe");
-  }
-}
 RectF TabRect(int p) {
   return RectF(kMargin + p * kInner / PANE_COUNT, kTabY, kInner / PANE_COUNT, kTabH);
 }
@@ -293,27 +283,6 @@ RectF Px(RectF r) {
 }
 
 // ---------------------------------------------------------------- content
-std::wstring Pct(int v) { return std::to_wstring(v) + Tr(L"%", L" %"); }
-std::wstring Pxs(int v) { return std::to_wstring(v) + L" px"; }
-std::wstring ZoomText(int v) {
-  return std::to_wstring(v / 10) + Tr(L".", L",") + std::to_wstring(v % 10) + L"×";
-}
-
-const wchar_t* GestureName(Gesture g) {
-  switch (g) {
-    case G_TAP: return Tr(L"highlight, short", L"Highlight kurz");
-    case G_TAP2: return Tr(L"highlight, twice", L"Highlight doppelt");
-    case G_BACK: return Tr(L"back, short", L"Zurück kurz");
-    case G_BACK2: return Tr(L"back, twice", L"Zurück doppelt");
-    case G_BACK_HOLD: return Tr(L"back, held", L"Zurück halten");
-    case G_NEXT: return Tr(L"next, short", L"Weiter kurz");
-    case G_NEXT2: return Tr(L"next, twice", L"Weiter doppelt");
-    case G_NEXT_HOLD: return Tr(L"next, held", L"Weiter halten");
-    case G_ACTION: return Tr(L"action, short", L"Action kurz");
-    default: return Tr(L"action, twice", L"Action doppelt");
-  }
-}
-
 void Build() {
   Ui& u = *g_ui;
   UiHost* h = u.host;
@@ -344,35 +313,37 @@ void Build() {
     w.enabled = std::move(enabled);
     add(w);
   };
-  auto slider = [&](const wchar_t* label, int mn, int mx, int* field,
-                    std::function<std::wstring(int)> fmt, Effect prev,
-                    std::function<bool()> enabled = nullptr) {
+  auto slider = [&](const SliderOption& o, std::function<bool()> enabled = nullptr) {
+    int* field = &(s.*o.field);
     Widget w;
     w.type = W::Slider;
-    w.label = label;
-    w.minV = mn;
-    w.maxV = mx;
+    w.label = o.label;
+    w.minV = o.min;
+    w.maxV = o.max;
+    w.step = o.step;
     w.get = [field] { return *field; };
     w.set = [field, h](int v) { *field = v; h->PrefsChanged(); };
-    w.fmt = std::move(fmt);
-    w.preview = prev;
+    w.fmt = o.text;
+    w.preview = o.preview;
     w.enabled = std::move(enabled);
     add(w);
   };
-  auto swatches = [&](const wchar_t* label, std::vector<uint32_t> colors, uint32_t* field) {
+  auto swatches = [&](const ColorOption& o) {
+    uint32_t* field = &(s.*o.field);
     Widget w;
     w.type = W::Swatches;
-    w.label = label;
-    w.colors = std::move(colors);
+    w.label = o.label;
+    w.colors = o.colors;
     w.get = [field] { return int(*field); };
     w.set = [field, h](int v) { *field = uint32_t(v); h->PrefsChanged(); };
     add(w);
   };
-  auto toggle = [&](const wchar_t* label, const wchar_t* sub, bool* field) {
+  auto toggle = [&](const ToggleOption& o) {
+    bool* field = &(s.*o.field);
     Widget w;
     w.type = W::Toggle;
-    w.label = label;
-    w.sub = sub;
+    w.label = o.label;
+    w.sub = o.sub;
     w.get = [field] { return *field ? 1 : 0; };
     w.set = [field, h](int v) { *field = v != 0; h->PrefsChanged(); };
     add(w);
@@ -383,11 +354,8 @@ void Build() {
     Widget w;
     w.type = W::Popup;
     w.label = label;
-    for (int i = 0; i < int(KeyAction::Count); ++i)
-      if (ActionOffered(g, KeyAction(i)) || *field == KeyAction(i)) {
-        w.options.push_back(ActionLabel(g, KeyAction(i)));
-        w.actions.push_back(KeyAction(i));
-      }
+    w.actions = ActionChoices(g, *field);
+    for (KeyAction a : w.actions) w.options.push_back(ActionLabel(g, a));
     const std::vector<KeyAction> actions = w.actions;
     w.get = [field, actions] {
       for (size_t i = 0; i < actions.size(); ++i)
@@ -463,8 +431,7 @@ void Build() {
       Widget w;
       w.type = W::Tiles;
       w.label = label;
-      w.effects = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
-                   Effect::Laser,     Effect::Draw,        Effect::None};
+      w.effects = EffectChoices(true);
       w.get = [field] { return int(*field); };
       w.set = [field, h](int e) { *field = Effect(e); h->PrefsChanged(); };
       add(w);
@@ -483,19 +450,13 @@ void Build() {
       tiles(lightName, &keys.light);
       if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), &keys.second);
       if (!one) segmented(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"),
-                {Tr(L"Lightest", L"Sehr leicht"), Tr(L"Soft", L"Leicht"), Tr(L"Medium", L"Mittel"),
-                 Tr(L"Firm", L"Fest")},
+                PressureNames(),
                 false, [&s] { return Clamp(s.pressure, 0, 3); }, [&s](int i) { s.pressure = i; },
                 [h] { return h->HasPressure(SPOTLIGHT_2); });
       const auto on = [h, model] { return h->RemoteConnected(model); };
       action(press, G_TAP, on);
       action(twice, G_TAP2, on);
-      if (HoldEffect(keys.act[G_TAP2]) != Effect::None)
-        plain(W::Note, Tr(L"Changes what holding shows. Double-press again to go back.",
-                          L"Wechselt, was Halten zeigt. Nochmal doppelt drücken: zurück."));
-      else if (one && keys.act[G_TAP2] != KeyAction::Default && keys.act[G_TAP] != KeyAction::Nothing)
-        plain(W::Note, Tr(L"A single press then takes effect a little later.",
-                          L"Kurzes Drücken wirkt dann einen Moment später."));
+      if (const wchar_t* note = HighlightNote(keys, one); *note) plain(W::Note, note);
     } else if (u.key == 1) {
       auto on = [h, model] { return h->RemoteConnected(model); };
       plain(W::Head, Tr(L"Back", L"Zurück"));
@@ -506,9 +467,7 @@ void Build() {
       action(press, G_NEXT, on);
       action(twice, G_NEXT2, on);
       action(hold, G_NEXT_HOLD, on);
-      if (keys.act[G_BACK2] != KeyAction::Default || keys.act[G_NEXT2] != KeyAction::Default)
-        plain(W::Note, Tr(L"Paging quickly also counts as a double press.",
-                          L"Auch schnelles Blättern zählt als doppelt gedrückt."));
+      if (const wchar_t* note = PagingNote(keys); *note) plain(W::Note, note);
     } else {
       const auto on = [h] { return h->HasActionButton(SPOTLIGHT_2); };
       action(press, G_ACTION, on);
@@ -523,105 +482,44 @@ void Build() {
     {
       Widget w;
       w.type = W::Tiles;
-      w.effects = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser,
-                   Effect::Draw};
+      w.effects = EffectChoices(false);
       w.get = [] { return int(g_ui->fx); };
       w.set = [](int e) { g_ui->fx = Effect(e); };
       add(w);
     }
     plain(W::CardEnd);
     const Effect fx = u.fx;
-    std::wstring used;
-    for (int m : {int(SPOTLIGHT_2), int(SPOTLIGHT_1)}) {
-      const KeyPrefs& k = s.keys[m];
-      const bool first = m == SPOTLIGHT_1;
-      if (single && m != model) continue;
-      auto use = [&](const wchar_t* how) {
-        used += (used.empty() ? L"" : L", ") + std::wstring(single ? L"" : first ? L"Spotlight 1 " : L"Spotlight 2 ") + how;
-      };
-      if (k.light == fx) use(first ? Tr(L"held", L"halten") : Tr(L"held lightly", L"leicht halten"));
-      if (k.second == fx && !first) use(Tr(L"pressed hard", L"fest drücken"));
-      for (int g = 0; g < (first ? int(G_ACTION) : int(G_COUNT)); ++g)
-        if (HoldEffect(k.act[g]) == fx) {
-          use(GestureName(Gesture(g)));
-          break;
-        }
-    }
-    if (used.empty()) used = Tr(L"not on a button yet", L"liegt noch auf keiner Taste");
-    plain(W::Section, (std::wstring(EffectName(fx)) + L" · " + used).c_str());
+    plain(W::Section, (std::wstring(EffectName(fx)) + L" · " + EffectUse(s, fx, single ? int(model) : -1)).c_str());
     plain(W::CardBegin);
-    const Settings d;
-    std::function<void()> reset;
-    if (fx == Effect::Spotlight) {
-      slider(Tr(L"Size", L"Größe"), 80, 500, &s.spotRadius, Pxs, fx);
-      slider(Tr(L"Dim the rest", L"Umgebung abdunkeln"), 20, 95, &s.dimPercent, Pct, fx);
-      slider(Tr(L"Soft edge", L"Weicher Rand"), 0, 100, &s.softness, Pct, fx);
-      reset = [&s, d] { s.spotRadius = d.spotRadius; s.dimPercent = d.dimPercent; s.softness = d.softness; };
-    } else if (fx == Effect::Squarelight) {
-      slider(Tr(L"Width", L"Breite"), 200, 1200, &s.squareWidth, Pxs, fx);
-      slider(Tr(L"Dim the rest", L"Umgebung abdunkeln"), 20, 95, &s.dimPercent, Pct, fx);
-      slider(Tr(L"Soft edge", L"Weicher Rand"), 0, 100, &s.softness, Pct, fx);
-      reset = [&s, d] { s.squareWidth = d.squareWidth; s.dimPercent = d.dimPercent; s.softness = d.softness; };
-    } else if (fx == Effect::Magnifier) {
-      slider(Tr(L"Magnification", L"Vergrößerung"), 15, 50, &s.zoomTenths, ZoomText, fx);
-      slider(Tr(L"Lens size", L"Größe der Lupe"), 80, 400, &s.lensRadius, Pxs, fx);
-      reset = [&s, d] { s.zoomTenths = d.zoomTenths; s.lensRadius = d.lensRadius; };
-    } else if (fx == Effect::Laser) {
-      swatches(Tr(L"Colour", L"Farbe"), {0xFF2E2E, 0x2EE65A, 0x2E9BFF, 0xFFD52E, 0xFF2ED5, 0xFFFFFF},
-               &s.laserColor);
-      slider(Tr(L"Size", L"Größe"), 6, 30, &s.laserSize, Pxs, fx);
-      reset = [&s, d] { s.laserColor = d.laserColor; s.laserSize = d.laserSize; };
-    } else {
-      swatches(Tr(L"Colour", L"Farbe"), {0xFF3B30, 0xFFCC00, 0x34C759, 0x0A84FF, 0xFFFFFF, 0x111111},
-               &s.penColor);
-      slider(Tr(L"Thickness", L"Strichstärke"), 2, 24, &s.penWidth, Pxs, Effect::None);
-      toggle(Tr(L"Clear on slide change", L"Beim Folienwechsel löschen"), L"", &s.clearInkOnSlide);
-      reset = [&s, d] { s.penColor = d.penColor; s.penWidth = d.penWidth; s.clearInkOnSlide = d.clearInkOnSlide; };
-    }
-    if (fx == Effect::Spotlight || fx == Effect::Squarelight)
-      plain(W::Note, Tr(L"Spotlight and Squarelight share the dimming and the soft edge.",
-                        L"Abdunkeln und Rand gelten für Spotlight und Rechteck gemeinsam."));
+    if (const ColorOption c = EffectColors(fx); c.field) swatches(c);
+    for (const SliderOption& o : EffectSliders(fx)) slider(o);
+    for (const ToggleOption& o : EffectToggles(fx)) toggle(o);
+    if (const wchar_t* note = EffectNote(fx); *note) plain(W::Note, note);
     plain(W::CardEnd);
     buttons(L"", L"", {Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"), Tr(L"Reset", L"Zurücksetzen")},
-            [h, fx, reset](int i) {
+            [h, fx, &s](int i) {
               if (i == 0) {
                 h->TryEffect(fx);
               } else {
-                reset();
+                ResetEffect(s, fx);
                 h->PrefsChanged();
               }
             });
   } else if (u.pane == PANE_POINTER) {
     plain(W::Section, Tr(L"Movement", L"Bewegung"));
     plain(W::CardBegin);
-    slider(Tr(L"Speed", L"Geschwindigkeit"), 0, 9, &s.pointerSpeed,
-           [](int v) { return std::to_wstring(v + 1) + Tr(L" of 10", L" von 10"); }, Effect::None,
-           [h] { return h->HasPointerSpeed(); });
-    toggle(Tr(L"Start in the middle of the screen", L"In der Bildschirmmitte beginnen"),
-           Tr(L"After a short pause", L"Nach einer kurzen Pause"), &s.recenter);
-    toggle(Tr(L"Back to the middle on every slide", L"Bei jeder Folie zurück in die Mitte"),
-           Tr(L"When you turn the slide with the remote", L"Wenn du mit dem Spotlight weiterblätterst"),
-           &s.centerOnSlide);
+    slider(SpeedSlider(), [h] { return h->HasPointerSpeed(); });
+    for (const ToggleOption& o : MovementToggles()) toggle(o);
     plain(W::CardEnd);
     plain(W::Section, Tr(L"While an effect is on", L"Während ein Effekt läuft"));
     plain(W::CardBegin);
-    toggle(Tr(L"Hide the pointer", L"Mauszeiger ausblenden"),
-           Tr(L"The effect shows where you point", L"Der Effekt zeigt, wohin du zeigst"), &s.hideCursor);
-    toggle(Tr(L"Leave the effect on after letting go", L"Effekt nach dem Loslassen stehen lassen"),
-           Tr(L"A short press or the next slide ends it", L"Kurzer Druck oder die nächste Folie beendet ihn"),
-           &s.freeze);
+    for (const ToggleOption& o : RunningToggles()) toggle(o);
     plain(W::CardEnd);
   } else if (u.pane == PANE_TALK) {
     plain(W::Section, Tr(L"Timer", L"Timer"));
     plain(W::CardBegin);
-    toggle(Tr(L"Start with the first Next", L"Mit dem ersten „Weiter“ starten"),
-           Tr(L"As soon as a presentation is running", L"Sobald eine Präsentation läuft"), &s.timerOn);
-    const auto mins = [](int v) { return std::to_wstring(v) + Tr(L" min", L" Min."); };
-    const auto before = [mins](int v) { return v ? mins(v) : std::wstring(Tr(L"Off", L"Aus")); };
-    slider(Tr(L"Length of the talk", L"Länge des Vortrags"), 1, 120, &s.talkMinutes, mins, Effect::None);
-    ws.back().step = 1;
-    slider(Tr(L"First reminder", L"Erste Erinnerung vorher"), 0, 30, &s.remind1, before, Effect::None);
-    slider(Tr(L"Second reminder", L"Zweite Erinnerung vorher"), 0, 30, &s.remind2, before, Effect::None);
+    toggle(TimerToggle());
+    for (const SliderOption& o : TimerSliders()) slider(o);
     buttons(Tr(L"Vibrates twice as a reminder, four times at the end",
                L"Vibriert zweimal zur Erinnerung, viermal am Ende"), L"",
             {h->TimerRunning() ? Tr(L"Stop", L"Stoppen") : Tr(L"Start now", L"Jetzt starten")},
@@ -629,7 +527,7 @@ void Build() {
     ws.back().live = [h] { return h->TimerLine(); };
     segmented(Tr(L"Show on your own screen", L"Auf deinem Bildschirm zeigen"),
               Tr(L"With two screens, never to the audience", L"Bei zwei Bildschirmen, nie auf der Leinwand"),
-              {Tr(L"Nothing", L"Nichts"), Tr(L"Timer", L"Timer"), Tr(L"Time of day", L"Uhrzeit")}, false,
+              OwnScreenNames(), false,
               [&s] { return s.ownScreen; }, [&s](int i) { s.ownScreen = i; });
     plain(W::CardEnd);
     plain(W::Section, Tr(L"Take a breath", L"Durchatmen"));
@@ -645,33 +543,22 @@ void Build() {
     plain(W::Section, Tr(L"Vibration in the remote", L"Vibration im Spotlight"));
     plain(W::CardBegin);
     segmented(Tr(L"Vibrate", L"Vibrieren"), L"",
-              {Tr(L"Never", L"Nie"), Tr(L"On hard press", L"Bei festem Druck"),
-               Tr(L"On every press", L"Bei jedem Druck")},
+              VibrateNames(),
               false, [&s] { return int(s.haptics); }, [&s](int i) { s.haptics = HapticMode(i); });
     // The Spotlight 2 only vibrates softly even at full strength: nothing to choose there.
     if (!single || one) {
-      slider(Tr(L"Strength", L"Stärke"), 0, 100, &s.hapticStrength, Pct, Effect::None);
+      slider(StrengthSlider());
       if (!single) ws.back().sub = Tr(L"Spotlight 1 only", L"Nur Spotlight 1");
     }
-    slider(Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, 288, &s.alarmAt,
-           [](int v) -> std::wstring {
-             if (!v) return Tr(L"Off", L"Aus");
-             wchar_t t[8];
-             swprintf(t, 8, L"%d:%02d", (v - 1) * 5 / 60, (v - 1) * 5 % 60);
-             return t;
-           }, Effect::None);
+    slider({Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, kAlarmSteps, &Settings::alarmAt, AlarmText, Effect::None, 1});
     ws.back().sub = Tr(L"Vibrates four times, once", L"Vibriert viermal, danach wieder aus");
-    ws.back().step = 1;
-    ws.back().get = [&s] { return s.alarmAt < 0 ? 0 : s.alarmAt / 5 + 1; };
-    ws.back().set = [&s, h](int v) { s.alarmAt = v ? (v - 1) * 5 : -1; h->PrefsChanged(); };
-    toggle(Tr(L"Battery alarm", L"Akku-Alarm"),
-           Tr(L"Vibrates three times below 15%", L"Vibriert dreimal, sobald unter 15 % übrig sind"), &s.batteryAlarm);
+    ws.back().get = [&s] { return AlarmStep(s.alarmAt); };
+    ws.back().set = [&s, h](int v) { s.alarmAt = AlarmFromStep(v); h->PrefsChanged(); };
+    toggle(BatteryToggle());
     plain(W::CardEnd);
     plain(W::Section, L"Freelight");
     plain(W::CardBegin);
-    toggle(Tr(L"Pause effects", L"Effekte pausieren"),
-           Tr(L"The remote then works as if Freelight was not running",
-              L"Der Spotlight verhält sich dann wie ohne Freelight"), &s.paused);
+    toggle(PauseToggle());
     {
       Widget w;
       w.type = W::Toggle;
@@ -686,26 +573,10 @@ void Build() {
             {Tr(L"Reset…", L"Zurücksetzen …")}, [h](int) { h->ResetSettings(g_ui->hwnd); });
     plain(W::CardEnd);
   } else {
-    auto shows = [&](Effect e) -> std::wstring {
-      return e == Effect::None ? Tr(L"Nothing", L"Nichts") : EffectName(e);
-    };
     plain(W::Section, one ? Tr(L"With the Spotlight 1", L"Mit dem Spotlight 1")
                           : Tr(L"With the Spotlight 2", L"Mit dem Spotlight 2"));
     plain(W::CardBegin);
-    info(one ? Tr(L"Hold highlight", L"Highlight halten") : Tr(L"Hold highlight lightly", L"Highlight leicht halten"),
-         shows(keys.light));
-    if (!one) info(Tr(L"Press highlight hard", L"Highlight fest drücken"), shows(keys.second));
-    for (int g = 0; g < (one ? int(G_ACTION) : int(G_COUNT)); ++g) {
-      std::wstring name = GestureName(Gesture(g));
-      name[0] = wchar_t(towupper(name[0]));
-      if (IsShortPress(g) || keys.act[g] != KeyAction::Default)
-        info(name.c_str(), ActionText(keys, Gesture(g)));
-    }
-    if (!one)
-      info(Tr(L"Action, held", L"Action halten"),
-           Tr(L"Real laser. Never point it at eyes.", L"Echter Laser. Nie auf Augen richten."));
-    info(Tr(L"Esc on the keyboard", L"Esc auf der Tastatur"),
-         Tr(L"Ends the effect, clears the drawing", L"Beendet den Effekt, löscht die Zeichnung"));
+    for (const auto& line : ButtonList(keys, one, ActionText)) info(line.first.c_str(), line.second);
     plain(W::CardEnd);
     plain(W::CardBegin);
     buttons(Tr(L"A button does not react?", L"Eine Taste reagiert nicht?"),
@@ -1031,19 +902,7 @@ void DrawRemote(Graphics& g, const Widget& w, const Font& fHead, const Font& fSm
          StringAlignmentNear, true);
     return;
   }
-  struct Row {
-    const wchar_t* name;
-    LPARAM bits;
-  };
-  std::vector<Row> rows = {{one ? Tr(L"Hold", L"Halten") : Tr(L"Light press", L"Leichter Druck"), BTN_SOFT},
-                           {Tr(L"Hard press", L"Fester Druck"), BTN_HARD},
-                           {Tr(L"Short press", L"Kurzer Druck"), BTN_TAP | BTN_DOUBLETAP},
-                           {Tr(L"Back", L"Zurück"), BTN_BACK | BTN_BACK_HOLD},
-                           {Tr(L"Next", L"Weiter"), BTN_NEXT | BTN_NEXT_HOLD}};
-  if (one) rows.erase(rows.begin() + 1);  // no pressure sensor
-  const KeyPrefs& kp = u.host->Prefs().keys[SPOTLIGHT_2];
-  if (!one && (kp.act[G_ACTION] != KeyAction::Default || kp.act[G_ACTION2] != KeyAction::Default))
-    rows.push_back({L"Action", BTN_ACTION | BTN_ACTION_SHORT});
+  const std::vector<CheckRow> rows = CheckRows(u.host->Prefs(), one);
   for (size_t i = 0; i < rows.size(); ++i) {
     const float y = ly + 22.f * float(i);
     const bool lit = i == 0 ? soft : (now & rows[i].bits) != 0;
@@ -1443,11 +1302,7 @@ void OpenPopup(const Widget& w) {
   HMENU m = CreatePopupMenu();
   const int cur = w.get();
   for (int i = 0; i < int(w.options.size()); ++i) {
-    const auto group = [](KeyAction a) {
-      return a <= KeyAction::MouseClick ? 0 : a <= KeyAction::HoldDraw ? 1 : a <= KeyAction::EndShow ? 2
-             : a <= KeyAction::Breathe ? 3 : a <= KeyAction::PlayPause ? 4 : a <= KeyAction::MovePan ? 5 : 6;
-    };
-    if (i > 0 && group(w.actions[size_t(i)]) != group(w.actions[size_t(i - 1)]))
+    if (i > 0 && ActionGroup(w.actions[size_t(i)]) != ActionGroup(w.actions[size_t(i - 1)]))
       AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | (i == cur ? MF_CHECKED : 0), UINT_PTR(i + 1), w.options[size_t(i)].c_str());
   }

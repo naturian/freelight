@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: MIT
+// What the settings window offers: names, limits and choices, the same words on every desktop.
+// Only data, no drawing and no system calls. How it looks is up to ui.cpp (Windows) and
+// mac/settings_mac.mm.
+#pragma once
+#include "settings.h"
+
+#include <utility>
+
+enum Pane { PANE_BUTTONS = 0, PANE_EFFECTS, PANE_POINTER, PANE_TALK, PANE_GENERAL, PANE_HELP, PANE_COUNT };
+
+inline const wchar_t* PaneName(int p) {
+  switch (p) {
+    case PANE_BUTTONS: return Tr(L"Buttons", L"Tasten");
+    case PANE_EFFECTS: return Tr(L"Effects", L"Effekte");
+    case PANE_POINTER: return Tr(L"Pointer", L"Zeiger");
+    case PANE_TALK: return Tr(L"Talk", L"Vortrag");
+    case PANE_GENERAL: return Tr(L"General", L"Allgemein");
+    default: return Tr(L"Help", L"Hilfe");
+  }
+}
+
+// ---------------------------------------------------------------- values as text
+inline std::wstring Pct(int v) { return std::to_wstring(v) + Tr(L"%", L" %"); }
+inline std::wstring Pxs(int v) { return std::to_wstring(v) + L" px"; }
+inline std::wstring ZoomText(int v) {
+  return std::to_wstring(v / 10) + Tr(L".", L",") + std::to_wstring(v % 10) + L"×";
+}
+inline std::wstring SpeedText(int v) { return std::to_wstring(v + 1) + Tr(L" of 10", L" von 10"); }
+inline std::wstring MinutesText(int v) { return std::to_wstring(v) + Tr(L" min", L" Min."); }
+inline std::wstring ReminderText(int v) { return v ? MinutesText(v) : std::wstring(Tr(L"Off", L"Aus")); }
+
+// The slider of the alarm: 0 = off, then every five minutes of the day.
+constexpr int kAlarmSteps = 288;
+inline int AlarmStep(int minutes) { return minutes < 0 ? 0 : minutes / 5 + 1; }
+inline int AlarmFromStep(int v) { return v ? (v - 1) * 5 : -1; }
+inline std::wstring AlarmText(int v) {
+  if (!v) return Tr(L"Off", L"Aus");
+  wchar_t t[8];
+  swprintf(t, 8, L"%d:%02d", AlarmFromStep(v) / 60, AlarmFromStep(v) % 60);
+  return t;
+}
+
+// ---------------------------------------------------------------- sliders, colours, switches
+struct SliderOption {
+  const wchar_t* label;
+  int min, max;
+  int Settings::*field;
+  std::wstring (*text)(int);
+  Effect preview = Effect::None;  // shown on the screen while the slider is dragged
+  int step = 0;                   // one press of an arrow key, 0 = a fortieth
+};
+struct ColorOption {
+  const wchar_t* label = L"";
+  std::vector<uint32_t> colors;
+  uint32_t Settings::*field = nullptr;
+};
+struct ToggleOption {
+  const wchar_t* label;
+  const wchar_t* sub;
+  bool Settings::*field;
+};
+
+inline std::vector<SliderOption> EffectSliders(Effect fx) {
+  const SliderOption dim{Tr(L"Dim the rest", L"Umgebung abdunkeln"), 20, 95, &Settings::dimPercent, Pct, fx};
+  const SliderOption soft{Tr(L"Soft edge", L"Weicher Rand"), 0, 100, &Settings::softness, Pct, fx};
+  switch (fx) {
+    case Effect::Spotlight:
+      return {{Tr(L"Size", L"Größe"), 80, 500, &Settings::spotRadius, Pxs, fx}, dim, soft};
+    case Effect::Squarelight:
+      return {{Tr(L"Width", L"Breite"), 200, 1200, &Settings::squareWidth, Pxs, fx}, dim, soft};
+    case Effect::Magnifier:
+      return {{Tr(L"Magnification", L"Vergrößerung"), 15, 50, &Settings::zoomTenths, ZoomText, fx},
+              {Tr(L"Lens size", L"Größe der Lupe"), 80, 400, &Settings::lensRadius, Pxs, fx}};
+    case Effect::Laser:
+      return {{Tr(L"Size", L"Größe"), 6, 30, &Settings::laserSize, Pxs, fx}};
+    case Effect::Draw:
+      return {{Tr(L"Thickness", L"Strichstärke"), 2, 24, &Settings::penWidth, Pxs}};
+    default:
+      return {};
+  }
+}
+
+inline ColorOption EffectColors(Effect fx) {
+  if (fx == Effect::Laser)
+    return {Tr(L"Colour", L"Farbe"), {0xFF2E2E, 0x2EE65A, 0x2E9BFF, 0xFFD52E, 0xFF2ED5, 0xFFFFFF}, &Settings::laserColor};
+  if (fx == Effect::Draw)
+    return {Tr(L"Colour", L"Farbe"), {0xFF3B30, 0xFFCC00, 0x34C759, 0x0A84FF, 0xFFFFFF, 0x111111}, &Settings::penColor};
+  return {};
+}
+
+inline std::vector<ToggleOption> EffectToggles(Effect fx) {
+  if (fx != Effect::Draw) return {};
+  return {{Tr(L"Clear on slide change", L"Beim Folienwechsel löschen"), L"", &Settings::clearInkOnSlide}};
+}
+
+inline const wchar_t* EffectNote(Effect fx) {
+  return fx == Effect::Spotlight || fx == Effect::Squarelight
+             ? Tr(L"Spotlight and Squarelight share the dimming and the soft edge.",
+                  L"Abdunkeln und Rand gelten für Spotlight und Rechteck gemeinsam.")
+             : L"";
+}
+
+inline void ResetEffect(Settings& s, Effect fx) {
+  const Settings d;
+  for (const SliderOption& o : EffectSliders(fx)) s.*o.field = d.*o.field;
+  if (const auto field = EffectColors(fx).field) s.*field = d.*field;
+  for (const ToggleOption& o : EffectToggles(fx)) s.*o.field = d.*o.field;
+}
+
+inline SliderOption SpeedSlider() {
+  return {Tr(L"Speed", L"Geschwindigkeit"), 0, 9, &Settings::pointerSpeed, SpeedText};
+}
+inline std::vector<ToggleOption> MovementToggles() {
+  return {{Tr(L"Start in the middle of the screen", L"In der Bildschirmmitte beginnen"),
+           Tr(L"After a short pause", L"Nach einer kurzen Pause"), &Settings::recenter},
+          {Tr(L"Back to the middle on every slide", L"Bei jeder Folie zurück in die Mitte"),
+           Tr(L"When you turn the slide with the remote", L"Wenn du mit dem Spotlight weiterblätterst"),
+           &Settings::centerOnSlide}};
+}
+inline std::vector<ToggleOption> RunningToggles() {
+  return {{Tr(L"Hide the pointer", L"Mauszeiger ausblenden"),
+           Tr(L"The effect shows where you point", L"Der Effekt zeigt, wohin du zeigst"), &Settings::hideCursor},
+          {Tr(L"Leave the effect on after letting go", L"Effekt nach dem Loslassen stehen lassen"),
+           Tr(L"A short press or the next slide ends it", L"Kurzer Druck oder die nächste Folie beendet ihn"),
+           &Settings::freeze}};
+}
+
+inline ToggleOption TimerToggle() {
+  return {Tr(L"Start with the first Next", L"Mit dem ersten „Weiter“ starten"),
+          Tr(L"As soon as a presentation is running", L"Sobald eine Präsentation läuft"), &Settings::timerOn};
+}
+inline std::vector<SliderOption> TimerSliders() {
+  return {{Tr(L"Length of the talk", L"Länge des Vortrags"), 1, 120, &Settings::talkMinutes, MinutesText, Effect::None, 1},
+          {Tr(L"First reminder", L"Erste Erinnerung vorher"), 0, 30, &Settings::remind1, ReminderText},
+          {Tr(L"Second reminder", L"Zweite Erinnerung vorher"), 0, 30, &Settings::remind2, ReminderText}};
+}
+
+inline SliderOption StrengthSlider() {
+  return {Tr(L"Strength", L"Stärke"), 0, 100, &Settings::hapticStrength, Pct};
+}
+inline ToggleOption BatteryToggle() {
+  return {Tr(L"Battery alarm", L"Akku-Alarm"),
+          Tr(L"Vibrates three times below 15%", L"Vibriert dreimal, sobald unter 15 % übrig sind"),
+          &Settings::batteryAlarm};
+}
+inline ToggleOption PauseToggle() {
+  return {Tr(L"Pause effects", L"Effekte pausieren"),
+          Tr(L"The remote then works as if Freelight was not running",
+             L"Der Spotlight verhält sich dann wie ohne Freelight"), &Settings::paused};
+}
+
+inline std::vector<std::wstring> PressureNames() {
+  return {Tr(L"Lightest", L"Sehr leicht"), Tr(L"Soft", L"Leicht"), Tr(L"Medium", L"Mittel"), Tr(L"Firm", L"Fest")};
+}
+inline std::vector<std::wstring> VibrateNames() {
+  return {Tr(L"Never", L"Nie"), Tr(L"On hard press", L"Bei festem Druck"), Tr(L"On every press", L"Bei jedem Druck")};
+}
+inline std::vector<std::wstring> OwnScreenNames() {
+  return {Tr(L"Nothing", L"Nichts"), Tr(L"Timer", L"Timer"), Tr(L"Time of day", L"Uhrzeit")};
+}
+
+// ---------------------------------------------------------------- buttons
+// In the order in which they are offered. "Nothing" is only a choice for a button.
+inline const std::vector<Effect>& EffectChoices(bool withNone) {
+  static const std::vector<Effect> all = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
+                                          Effect::Laser,     Effect::Draw,        Effect::None};
+  static const std::vector<Effect> some(all.begin(), all.end() - 1);
+  return withNone ? all : some;
+}
+
+inline std::vector<KeyAction> ActionChoices(Gesture g, KeyAction now) {
+  std::vector<KeyAction> out;
+  for (int i = 0; i < int(KeyAction::Count); ++i)
+    if (ActionOffered(g, KeyAction(i)) || now == KeyAction(i)) out.push_back(KeyAction(i));
+  return out;
+}
+// Related actions stand together in the menu, with a line between the groups.
+inline int ActionGroup(KeyAction a) {
+  return a <= KeyAction::MouseClick ? 0 : a <= KeyAction::HoldDraw ? 1 : a <= KeyAction::EndShow ? 2
+         : a <= KeyAction::Breathe ? 3 : a <= KeyAction::PlayPause ? 4 : a <= KeyAction::MovePan ? 5 : 6;
+}
+
+inline const wchar_t* GestureName(Gesture g) {
+  switch (g) {
+    case G_TAP: return Tr(L"highlight, short", L"Highlight kurz");
+    case G_TAP2: return Tr(L"highlight, twice", L"Highlight doppelt");
+    case G_BACK: return Tr(L"back, short", L"Zurück kurz");
+    case G_BACK2: return Tr(L"back, twice", L"Zurück doppelt");
+    case G_BACK_HOLD: return Tr(L"back, held", L"Zurück halten");
+    case G_NEXT: return Tr(L"next, short", L"Weiter kurz");
+    case G_NEXT2: return Tr(L"next, twice", L"Weiter doppelt");
+    case G_NEXT_HOLD: return Tr(L"next, held", L"Weiter halten");
+    case G_ACTION: return Tr(L"action, short", L"Action kurz");
+    default: return Tr(L"action, twice", L"Action doppelt");
+  }
+}
+
+// Below the presses of the highlight button, or of back and next: what to know about the choice.
+inline const wchar_t* HighlightNote(const KeyPrefs& k, bool one) {
+  if (HoldEffect(k.act[G_TAP2]) != Effect::None)
+    return Tr(L"Changes what holding shows. Double-press again to go back.",
+              L"Wechselt, was Halten zeigt. Nochmal doppelt drücken: zurück.");
+  if (one && k.act[G_TAP2] != KeyAction::Default && k.act[G_TAP] != KeyAction::Nothing)
+    return Tr(L"A single press then takes effect a little later.", L"Kurzes Drücken wirkt dann einen Moment später.");
+  return L"";
+}
+inline const wchar_t* PagingNote(const KeyPrefs& k) {
+  return k.act[G_BACK2] != KeyAction::Default || k.act[G_NEXT2] != KeyAction::Default
+             ? Tr(L"Paging quickly also counts as a double press.",
+                  L"Auch schnelles Blättern zählt als doppelt gedrückt.")
+             : L"";
+}
+
+// Which buttons show this effect. only: the one remote that is connected, or -1.
+inline std::wstring EffectUse(const Settings& s, Effect fx, int only) {
+  std::wstring used;
+  for (int m : {int(SPOTLIGHT_2), int(SPOTLIGHT_1)}) {
+    const KeyPrefs& k = s.keys[m];
+    const bool first = m == SPOTLIGHT_1;
+    if (only >= 0 && m != only) continue;
+    auto use = [&](const wchar_t* how) {
+      used += (used.empty() ? L"" : L", ") + std::wstring(only >= 0 ? L"" : first ? L"Spotlight 1 " : L"Spotlight 2 ") + how;
+    };
+    if (k.light == fx) use(first ? Tr(L"held", L"halten") : Tr(L"held lightly", L"leicht halten"));
+    if (k.second == fx && !first) use(Tr(L"pressed hard", L"fest drücken"));
+    for (int g = 0; g < (first ? int(G_ACTION) : int(G_COUNT)); ++g)
+      if (HoldEffect(k.act[g]) == fx) {
+        use(GestureName(Gesture(g)));
+        break;
+      }
+  }
+  if (used.empty()) used = Tr(L"not on a button yet", L"liegt noch auf keiner Taste");
+  return used;
+}
+
+// Everything the buttons of one remote do, for the Help page. text: how an action is written.
+inline std::vector<std::pair<std::wstring, std::wstring>> ButtonList(const KeyPrefs& keys, bool one,
+                                                                     std::wstring (*text)(const KeyPrefs&, Gesture)) {
+  std::vector<std::pair<std::wstring, std::wstring>> out;
+  auto shows = [](Effect e) -> std::wstring { return e == Effect::None ? Tr(L"Nothing", L"Nichts") : EffectName(e); };
+  out.push_back({one ? Tr(L"Hold highlight", L"Highlight halten") : Tr(L"Hold highlight lightly", L"Highlight leicht halten"),
+                 shows(keys.light)});
+  if (!one) out.push_back({Tr(L"Press highlight hard", L"Highlight fest drücken"), shows(keys.second)});
+  for (int g = 0; g < (one ? int(G_ACTION) : int(G_COUNT)); ++g) {
+    std::wstring name = GestureName(Gesture(g));
+    name[0] = wchar_t(towupper(name[0]));
+    if (IsShortPress(g) || keys.act[g] != KeyAction::Default) out.push_back({name, text(keys, Gesture(g))});
+  }
+  if (!one)
+    out.push_back({Tr(L"Action, held", L"Action halten"),
+                   Tr(L"Real laser. Never point it at eyes.", L"Echter Laser. Nie auf Augen richten.")});
+  out.push_back({Tr(L"Esc on the keyboard", L"Esc auf der Tastatur"),
+                 Tr(L"Ends the effect, clears the drawing", L"Beendet den Effekt, löscht die Zeichnung")});
+  return out;
+}
+
+// The live check: which bits of RemoteButtons belong to which line below the picture.
+struct CheckRow {
+  const wchar_t* name;
+  LPARAM bits;
+};
+inline std::vector<CheckRow> CheckRows(const Settings& s, bool one) {
+  std::vector<CheckRow> rows = {{one ? Tr(L"Hold", L"Halten") : Tr(L"Light press", L"Leichter Druck"), BTN_SOFT},
+                                {Tr(L"Hard press", L"Fester Druck"), BTN_HARD},
+                                {Tr(L"Short press", L"Kurzer Druck"), BTN_TAP | BTN_DOUBLETAP},
+                                {Tr(L"Back", L"Zurück"), BTN_BACK | BTN_BACK_HOLD},
+                                {Tr(L"Next", L"Weiter"), BTN_NEXT | BTN_NEXT_HOLD}};
+  if (one) rows.erase(rows.begin() + 1);  // no pressure sensor
+  const KeyPrefs& kp = s.keys[SPOTLIGHT_2];
+  if (!one && (kp.act[G_ACTION] != KeyAction::Default || kp.act[G_ACTION2] != KeyAction::Default))
+    rows.push_back({L"Action", BTN_ACTION | BTN_ACTION_SHORT});
+  return rows;
+}
