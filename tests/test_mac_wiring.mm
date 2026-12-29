@@ -82,10 +82,11 @@ struct Desk : Links, MacSession {
   using MacSession::magnifierMissing_;
   using MacSession::notice_;
   using MacSession::overlay_;
+  using MacSession::PrepareLens;
   using MacSession::clock_;
   std::string log;
   double now = 1000;
-  bool send = true, show = true, pan = false, hidden = false, clock = false, ink = false;
+  bool send = true, show = true, other = false, looked = false, pan = false, hidden = false, clock = false, ink = false;
   int look = 0;  // of the clock, ClockLook + 10 if it is large
   std::set<Effect> missing;
   double Now() const override { return now; }
@@ -105,6 +106,9 @@ struct Desk : Links, MacSession {
   bool PresentationRunning() override { return show; }
   bool ShowOpen() override { return show; }
   bool ShowInFront() override { return show; }
+  bool ScreenFilled() override { return show || other; }
+  bool LensPrepared() override { return looked; }
+  void LookUpScreens() override { log += " looked up", looked = true; }
   bool CanPan() override { return pan; }
   void Recenter() override { log += " centre"; }
   // Not the real pointer, and no clock on the real screen.
@@ -512,6 +516,11 @@ void TestSleepAndEnd() {
   sleep.os.log.clear();
   sleep.Wait(5000);
   CHECK(sleep.os.log.empty());
+  Setup stays;  // one that was switched on in the settings: nobody could see the pointer on a locked Mac
+  stays.engine.Latch(Effect::Spotlight);
+  stays.os.log.clear();
+  stays.os.FallAsleep();
+  CHECK(stays.os.log == " none visible forgotten" && stays.engine.Latched() == Effect::None);
 
   Drag end;
   end.os.End();
@@ -574,8 +583,12 @@ void TestMessage() {
   const auto run = [](double seconds) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false); };
   Setup s;
   s.os.Notify(L"Title", L"text");
-  CHECK(s.os.log.empty() && s.os.notice_ == L"Title – text");  // the show is on: only in the menu
+  CHECK(s.os.log.empty() && s.os.notice_ == L"Title\ntext");  // the show is on: only in the menu
   s.os.show = false;
+  s.os.other = true;  // Google Slides on the projector, and the notes are in front
+  s.os.Notify(L"Title", L"text");
+  CHECK(s.os.log.empty());
+  s.os.other = false;
   s.os.Notify(L"Title", L"text");
   CHECK(s.os.log == " message");
   run(1);
@@ -593,16 +606,65 @@ void TestMessage() {
   CHECK(s.os.log == " closed returned");
 }
 
+// Looking up the screens may be the moment when macOS asks the user something.
+void TestPrepareLens() {
+  printf("looking up the screens for the magnifier\n");
+  Setup s;
+  s.os.PrepareLens(true);
+  CHECK(s.os.log.empty());  // a show is on
+  s.os.show = false;
+  s.os.PrepareLens(false);
+  CHECK(s.os.log.empty());  // nobody uses it
+  s.os.PrepareLens(true);
+  s.os.PrepareLens(true);
+  CHECK(s.os.log == " looked up");
+}
+
+// An own key is sent as it is. "Start the show" may be another key, depending on the program in front.
+void TestOwnKey() {
+  printf("an own key\n");
+  Setup s;
+  KeyPrefs& k = s.engine.Prefs().keys[SPOTLIGHT_2];
+  k.act[G_ACTION] = KeyAction::Custom;
+  k.chord[G_ACTION] = VK_F5;
+  s.engine.OnRemoteEvent(kButtons, BTN_ACTION_SHORT);
+  s.engine.OnRemoteEvent(kButtons, 0);
+  CHECK(s.os.log == " key96");
+  s.os.log.clear();
+  s.os.SendChord(VK_F5);
+  const ShowApp front = ShowAppOf(NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier.UTF8String ?: "");
+  CHECK(front == ShowApp::Other ? s.os.log == " key96" : s.os.log != " key96");
+}
+
+// The timer looks for a show twice a second, on the thread that draws the circle at 120 Hz.
+void TestLookSpeed() {
+  printf("looking for a show\n");
+  Setup s;
+  std::vector<double> ms;
+  for (int i = 0; i < 21; ++i) @autoreleasepool {
+      const double start = NowMs();
+      s.os.MacPlatform::PresentationRunning();
+      ms.push_back(NowMs() - start);
+      CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    }
+  const double first = ms[0];
+  std::sort(ms.begin(), ms.end());
+  printf("  the first time %.1f ms, then %.2f ms, at worst %.2f ms\n", first, ms[10], ms[19]);
+  CHECK(ms[10] < 4);
+}
+
 // ------------------------------------------------------------------ crash and hang
-// This program again as the one that crashes. It must end by that signal, and let go of the button.
+// This program again as the one that crashes. It must let go of the button, end, and be started again.
 int BeTheOne(const std::string& how) {
   // No crash report for the user.
   task_set_exception_ports(mach_task_self(), EXC_MASK_CRASH | EXC_MASK_CORPSE_NOTIFY, MACH_PORT_NULL, EXCEPTION_DEFAULT, THREAD_STATE_NONE);
   guard::letGo = [] { (void)!write(1, "let go\n", 7); };
-  guard::Start(2);
+  guard::again = [] { (void)!write(1, "again\n", 6); };
+  if (how == "late") guard::Start(2, 0);
+  else guard::Start(2);
   guard::Effect(true);
   if (how != "effect") guard::Button(true);
-  if (how == "crash") *(volatile int*)8 = 1;
+  if (how == "crash" || how == "late") *(volatile int*)8 = 1;
   if (how == "abort") abort();
   const auto turn = [](double seconds) { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false); };
   if (how == "fine") {  // slow, but it does answer; and nothing is on while it does not
@@ -646,12 +708,14 @@ struct Child {
 
 void TestCrash() {
   printf("a crash, and an app that hangs\n");
-  Child crash("crash"), end("abort"), hang("hang"), effect("effect"), fine("fine");  // all at once
+  Child crash("crash"), late("late"), end("abort"), hang("hang"), effect("effect"), fine("fine");  // all at once
   const int by = crash.Signal();
   CHECK((by == SIGSEGV || by == SIGBUS) && crash.said == "let go\n");
+  CHECK(late.Signal() == by && late.said == "let go\nagain\n");  // it had run for a while: worth a new start
   CHECK(end.Signal() == SIGABRT && end.said == "let go\n");
-  CHECK(hang.Signal() == SIGABRT && hang.said == "let go\n");
-  CHECK(effect.Signal() == SIGABRT && effect.said.empty());  // no button to let go of
+  // One that hangs is no crash for macOS, which would show a window about it over the slides.
+  CHECK(hang.Signal() == 0 && WEXITSTATUS(hang.status) == 1 && hang.said == "let go\nagain\n");
+  CHECK(effect.Signal() == 0 && WEXITSTATUS(effect.status) == 1 && effect.said == "again\n");  // no button to let go of
   CHECK(fine.Signal() == 0 && WEXITSTATUS(fine.status) == 0 && fine.said.empty());
 }
 
@@ -679,6 +743,9 @@ int main(int argc, char** argv) {
     TestSleepAndEnd();
     TestSettings();
     TestMessage();
+    TestPrepareLens();
+    TestOwnKey();
+    TestLookSpeed();
     TestCrash();
     [NSFileManager.defaultManager removeItemAtPath:@(home.c_str()) error:nil];
   }

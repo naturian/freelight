@@ -272,6 +272,8 @@ bool MacInput::NeedsRestart() const {
   return refused && Allowed();  // last: it takes some milliseconds
 }
 
+bool MacInput::HearsKeys() const { return impl_ && impl_->tap && CGEventTapIsEnabled(impl_->tap); }
+
 bool MacInput::Hears(Source from) const {
   if (!impl_) return false;
   for (const auto& d : impl_->devices)

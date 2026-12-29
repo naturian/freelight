@@ -17,6 +17,8 @@ struct MacUiHost {
   virtual std::wstring StatusLine() = 0;    // "Spotlight 2 · Bluetooth · 85%"
   virtual int StatusLevel() = 0;            // 0 = searching, 1 = ok, 2 = warning
   virtual void TryEffect(Effect e) = 0;     // toggle an effect on/off
+  virtual void Escape() = 0;                // Esc was pressed in the window: ends such an effect
+  virtual bool HearsKeys() = 0;             // Esc anywhere else ends it, too
   virtual void Preview(Effect e) = 0;       // live preview while a slider is dragged (None = stop)
   virtual bool HasActionButton(Model m) = 0;
   virtual bool HasPointerSpeed() = 0;             // a connected remote lets us set its speed
@@ -44,12 +46,15 @@ struct MacUiHost {
   virtual void OpenLogFolder() = 0;               // in the Finder
 
   // Only for the menu.
-  virtual std::wstring Message() = 0;             // the last message while it is of interest, or empty
+  virtual std::wstring Message() = 0;             // the last message (title, then text) while it is of interest, or empty
   virtual bool HasInk() = 0;
   virtual void ClearInk() = 0;
   virtual void TogglePause() = 0;
   virtual void Quit() = 0;
 };
+
+// As System Settings of this macOS calls it.
+const wchar_t* PermissionName(MacPermission p);
 
 // Would the magnifier be used? Only then its permission is missing.
 bool WantsMagnifier(MacUiHost* host);
@@ -60,3 +65,4 @@ void ShowSettingsWindow(MacUiHost* host);
 void RefreshSettingsWindow();  // status, permissions or settings changed elsewhere
 void RepaintSettingsWindow();  // only the live parts changed (remote check, timer, breathing)
 void CloseSettingsWindow();    // also before the host goes away
+bool SettingsWindowOpen();

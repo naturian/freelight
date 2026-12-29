@@ -32,6 +32,18 @@ NSMenuItem* Add(NSMenu* m, const std::wstring& text, std::function<void()> what,
 }
 void Line(NSMenu* m) { [m addItem:NSMenuItem.separatorItem]; }
 
+// A menu is as wide as its longest line, so a text goes over several.
+void AddText(NSMenu* m, const std::wstring& text) {
+  constexpr size_t kMost = 50;
+  for (size_t at = 0; at < text.size();) {
+    size_t end = std::min(text.find(L'\n', at), text.size());
+    if (end - at > kMost)
+      if (const size_t gap = text.rfind(L' ', at + kMost); gap != std::wstring::npos && gap > at) end = gap;
+    Add(m, text.substr(at, end - at), nullptr);
+    at = end + 1;
+  }
+}
+
 // The same menu as on Windows: what holding or pressing the highlight button shows.
 void EffectMenu(NSMenu* m, MacUiHost* h, const std::wstring& title, Effect* field) {
   NSMenu* sub = [[NSMenu alloc] init];
@@ -50,24 +62,20 @@ void FillMenu(NSMenu* m, MacUiHost* h) {
   m.autoenablesItems = NO;
   Settings& s = h->Prefs();
   Add(m, h->StatusLine(), nullptr);
-  if (const std::wstring t = h->Message(); !t.empty()) Add(m, t, nullptr);
+  AddText(m, h->Message());
 
   const bool input = h->Allowed(MacPermission::InputMonitoring), send = h->Allowed(MacPermission::Accessibility), again = h->NeedsRestart();
   const bool screen = h->Allowed(MacPermission::ScreenRecording) || !WantsMagnifier(h);
+  const auto missing = [&](MacPermission p, const wchar_t* why) {
+    const std::wstring name = PermissionName(p);
+    AddText(m, Tr(L"Missing: ", L"Fehlt: ") + name + L" " + why);
+    Add(m, Tr(L"Allow ", L"") + name + Tr(L"…", L" erlauben …"), [h, p] { h->OpenPermission(p); });
+  };
   if (!input || !send || !screen || again) {
     Line(m);
-    if (!input) {
-      Add(m, Tr(L"Missing: Input Monitoring (sees the remote)", L"Fehlt: Eingabeüberwachung (sieht den Spotlight)"), nullptr);
-      Add(m, Tr(L"Allow Input Monitoring…", L"Eingabeüberwachung erlauben …"), [h] { h->OpenPermission(MacPermission::InputMonitoring); });
-    }
-    if (!send) {
-      Add(m, Tr(L"Missing: Accessibility (presses keys and clicks)", L"Fehlt: Bedienungshilfen (drückt Tasten und klickt)"), nullptr);
-      Add(m, Tr(L"Allow Accessibility…", L"Bedienungshilfen erlauben …"), [h] { h->OpenPermission(MacPermission::Accessibility); });
-    }
-    if (!screen) {
-      Add(m, Tr(L"Missing: Screen Recording (only for the magnifier)", L"Fehlt: Bildschirmaufnahme (nur für die Lupe)"), nullptr);
-      Add(m, Tr(L"Allow Screen Recording…", L"Bildschirmaufnahme erlauben …"), [h] { h->OpenPermission(MacPermission::ScreenRecording); });
-    }
+    if (!input) missing(MacPermission::InputMonitoring, Tr(L"(sees the remote)", L"(sieht den Spotlight)"));
+    if (!send) missing(MacPermission::Accessibility, Tr(L"(presses keys and clicks)", L"(drückt Tasten und klickt)"));
+    if (!screen) missing(MacPermission::ScreenRecording, Tr(L"(only for the magnifier)", L"(nur für die Lupe)"));
     // macOS tells some programs only after a new start that they were allowed something. What to do when
     // the switch is on and it still does not work is in the settings window.
     Add(m, again ? Tr(L"Allowed, but Freelight has to be started again", L"Erlaubt, aber Freelight muss neu gestartet werden")

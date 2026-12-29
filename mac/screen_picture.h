@@ -15,6 +15,8 @@ bool MayRecord();  // the permission "Screen Recording". Never asks the user for
 
 // Looks up the screens ahead of time, which would otherwise delay the first lens.
 void Prepare();
+bool Prepared();  // it was done, or cannot be done
+void Forget();    // the screens are others now
 
 struct Order {
   NSScreen* screen = nil;
@@ -26,6 +28,9 @@ struct Order {
 // the main thread and never before this returns, with an IOSurface of the size of the screen in
 // pixels, or nil.
 void Take(const Order& order, void (^done)(id surface));
+
+// For the tests, which must not look at the screen: takes the place of Take, and of the permission.
+extern void (*standIn)(const Order& order, void (^done)(id surface));
 
 // The part that needs no permission: a surface with this image and the ink on it.
 id Compose(CGImageRef image, const std::vector<InkPiece>& ink);

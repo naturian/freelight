@@ -52,17 +52,18 @@ permissions, and the spotlight, which follows smoothly at 120 Hz above a full-sc
   of PowerPoint and Keynote for the Mac;
 - all effects in a click-through window on each screen: spotlight, squarelight, magnifier (needs "Screen
   Recording"), laser dot, pen, and the short message;
-- the mouse pointer is hidden while an effect is on, and comes back with its end, with sleep and with
-  the end of the app;
+- the mouse pointer is hidden while an effect is on, with the magnifier only while there is a lens to see. It
+  comes back with the end of the effect, with sleep, with locking the Mac and with the end of the app;
 - the presenter's clock on the screen that only the presenter sees;
 - the settings window and the menu in the menu bar, with the words of the Windows app (`src/options.h`),
   starting at login, and the three permissions with their state. The window opens on the first start and
   whenever Freelight is opened, as on Windows; not at login, and not by itself over a running show;
-- should Freelight crash or stop reacting during an effect, it ends and lets go of the mouse button
-  (`mac/guard_mac.*`).
+- should Freelight stop reacting during an effect, or crash, it ends, lets go of the mouse button and is started
+  again, so that the remote does not keep buttons that nobody listens to (`mac/guard_mac.*`). After a crash
+  in the first minute it stays off.
 
 Screen Recording is only asked for once the magnifier was wanted, or from the settings, and never by itself
-during a show. Until it is allowed, the magnifier shows nothing and the pointer stays.
+while any program fills a screen. Until it is allowed, the magnifier shows nothing and the pointer stays.
 
 `tests/test_mac_wiring.mm` sends recorded-style reports through the real decoder, engine and timers,
 and checks what the screen, the pointer and the clock are told, and what is left when the Mac falls
@@ -75,7 +76,7 @@ the remote, so they go on working as without the app.
 and is back after `kill -9`; the magnifier (no real picture was ever taken: how long it takes, whether
 our own effects stay out of it, its colours); the pen with fast strokes; the clock with two screens; the
 settings window over a full-screen show; starting at login; sleep; Bluetooth; the Spotlight 1;
-macOS 12 to 26.
+the new start after a hang; VoiceOver; macOS 12 to 26.
 
 **Not built:** the installer, and the diagnostics of the Windows app.
 
@@ -89,7 +90,10 @@ macOS 12 to 26.
 - A Mac has no public pointer speed, so that setting does less than on Windows. No panning inside a show.
 - A document edited in full screen counts as a show.
 - The list of windows does not tell the presenter view from the slides. With both swapped in PowerPoint or
-  Keynote the clock is on the wrong screen; if it is not clear who sees what, there is none.
+  Keynote the clock is on the wrong screen; if it is not clear who sees what, there is none. With a show on
+  both screens it only shows on a laptop that is also the main screen (the one with the menu bar).
+- While any program fills a screen, messages are only in the menu, and permissions are only asked for from there or
+  from the settings.
 - In Keynote "from the start" begins at the selected slide.
 - The app is only signed ad hoc: macOS warns before the first start, and after every new build all
   permissions have to be given again. Better needs a paid Apple developer account.

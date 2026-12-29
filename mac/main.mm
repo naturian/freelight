@@ -46,8 +46,10 @@ const wchar_t* RunningRemoteApp() {
 // What macOS allows. Each of these takes some milliseconds, enough to lose a frame of the circle.
 struct Permissions {
   bool input = false, answered = false, send = false, screen = false;
-  static Permissions Look() {
-    return {MacInput::Allowed(), MacInput::Answered(), MacPlatform::MaySend(), bool(CGPreflightScreenCaptureAccess())};
+  void Look(const PermissionRounds::Look& at) {
+    if (at.input) input = MacInput::Allowed(), answered = input || MacInput::Answered();
+    if (at.send) send = MacPlatform::MaySend();
+    if (at.screen) screen = CGPreflightScreenCaptureAccess();
   }
 };
 
@@ -80,6 +82,7 @@ class App : Remotes, public MacSession, public MacUiHost {
   App() : MacSession(p_[SPOTLIGHT_2], p_[SPOTLIGHT_1]) {}
   void Start(FLDelegate* delegate, bool background, Effect demo);
   void Stop();
+  using MacSession::FallAsleep;
 
   // MacUiHost
   Settings& Prefs() override { return s_; }
@@ -90,6 +93,8 @@ class App : Remotes, public MacSession, public MacUiHost {
     if (e != Effect::None) engine_.Latch(e);
   }
   void Preview(Effect e) override { engine_.Preview(e); }
+  void Escape() override { engine_.OnKey(Source::Other, VK_ESCAPE, true); }
+  bool HearsKeys() override { return input_.HearsKeys(); }
   bool HasActionButton(Model m) override { return engine_.HasActionButton(m); }
   bool HasPointerSpeed() override { return engine_.HasPointerSpeed(); }
   bool HasPressure(Model m) override { return engine_.HasPressure(m); }
@@ -143,17 +148,18 @@ class App : Remotes, public MacSession, public MacUiHost {
   void LookAtPermissions();
   void CheckPermissions();
   void LogPermissions();
-  void AskForScreen();
+  void AskFor(PermissionFlow::Ask what);
   void CheckOtherApp(bool first);
 
   MacInput input_;
   PermissionFlow flow_;
+  PermissionRounds rounds_;
   NSStatusItem* item_ = nil;
   id activity_ = nil;
   const wchar_t* otherApp_ = nullptr;
   bool otherAppWarned_ = false;
   Permissions may_;  // as last seen
-  bool looking_ = false, askedScreen_ = false;
+  bool looking_ = false;
 };
 
 void App::Start(FLDelegate* delegate, bool background, Effect demo) {
@@ -166,7 +172,7 @@ void App::Start(FLDelegate* delegate, bool background, Effect demo) {
   overlay_.SetLook(s_);
   input_.Start([this](Source from, const PointerReport& p) { engine_.OnPointer(from, p); },
                [this](Source from, uint16_t vk, bool down) { engine_.OnKey(from, vk, down); });
-  may_ = Permissions::Look();
+  may_.Look({true, true, true});
   LogPermissions();
   for (Model m : {SPOTLIGHT_2, SPOTLIGHT_1}) {
     p_[m].Configure(engine_.PresenterConfig(m));
@@ -207,6 +213,7 @@ void App::Start(FLDelegate* delegate, bool background, Effect demo) {
   Every(2, ^(NSTimer*) {
     LookAtPermissions();
     LookAtSettings();
+    PrepareLens(may_.screen && WantsMagnifier(this));
   });
   Every(30, ^(NSTimer*) { CheckOtherApp(false); });
 
@@ -220,24 +227,29 @@ void App::Start(FLDelegate* delegate, bool background, Effect demo) {
 
 void App::Stop() {
   if (!running_) return;
+  guard::again = nullptr;  // whatever happens on the way out, we are meant to go
   CloseSettingsWindow();  // a slider may still show its preview
   input_.Stop();
   End();
   if (activity_) [NSProcessInfo.processInfo endActivity:activity_];
 }
 
-// Sleep, and screens that come or go.
+// Sleep, and screens that come or go. Whatever becomes of the effect, nobody shall sit in front of a woken or
+// locked Mac without a pointer. (Locking alone is told in another way, see FLDelegate.)
 void App::Watch() {
   NSNotificationCenter* ws = NSWorkspace.sharedWorkspace.notificationCenter;
-  [ws addObserverForName:NSWorkspaceWillSleepNotification object:nil queue:nil usingBlock:^(NSNotification*) {
-    FallAsleep();
-  }];
+  for (NSNotificationName n in @[ NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
+                                  NSWorkspaceSessionDidResignActiveNotification ])
+    [ws addObserverForName:n object:nil queue:nil usingBlock:^(NSNotification*) {
+      FallAsleep();
+    }];
   [ws addObserverForName:NSWorkspaceDidWakeNotification object:nil queue:nil usingBlock:^(NSNotification*) {
     FallAsleep();  // what still came in on the way
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * int64_t(NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
       if (!running_) return;
       Log("app: awake again, looking for the remotes");
       input_.Check();
+      rounds_.Soon();
       for (Presenter& p : p_) p.Rescan(), p.Reconfigure();  // whichever applies
     });
   }];
@@ -263,9 +275,13 @@ void App::LogPermissions() {
 
 void App::LookAtPermissions() {
   if (looking_) return;
+  const PermissionRounds::Look at = rounds_.Next(may_.input, may_.send, may_.screen, WantsMagnifier(this), SettingsWindowOpen());
+  if (!at.Any()) return CheckPermissions();
   looking_ = true;
+  const Permissions last = may_;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-    const Permissions now = Permissions::Look();
+    Permissions now = last;
+    now.Look(at);
     dispatch_async(dispatch_get_main_queue(), ^{
       looking_ = false;
       if (!running_) return;
@@ -282,40 +298,40 @@ void App::LookAtPermissions() {
   });
 }
 
+static NSString* const kAskedForAccess = @"AskedForAccessibility";
+static bool AskedForAccess() { return [[NSUserDefaults.standardUserDefaults stringForKey:kAskedForAccess] isEqual:ThisBuild()]; }
+
 void App::CheckPermissions() {
   input_.Check();
-  NSUserDefaults* store = NSUserDefaults.standardUserDefaults;
-  NSString* const key = @"AskedForAccessibility";
-  const bool before = [[store stringForKey:key] isEqual:ThisBuild()];
-  const bool screen = magnifierMissing_ && !may_.screen && !askedScreen_;
-  switch (flow_.Step(may_.input, may_.answered, may_.send || before, screen, NowMs(),
-                     [this] { return PresentationRunning(); })) {
+  AskFor(flow_.Step(may_.input, may_.answered, may_.send || AskedForAccess(), magnifierMissing_ && !may_.screen, NowMs(),
+                    [this] { return ScreenFilled(); }));
+}
+
+void App::AskFor(PermissionFlow::Ask what) {
+  // Two of them not here: nobody promises that they return before the user has answered.
+  const dispatch_queue_t elsewhere = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+  switch (what) {
     case PermissionFlow::InputMonitoring:
       Log("app: asking for Input Monitoring");
-      // Not here: nobody promises that it returns before the user has answered.
-      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      dispatch_async(elsewhere, ^{
         IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);
       });
       break;
     case PermissionFlow::Accessibility: {
       Log("app: asking for Accessibility");
-      [store setObject:ThisBuild() forKey:key];
+      [NSUserDefaults.standardUserDefaults setObject:ThisBuild() forKey:kAskedForAccess];
       NSDictionary* ask = @{(__bridge NSString*)kAXTrustedCheckOptionPrompt : @YES};
       AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)ask);
       break;
     }
-    case PermissionFlow::ScreenRecording: AskForScreen(); break;
+    case PermissionFlow::ScreenRecording:  // if the user has refused it before, macOS asks no more
+      Log("app: asking for Screen Recording");
+      dispatch_async(elsewhere, ^{
+        CGRequestScreenCaptureAccess();
+      });
+      break;
     case PermissionFlow::Nothing: break;
   }
-}
-
-// If the user has refused it before, macOS asks no more, and this does nothing.
-void App::AskForScreen() {
-  askedScreen_ = true;
-  Log("app: asking for Screen Recording");
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{  // see Input Monitoring
-    CGRequestScreenCaptureAccess();
-  });
 }
 
 bool App::Allowed(MacPermission p) {
@@ -324,7 +340,11 @@ bool App::Allowed(MacPermission p) {
 
 void App::OpenPermission(MacPermission p) {
   // Until an app has asked, it is not in the list of System Settings at all.
-  if (p == MacPermission::ScreenRecording && !Allowed(p) && !PresentationRunning()) AskForScreen();
+  const auto what = p == MacPermission::InputMonitoring ? PermissionFlow::InputMonitoring
+                    : p == MacPermission::Accessibility ? PermissionFlow::Accessibility
+                                                        : PermissionFlow::ScreenRecording;
+  const bool before = p == MacPermission::InputMonitoring ? may_.answered : p == MacPermission::Accessibility && AskedForAccess();
+  if (!Allowed(p) && !before && flow_.First(what, NowMs())) AskFor(what);
   NSString* page = p == MacPermission::InputMonitoring ? @"Privacy_ListenEvent"
                    : p == MacPermission::Accessibility ? @"Privacy_Accessibility"
                                                        : @"Privacy_ScreenCapture";
@@ -368,15 +388,8 @@ void App::OpenLogFolder() {
   [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:file] ]];
 }
 
-// A small helper waits until we are gone: there is only one Freelight at a time. macOS may take a
-// moment longer to notice, and until then it refuses to start us.
 void App::Restart() {
-  NSString* const helper = @"while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; "
-                           @"for i in 1 2 3 4 5 6; do sleep 0.3; /usr/bin/open \"$1\" && exit; done";
-  NSTask* t = [[NSTask alloc] init];
-  t.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
-  t.arguments = @[ @"-c", helper, [NSString stringWithFormat:@"%d", getpid()], NSBundle.mainBundle.bundlePath ];
-  if ([t launchAndReturnError:nil]) [NSApp terminate:nil];
+  if (guard::OpenAgain(false)) [NSApp terminate:nil];
 }
 
 @implementation FLDelegate {
@@ -402,6 +415,11 @@ void App::Restart() {
                                                         name:kShowSettings
                                                       object:nil
                                           suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+  [NSDistributedNotificationCenter.defaultCenter addObserver:self
+                                                    selector:@selector(locked:)
+                                                        name:@"com.apple.screenIsLocked"
+                                                      object:nil
+                                          suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   Effect demo = Effect::None;
   for (NSString* a in NSProcessInfo.processInfo.arguments)
     if ([a hasPrefix:@"--demo="]) demo = EffectFromKey([a substringFromIndex:7].UTF8String, Effect::None);
@@ -410,6 +428,10 @@ void App::Restart() {
 
 - (void)showSettings:(NSNotification*)n {
   ShowSettingsWindow(self.app);
+}
+
+- (void)locked:(NSNotification*)n {
+  self.app->FallAsleep();
 }
 
 - (void)applicationWillTerminate:(NSNotification*)n {

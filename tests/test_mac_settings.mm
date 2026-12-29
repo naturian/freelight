@@ -33,7 +33,8 @@ struct FakeHost : MacUiHost {
   bool speed = true, pressure = true, pointer = true, again = false, ink = false, timer = false, start = false, wanted = false;
   bool allowed[3] = {true, true, true};
   double breath = -1;
-  int changes = 0, resets = 0, restarts = 0, logs = 0, quits = 0, cleared = 0, opened = -1;
+  bool keys = true;
+  int escapes = 0, changes = 0, resets = 0, restarts = 0, logs = 0, quits = 0, cleared = 0, opened = -1;
   std::wstring message, note;
   Effect tried = Effect::None, shown = Effect::None;
   Settings& Prefs() override { return s; }
@@ -50,6 +51,8 @@ struct FakeHost : MacUiHost {
   }
   int StatusLevel() override { return !there[0] && !there[1] ? 0 : s.paused ? 2 : 1; }
   void TryEffect(Effect e) override { tried = e; }
+  void Escape() override { ++escapes, tried = Effect::None; }
+  bool HearsKeys() override { return keys; }
   void Preview(Effect e) override { shown = e; }
   bool HasActionButton(Model m) override { return there[0] && m == SPOTLIGHT_2; }
   bool HasPointerSpeed() override { return there[0] && speed; }
@@ -287,6 +290,7 @@ static void Buttons() {
   // The factory reset asks first, Return does not do it, Esc cancels.
   NSAlert* a = SettingsResetQuestion();
   CHECK(a.buttons.count == 2 && a.buttons[0].keyEquivalent.length == 0 && [a.buttons[1].keyEquivalent isEqual:@"\033"]);
+  CHECK(!a.window.preventsApplicationTerminationWhenModal);  // else neither Quit nor a shutdown would work meanwhile
   CHECK([a.buttons[0].title isEqual:@"Zurücksetzen"] && [a.buttons[1].title isEqual:@"Abbrechen"]);
   SettingsResetAnswer(NSAlertSecondButtonReturn);
   CHECK(host.resets == 0);
@@ -387,7 +391,14 @@ static void Dragging() {
   [s keyDown:Key(0x7C, @"\uF703")];
   CHECK(host.s.spotRadius == 343);
   [s keyDown:Key(0x7B, @"\uF702")];
-  CHECK(host.s.spotRadius == 333 && [s.accessibilityValueDescription isEqual:@"333 px"]);
+  CHECK(host.s.spotRadius == 333);
+  // ... and so does VoiceOver, which reads the value out as it is written there.
+  NSCell* heard = NSAccessibilityUnignoredDescendant(s);
+  CHECK([heard.accessibilityValueDescription isEqual:@"333 px"]);
+  [heard accessibilityPerformIncrement];
+  Spin();
+  CHECK(host.s.spotRadius == 343 && [heard.accessibilityValueDescription isEqual:@"343 px"]);
+  [heard accessibilityPerformDecrement];
   host.allowed[0] = true;
 }
 
@@ -429,14 +440,19 @@ static void OwnKey() {
         CHECK(ChordFromKey(code, f, &back) == ChordResult::Cancel);
         continue;
       }
-      CHECK(ChordFromKey(code, f, &back) == ChordResult::Ok && back == chord);
+      CHECK(ChordFromKey(code, f, &back) == ChordResult::Ok);
+      // A key without a name of its own in Windows may carry a sign that has one, such as the German +.
+      const uint16_t sign = back & 0xFF;
+      CHECK(back == chord || (vk >= VK_OEM_1 && sign >= VK_OEM_PLUS && sign <= VK_OEM_PERIOD));
       const std::wstring name = MacChordName(chord);
+      CHECK(name.find(L"Taste") == std::wstring::npos);
       CHECK((name.find(L"⌘") != std::wstring::npos) == k.command && (name.find(L"⌥") != std::wstring::npos) == k.option &&
             (name.find(L"⇧") != std::wstring::npos) == k.shift && name.find(L"Strg") == std::wstring::npos);
       ++n;
     }
   CHECK(n > 8 * 60);
   CHECK(MacChordName(CHORD_CTRL | CHORD_SHIFT | VK_F5) == L"⇧⌘F5" && MacChordName(CHORD_ALT | CHORD_CTRL | 'P') == L"⌥⌘P");
+  CHECK(MacChordName(CHORD_CTRL | VK_OEM_PLUS) == L"⌘+" && MacChordName(CHORD_CTRL | VK_ADD) == L"⌘ Ziffernblock +");
   CHECK(MacChordName(CHORD_CTRL | VK_PRIOR) == L"⌘ Bild auf" && MacChordName(VK_LEFT) == L"←" && MacChordName(CHORD_SHIFT | VK_LEFT) == L"⇧←");
 
   host = FakeHost();
@@ -459,7 +475,12 @@ static void OwnKey() {
   Type(Key(FindLetter('W').code, @"w", NSEventModifierFlagCommand));
   CHECK(k.chord[G_NEXT] == (CHORD_CTRL | 'W') && [((NSPopUpButton*)Get("act.5")).titleOfSelectedItem isEqual:@"⌘W"]);
   Use(Get("act.5"), int(KeyAction::Custom));
+  Type(Key(FindLetter('W').code, @"w", NSEventModifierFlagCommand));
+  Type(Key(FindLetter('W').code, @"w", NSEventModifierFlagCommand, true));  // held a little longer
+  CHECK(MakeSettingsWindow(&host) == win && k.chord[G_NEXT] == (CHORD_CTRL | 'W'));
+  Use(Get("act.5"), int(KeyAction::Custom));
   Type(Key(0x35, @"\033"));  // Esc: given up, and the window stays
+  Type(Key(0x35, @"\033", 0, true));
   CHECK(k.chord[G_NEXT] == (CHORD_CTRL | 'W') && Get("act.5") && MakeSettingsWindow(&host) == win);
   Use(Get("act.5"), int(KeyAction::Custom));
   Pane(PANE_TALK);  // another page: no longer waiting
@@ -510,15 +531,68 @@ static void Keyboard() {
   CHECK([((NSView*)Get("remote")).accessibilityLabel containsString:@"Leichter Druck: gedrückt"]);
   host.now = 0;
   NSWindow* old = win;
-  Type(Key(0x35, @"\033"));  // Esc closes
+  host.escapes = 0;
+  Type(Key(0x35, @"\033"));  // Esc closes, and ends an effect that was switched on here
   Spin();
   win = MakeSettingsWindow(&host);
-  CHECK(win != old);
+  CHECK(win != old && host.escapes == 1);
   old = win;
   Type(Key(FindLetter('W').code, @"w", NSEventModifierFlagCommand));
   Spin();
   win = MakeSettingsWindow(&host);
-  CHECK(win != old && ![win isVisible]);
+  CHECK(win != old && ![win isVisible] && host.escapes == 1);
+  // As long as we may not listen to the keyboard, nothing could end the effect once the window has gone.
+  host.keys = host.allowed[0] = false;
+  Pane(PANE_EFFECTS);
+  Use(Get("try"));
+  CHECK(host.tried != Effect::None);
+  CloseSettingsWindow();
+  Spin();
+  CHECK(host.tried == Effect::None && !SettingsWindowOpen());
+  win = MakeSettingsWindow(&host);
+  Type(Key(FindLetter('Q').code, @"q", NSEventModifierFlagCommand));
+  CHECK(host.quits == 1 && SettingsWindowOpen());
+}
+
+// The program that had the keyboard last gets it back, not the one from which the window was opened.
+static void CameFrom() {
+  host = FakeHost();
+  const auto front = [](NSRunningApplication* a) {  // only told to this program
+    [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:NSWorkspaceDidActivateApplicationNotification
+                                                                  object:NSWorkspace.sharedWorkspace
+                                                                userInfo:@{NSWorkspaceApplicationKey : a}];
+  };
+  int n = 0;
+  for (NSRunningApplication* a in NSWorkspace.sharedWorkspace.runningApplications) {
+    if ([a isEqual:NSRunningApplication.currentApplication] || n == 3) continue;
+    ++n;
+    front(a);
+    CHECK([SettingsCameFrom() isEqual:a]);
+    front(NSRunningApplication.currentApplication);
+    CHECK([SettingsCameFrom() isEqual:a]);
+  }
+  if (!n) printf("no other program here\n");
+}
+
+// What VoiceOver gets to know of every control on every page.
+static void VoiceOver() {
+  host = FakeHost();
+  int n = 0;
+  for (int p = 0; p < PANE_COUNT; ++p) {
+    Pane(p);
+    Walk(Page(), [&](NSView* v) {
+      if (![v isKindOfClass:NSControl.class] || !v.identifier.length) return;
+      const id<NSAccessibility> e = NSAccessibilityUnignoredDescendant(v);
+      const bool choice = [v isKindOfClass:FLTile.class] || [v isKindOfClass:FLSwatch.class];
+      const bool good = e.accessibilityLabel.length && ![e.accessibilityTitle isEqual:@"Button"] &&
+                        (!choice || [e.accessibilityRole isEqual:NSAccessibilityRadioButtonRole]) &&
+                        (![v isKindOfClass:NSSlider.class] || e.accessibilityValueDescription.length);
+      if (!good) printf("  %s is not explained\n", v.identifier.UTF8String);
+      CHECK(good);
+      ++n;
+    });
+  }
+  CHECK(n > 40);
 }
 
 // A slider that is dragged asks for this with every step, and the remote's status every few seconds: it
@@ -570,6 +644,7 @@ static NSMenuItem* Item(NSMenu* m, NSString* title) {
     if ([i.title hasPrefix:title]) return i;
   return nil;
 }
+static NSString* Allow(MacPermission p) { return [Ns(PermissionName(p)) stringByAppendingString:@" erlauben"]; }
 static void Choose(NSMenuItem* i) {
   CHECK(i && i.enabled && i.target);
   if (i) [NSApp sendAction:i.action to:i.target from:i];
@@ -599,9 +674,10 @@ static void Menu() {
   host.there[1] = false;
   host.ink = host.again = true;
   host.allowed[0] = host.allowed[1] = false;
-  host.message = L"Eine Meldung";
+  host.message = L"Eine Meldung\nDie Lupe braucht das. Was zu erlauben ist, steht im Menü von Freelight oben am Bildschirm.";
   host.s.laserKnown = true;
   FillMenu(m, &host);
+  CHECK(m.size.width < 500 && Item(m, @"Die Lupe braucht das.") && !Item(m, @"Die Lupe braucht das.").enabled);
   CHECK([m.itemArray[1].title isEqual:@"Eine Meldung"] && Item(m, @"Timer stoppen (Noch 12:34)") && Item(m, @"Durchatmen").state &&
         Item(m, @"Effekte pausieren").state && Item(m, @"Beim Anmelden starten").state && Item(m, @"Leicht halten") && !Item(m, @"Halten"));
   if (getenv("ZEITEN"))
@@ -611,9 +687,9 @@ static void Menu() {
   Choose(Item(m, @"Echter Laser"));
   Choose(Item(m, @"Freelight neu starten"));
   CHECK(host.cleared == 1 && host.s.physicalLaser && host.restarts == 1);
-  Choose(Item(m, @"Eingabeüberwachung erlauben"));
+  Choose(Item(m, Allow(MacPermission::InputMonitoring)));
   CHECK(host.opened == 0);
-  Choose(Item(m, @"Bedienungshilfen erlauben"));
+  Choose(Item(m, Allow(MacPermission::Accessibility)));
   CHECK(host.opened == 1);
   // The third permission: only while the magnifier is wanted.
   host = FakeHost();
@@ -623,14 +699,14 @@ static void Menu() {
   CHECK(!Item(m, @"Fehlt") && !Item(m, @"Freelight neu starten"));
   host.wanted = true;  // tried, without any button for it
   FillMenu(m, &host);
-  CHECK(Item(m, @"Fehlt: Bildschirmaufnahme") && Item(m, @"Freelight neu starten"));
-  Choose(Item(m, @"Bildschirmaufnahme erlauben"));
+  CHECK(Item(m, @"Fehlt") && Item(m, @"Freelight neu starten") && m.size.width < 500);
+  Choose(Item(m, Allow(MacPermission::ScreenRecording)));
   CHECK(host.opened == 2);
   host.wanted = false;
   host.there[0] = true;
   host.s.keys[0].second = Effect::Magnifier;
   FillMenu(m, &host);
-  CHECK(Item(m, @"Fehlt: Bildschirmaufnahme"));
+  CHECK(Item(m, Allow(MacPermission::ScreenRecording)));
 }
 
 static void Login() {
@@ -785,6 +861,8 @@ int main(int argc, char** argv) {
     OpenMenu();
     OwnKey();
     Keyboard();
+    CameFrom();
+    VoiceOver();
     Quick();
     Leaks();
     Menu();

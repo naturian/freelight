@@ -86,7 +86,9 @@ struct Ui {
   int busy = 0;                   // a slider is held or a menu is open: nothing may be taken away
   bool stale = false;             // ... although something has changed
   NSTimer* watch = nil;           // looks after the live preview
-  NSRunningApplication* before = nil;  // who had the keyboard
+  NSRunningApplication* before = nil;  // who had the keyboard last, besides us
+  id others = nil;                // tells when another program gets it
+  int taken = -1;                 // the key that was just chosen as an own key
 };
 Ui* g_ui = nullptr;
 
@@ -251,6 +253,7 @@ class Page {
     c.minValue = o.min;
     c.maxValue = o.max;
     c.step = o.step ? o.step : std::max(1, (o.max - o.min) / 40);
+    c.altIncrementValue = c.step;  // that is how far VoiceOver moves it
     c.continuous = YES;
     c.enabled = enabled;
     c.held = ^(BOOL down) {
@@ -259,7 +262,6 @@ class Page {
       if (down) BeginPreview(fx);
       else if (fx != Effect::None) EndPreview();
     };
-    c.text = ^(int v) { return Ns(text(v)); };
     NSTextField* v = [NSTextField labelWithString:@""];
     v.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
     v.alignment = NSTextAlignmentRight;
@@ -272,6 +274,7 @@ class Page {
       const int now = get();
       if (!g_ui->busy && c.intValue != now) c.intValue = now;
       v.stringValue = Ns(text(now));
+      c.cell.accessibilityValueDescription = v.stringValue;
     };
     Act(c, [c, get, set] {
       const int to = int(lround(c.doubleValue));
@@ -410,8 +413,13 @@ class Page {
   static void Name(NSView* v, const std::wstring& label, const std::wstring& help, const std::wstring& id) {
     if (id.empty()) return;
     v.identifier = Ns(id);
-    v.accessibilityLabel = Ns(label);
-    if (!help.empty()) v.accessibilityHelp = Ns(help);
+    Tell(v, label, help);
+  }
+  // VoiceOver sees the cell of a control and not the control, except for those that have none.
+  static void Tell(NSView* v, const std::wstring& label, const std::wstring& help) {
+    NSCell* cell = [v isKindOfClass:NSControl.class] ? ((NSControl*)v).cell : nil;
+    v.accessibilityLabel = cell.accessibilityLabel = Ns(label);
+    if (!help.empty()) v.accessibilityHelp = cell.accessibilityHelp = Ns(help);
   }
   void Note(const std::wstring& t) { shape += t + L"\n"; }
 
@@ -443,7 +451,9 @@ void OnChordKey(uint16_t code, NSEventModifierFlags flags) {
   uint16_t chord = 0;
   switch (ChordFromKey(code, flags, &chord)) {
     case ChordResult::Waiting: return;
-    case ChordResult::Cancel: return EndCapture();  // leave it as it was
+    case ChordResult::Cancel:  // leave it as it was
+      g_ui->taken = code;
+      return EndCapture();
     case ChordResult::ControlKey:
       g_ui->hint = Tr(L"Freelight cannot send ⌃. Use ⌘, ⌥ or ⇧.", L"⌃ kann Freelight nicht senden. Nimm ⌘, ⌥ oder ⇧.");
       return Refresh();
@@ -452,6 +462,7 @@ void OnChordKey(uint16_t code, NSEventModifierFlags flags) {
       return Refresh();
     case ChordResult::Ok: break;
   }
+  g_ui->taken = code;
   const Gesture g = Gesture(g_ui->capture);
   const bool there = g_ui->host->RemoteConnected(g_ui->captureModel);
   g_ui->capture = -1;
@@ -525,9 +536,7 @@ constexpr MacPermission kPermissions[] = {MacPermission::InputMonitoring, MacPer
 
 void PermissionRow(Page& p, MacPermission m, bool missed) {
   const bool ok = g_ui->host->Allowed(m);
-  const wchar_t* name = m == MacPermission::InputMonitoring ? Tr(L"Input Monitoring", L"Eingabeüberwachung")
-                        : m == MacPermission::Accessibility ? Tr(L"Accessibility", L"Bedienungshilfen")
-                                                            : Tr(L"Screen Recording", L"Bildschirmaufnahme");
+  const wchar_t* name = PermissionName(m);
   const wchar_t* why = m == MacPermission::InputMonitoring
                            ? Tr(L"so that Freelight sees the remote", L"damit Freelight den Spotlight sieht")
                        : m == MacPermission::Accessibility
@@ -541,7 +550,7 @@ void PermissionRow(Page& p, MacPermission m, bool missed) {
   icon.accessibilityElement = NO;
   NSButton* b = p.Button(ok ? Tr(L"Show…", L"Anzeigen …") : Tr(L"Allow…", L"Erlauben …"), [m] { g_ui->host->OpenPermission(m); });
   p.Row(name, state + L" · " + why, b, L"permission." + std::to_wstring(int(m)), icon);
-  b.accessibilityLabel = Ns(std::wstring(name) + L": " + (ok ? Tr(L"Show…", L"Anzeigen …") : Tr(L"Allow…", L"Erlauben …")));
+  if (b) Page::Tell(b, std::wstring(name) + L": " + (ok ? Tr(L"Show…", L"Anzeigen …") : Tr(L"Allow…", L"Erlauben …")), L"");
 }
 
 void Permissions(Page& p, bool all) {
@@ -989,6 +998,17 @@ bool FromRemote(NSEvent* e) {
   return paging && ((g_ui->host->RemoteButtons(SPOTLIGHT_1) | g_ui->host->RemoteButtons(SPOTLIGHT_2)) & (BTN_BACK | BTN_NEXT));
 }
 
+// The key that was just chosen as an own key, held on: it must not do anything else.
+bool StillHeld(NSEvent* e) {
+  if (e.type != NSEventTypeKeyDown) return false;
+  if (!e.isARepeat) g_ui->taken = -1;
+  return e.isARepeat && e.keyCode == g_ui->taken;
+}
+
+void CameFrom(NSRunningApplication* a) {
+  if (g_ui && a && ![a isEqual:NSRunningApplication.currentApplication]) g_ui->before = a;
+}
+
 void MakeWindow(MacUiHost* host) {
   g_ui = new Ui();
   Ui& u = *g_ui;
@@ -1001,6 +1021,12 @@ void MakeWindow(MacUiHost* host) {
                                                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                    backing:NSBackingStoreBuffered
                                                      defer:YES];
+  u.others = [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidActivateApplicationNotification
+                                                                         object:nil
+                                                                          queue:nil
+                                                                     usingBlock:^(NSNotification* n) {
+                                                                       CameFrom(n.userInfo[NSWorkspaceApplicationKey]);
+                                                                     }];
   NSWindow* w = u.window;
   w.releasedWhenClosed = NO;
   w.restorable = NO;
@@ -1072,10 +1098,11 @@ void MakeWindow(MacUiHost* host) {
 
 @implementation FLSettingsWindow
 - (void)sendEvent:(NSEvent*)e {
-  if (g_ui && FromRemote(e)) return;
+  if (g_ui && (FromRemote(e) || StillHeld(e))) return;
   [super sendEvent:e];
 }
 - (BOOL)performKeyEquivalent:(NSEvent*)e {
+  if (g_ui && (FromRemote(e) || StillHeld(e))) return YES;
   if (!g_ui || g_ui->capture >= 0) return [super performKeyEquivalent:e];
   const NSEventModifierFlags m = e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift);
   if (e.keyCode == 0x30 && (m & ~NSEventModifierFlagShift) == NSEventModifierFlagControl) {  // Ctrl+Tab: the next page
@@ -1088,10 +1115,17 @@ void MakeWindow(MacUiHost* host) {
       return YES;
     }
     if ([e.charactersIgnoringModifiers isEqual:@","]) return YES;  // it is open
+    if ([e.charactersIgnoringModifiers isEqual:@"q"]) {  // as our menu says; it only works by itself while that is open
+      g_ui->host->Quit();
+      return YES;
+    }
   }
   return [super performKeyEquivalent:e];
 }
-- (void)cancelOperation:(id)sender {  // Esc
+// Esc. As on Windows it also ends an effect that was switched on here. The app only hears that by itself once it may
+// watch the keyboard.
+- (void)cancelOperation:(id)sender {
+  if (g_ui) g_ui->host->Escape();
   [self performClose:nil];
 }
 - (void)keyDown:(NSEvent*)e {
@@ -1132,9 +1166,12 @@ void MakeWindow(MacUiHost* host) {
 - (void)windowWillClose:(NSNotification*)n {
   if (!g_ui) return;
   EndPreview();
+  // Without the window neither Esc nor its button could end the effect any more.
+  if (!g_ui->host->HearsKeys()) g_ui->host->Escape();
   Ui* u = g_ui;
   g_ui = nullptr;
   u->window.delegate = nil;
+  [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:u->others];
   // macOS leaves an app without windows in front. Whoever was there before gets the keyboard back.
   if (NSApp.active && u->before && !u->before.terminated) {
     if (@available(macOS 14.0, *)) {
@@ -1152,6 +1189,16 @@ void MakeWindow(MacUiHost* host) {
 @end
 
 // ---------------------------------------------------------------- outside
+const wchar_t* PermissionName(MacPermission p) {
+  if (p == MacPermission::InputMonitoring) return Tr(L"Input Monitoring", L"Eingabeüberwachung");
+  if (p == MacPermission::Accessibility) {
+    if (@available(macOS 27.0, *)) return Tr(L"Device Control and Data Access", L"Gerätesteuerung und Datenzugriff");
+    return Tr(L"Accessibility", L"Bedienungshilfen");
+  }
+  if (@available(macOS 15.0, *)) return Tr(L"Screen & System Audio Recording", L"Aufnahme von Bildschirm & Systemaudio");
+  return Tr(L"Screen Recording", L"Bildschirmaufnahme");
+}
+
 // Does a button of a connected remote show it, or has it been tried?
 bool WantsMagnifier(MacUiHost* host) {
   if (host->MagnifierMissing()) return true;
@@ -1178,6 +1225,7 @@ NSAlert* SettingsResetQuestion() {
   reset.hasDestructiveAction = YES;
   reset.keyEquivalent = @"";  // Return must not do it
   cancel.keyEquivalent = @"\033";
+  a.window.preventsApplicationTerminationWhenModal = NO;  // the Mac may be shut down while it is open
   return a;
 }
 
@@ -1186,6 +1234,8 @@ void SettingsResetAnswer(NSModalResponse answer) {
   g_ui->host->ResetSettings();
   if (g_ui) Refresh();
 }
+
+NSRunningApplication* SettingsCameFrom() { return g_ui ? g_ui->before : nil; }
 
 NSWindow* MakeSettingsWindow(MacUiHost* host) {
   if (!g_ui) MakeWindow(host);
@@ -1196,7 +1246,7 @@ void ShowSettingsWindow(MacUiHost* host) {
   NSRunningApplication* front = NSWorkspace.sharedWorkspace.frontmostApplication;
   const bool fresh = !g_ui;
   NSWindow* w = MakeSettingsWindow(host);
-  if (front && ![front isEqual:NSRunningApplication.currentApplication]) g_ui->before = front;
+  CameFrom(front);
   if (fresh) {
     // On the screen with the pointer, a little above the middle.
     NSScreen* s = NSScreen.mainScreen;
@@ -1223,6 +1273,8 @@ void RepaintSettingsWindow() {
   if (!g_ui) return;
   for (const auto& f : g_ui->live) f();
 }
+
+bool SettingsWindowOpen() { return g_ui != nullptr; }
 
 void CloseSettingsWindow() {
   if (!g_ui) return;

@@ -16,6 +16,7 @@ Class Kit(NSString* name) {
 dispatch_queue_t Work() { return dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0); }
 
 id g_content = nil;  // SCShareableContent: the screens, programs and windows there are
+bool g_asked = false;  // for it, since it was last forgotten
 
 // On the main thread, nil if it did not work.
 API_AVAILABLE(macos(14.0))
@@ -92,18 +93,29 @@ CGImageRef OldPicture(CGDirectDisplayID display, uint32_t effects) {
 }
 }  // namespace
 
+void (*standIn)(const Order&, void (^)(id)) = nullptr;
+
 // Asking takes some milliseconds. Once allowed it stays so: macOS ends us when the user takes it back.
 bool MayRecord() {
   static bool yes = false;
-  return yes || (yes = CGPreflightScreenCaptureAccess());
+  return standIn || yes || (yes = CGPreflightScreenCaptureAccess());
+}
+
+bool Prepared() { return g_asked || g_content || !MayRecord(); }
+
+void Forget() {
+  g_content = nil;
+  g_asked = false;
 }
 
 void Prepare() {
-  if (!MayRecord()) return;
+  if (Prepared() || standIn) return;
+  g_asked = true;  // should it fail, the next lens tries again
   if (@available(macOS 14.0, *)) LookUp(^(SCShareableContent*) {});
 }
 
 void Take(const Order& order, void (^done)(id)) {
+  if (standIn) return standIn(order, done);
   const double start = NowMs();
   const auto display = CGDirectDisplayID([order.screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue]);
   const NSSize size = order.screen.frame.size;

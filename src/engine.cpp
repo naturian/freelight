@@ -695,7 +695,7 @@ void Engine::Do(Remote& r, KeyAction a, Gesture g) {
     case KeyAction::LastSlide: SendKeyTap(VK_END); SlideTurned(); break;
     case KeyAction::Custom: {
       const uint16_t chord = s_.keys[r.model].chord[g];
-      os_.SendChord(chord);
+      os_.SendOwnKey(chord);
       if ((chord >= VK_PRIOR && chord <= VK_DOWN) || chord == VK_SPACE || chord == VK_RETURN) SlideTurned();
       break;
     }

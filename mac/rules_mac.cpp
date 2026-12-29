@@ -34,6 +34,7 @@ ShowState FindShow(const std::vector<WindowBox>& windows, const std::vector<Disp
     for (size_t i = 0; i < screens.size(); ++i) {
       const DisplayBox& s = screens[i];
       if (Fills(w, s, windows)) {
+        r.filled = true;
         if (mine) r.running = true;
         if (IsShow(w)) {
           r.open = r.running = true;
@@ -91,8 +92,9 @@ int ClockScreen(const std::vector<WindowBox>& windows, const std::vector<Display
       if (Fills(w, screens[i], windows)) (IsShow(w) ? show : other)[i] = true;
   const auto count = [](const std::vector<bool>& v) { return std::count(v.begin(), v.end(), true); };
   if (count(show)) {
-    // Both full: the slides and the presenter view.
-    if (show[size_t(mine)] && !(laptop && count(show) > 1)) return -1;
+    // Both full: the slides and the presenter view. That is on the laptop, but only surely so if that is also the
+    // main screen: at a desk with a large monitor the slides may be on the laptop.
+    if (show[size_t(mine)] && !(laptop && screens[size_t(mine)].main && count(show) > 1)) return -1;
     return mine;
   }
   // A PDF, Google Slides ...: one program fills one screen, and it is not this one.
@@ -135,16 +137,26 @@ PermissionFlow::Ask PermissionFlow::Step(bool inputGranted, bool answered, bool 
   // One question at a time. (Should macOS not tell that it was answered, go on after a while.)
   constexpr double kPatience = 45000;
   Ask next = Nothing;
-  if (!inputGranted && askedInput_ < 0) next = InputMonitoring;
-  else if (!inputGranted && !answered && now - askedInput_ < kPatience) return Nothing;
-  else if (!accessGranted && askedAccess_ < 0) next = Accessibility;
-  else if (!accessGranted && now - askedAccess_ < kPatience) return Nothing;
-  else if (screenMissing && !askedScreen_) next = ScreenRecording;
+  if (!inputGranted && asked_[InputMonitoring] < 0) next = InputMonitoring;
+  else if (!inputGranted && !answered && now - asked_[InputMonitoring] < kPatience) return Nothing;
+  else if (!accessGranted && asked_[Accessibility] < 0) next = Accessibility;
+  else if (!accessGranted && now - asked_[Accessibility] < kPatience) return Nothing;
+  else if (screenMissing && asked_[ScreenRecording] < 0) next = ScreenRecording;
   if (next == Nothing || show()) return Nothing;
-  if (next == InputMonitoring) askedInput_ = now;
-  if (next == Accessibility) askedAccess_ = now;
-  if (next == ScreenRecording) askedScreen_ = true;
+  asked_[next] = now;
   return next;
+}
+
+bool PermissionFlow::First(Ask what, double now) {
+  if (asked_[what] >= 0) return false;
+  asked_[what] = now;
+  return true;
+}
+
+PermissionRounds::Look PermissionRounds::Next(bool input, bool send, bool screen, bool magnifier, bool seen) {
+  const bool all = round_ == 0 || seen;
+  round_ = (round_ + 1) % 30;
+  return {all || !input, all || !send, all || (magnifier && !screen)};
 }
 
 std::vector<long long> FileStamp::Of(const std::string& path) {

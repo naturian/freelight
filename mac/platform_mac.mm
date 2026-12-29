@@ -35,6 +35,37 @@ std::vector<DisplayBox> Displays() {
   return out;
 }
 
+// Whose windows count. Asking macOS takes a millisecond for each program, which would cost the circle a frame, so
+// it is remembered until that program starts, ends or comes to the front (it may only then get its icon in the Dock).
+struct Program {
+  bool regular = false;
+  ShowApp app = ShowApp::Other;
+};
+Program ProgramOf(pid_t pid) {
+  static std::map<pid_t, Program> known;
+  static bool watching = false;
+  if (!watching) {
+    watching = true;
+    for (NSNotificationName n in @[ NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
+                                    NSWorkspaceDidActivateApplicationNotification ])
+      [NSWorkspace.sharedWorkspace.notificationCenter
+          addObserverForName:n
+                      object:nil
+                       queue:nil
+                  usingBlock:^(NSNotification* note) {
+                    known.erase([note.userInfo[NSWorkspaceApplicationKey] processIdentifier]);
+                  }];
+  }
+  const auto it = known.find(pid);
+  if (it != known.end()) return it->second;
+  Program p;
+  if (NSRunningApplication* app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid]) {
+    p.regular = app.activationPolicy == NSApplicationActivationPolicyRegular;
+    p.app = ShowAppOf(app.bundleIdentifier.UTF8String ?: "");
+  }
+  return known[pid] = p;
+}
+
 double Get(NSDictionary* d, CFStringRef key) { return [d[(__bridge NSString*)key] doubleValue]; }
 
 // Names of windows would need "Screen Recording"; owner, place and layer do not.
@@ -54,9 +85,10 @@ std::vector<WindowBox> Windows() {
     if (w.layer == CGWindowLevelForKey(kCGMainMenuWindowLevelKey) &&
         [d[(__bridge NSString*)kCGWindowOwnerName] isEqual:@"Window Server"]) {
       w.menuBar = true;
-    } else if (NSRunningApplication* app = [NSRunningApplication runningApplicationWithProcessIdentifier:w.pid]) {
-      w.program = app.activationPolicy == NSApplicationActivationPolicyRegular;
-      w.app = ShowAppOf(app.bundleIdentifier.UTF8String ?: "");
+    } else {
+      const Program p = ProgramOf(w.pid);
+      w.program = p.regular;
+      w.app = p.app;
     }
     out.push_back(w);
   }
@@ -65,6 +97,7 @@ std::vector<WindowBox> Windows() {
 }  // namespace
 
 MacPlatform::MacPlatform() {
+  overlay_.hidePointer = [](bool hide) { hide ? maccursor::Hide() : maccursor::Restore(); };
   source_ = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
   if (!source_) return;
   CGEventSourceSetUserData(source_, int64_t(FREELIGHT_KEY));  // the event tap leaves them out
@@ -164,9 +197,13 @@ void MacPlatform::PostMedia(int type) {
 }
 
 void MacPlatform::SendChord(uint16_t chord) {
+  Send(chord, ShowAppOf(NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier.UTF8String ?: ""));
+}
+void MacPlatform::SendOwnKey(uint16_t chord) { Send(chord, ShowApp::Other); }
+
+void MacPlatform::Send(uint16_t chord, ShowApp front) {
   const uint16_t vk = chord & 0xFF;
   if (!vk || !Ready()) return;
-  const ShowApp front = ShowAppOf(NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier.UTF8String ?: "");
   const MacKey k = TranslateChord(chord, front);
   CGEventFlags flags = (k.command ? kCGEventFlagMaskCommand : 0) | (k.option ? kCGEventFlagMaskAlternate : 0) |
                        (k.shift ? kCGEventFlagMaskShift : 0);
@@ -290,6 +327,7 @@ ShowState MacPlatform::Show() const {
 bool MacPlatform::PresentationRunning() { return Show().running; }
 bool MacPlatform::ShowOpen() { return Show().open; }
 bool MacPlatform::ShowInFront() { return Show().inFront; }
+bool MacPlatform::ScreenFilled() { return Show().filled; }
 
 bool MacPlatform::CanPan() {
   std::vector<WindowBox> windows;
@@ -312,13 +350,6 @@ void MacPlatform::Recenter() {
   // Otherwise the pointer would not follow the remote for the next quarter of a second.
   CGAssociateMouseAndMouseCursorPosition(true);
   movedAt_ = -1e9;
-}
-
-// The engine sets the effect first. A magnifier that may not be shown leaves the pointer alone:
-// otherwise there would be nothing at all to see.
-void MacPlatform::HideCursor(bool hide) {
-  if (hide && (effect_ != Effect::Magnifier || MacOverlay::MayRecord())) maccursor::Hide();
-  else maccursor::Restore();
 }
 
 // -------------------------------------------------------------------------- screen

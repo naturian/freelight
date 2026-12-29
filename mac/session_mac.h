@@ -25,20 +25,24 @@ class MacSession : public MacPlatform {
   void Begin();  // reads the settings and starts the engine
   void End();    // whatever ends us
   void LookAtSettings();  // reads settings.ini again if somebody has edited it
-  void FallAsleep();      // also right after waking up
+  void FallAsleep();      // also right after waking up, and when the screen is locked: no effect may be on then
+  // To be called every few seconds: the first lens comes sooner after it. wanted: the magnifier is in use.
+  void PrepareLens(bool wanted);
   // The magnifier was wanted and macOS does not let us see the screen. Comes once at most, and perhaps
   // in the middle of a talk: here it is only told and remembered.
   void MagnifierMissing();
 
   virtual void ShowToast(const std::wstring& text) { overlay_.Toast(text); }  // empty: ends it
   virtual void CloseOverlay() { overlay_.Stop(); }
+  virtual bool LensPrepared() { return MacOverlay::LensPrepared(); }
+  virtual void LookUpScreens() { MacOverlay::PrepareLens(); }
   virtual void ForgetButtons() = 0;  // the remotes: whatever is held, count it as let go
   virtual void StopRemotes() = 0;    // gives them their buttons back
 
   Engine engine_;
   Settings& s_ = engine_.Prefs();
   bool running_ = false;
-  std::wstring notice_;  // the last message, for the menu
+  std::wstring notice_;  // the last message, for the menu: title and text, a line each
   double noticeAt_ = -1e9;
   bool magnifierMissing_ = false;
 

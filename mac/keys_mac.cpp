@@ -19,7 +19,19 @@ const struct {
 } kKeys[] = {{VK_BACK, MAC_DELETE}, {VK_TAB, MAC_TAB}, {VK_RETURN, MAC_RETURN}, {VK_ESCAPE, MAC_ESCAPE},
              {VK_SPACE, MAC_SPACE}, {VK_PRIOR, MAC_PAGE_UP}, {VK_NEXT, MAC_PAGE_DOWN}, {VK_END, MAC_END},
              {VK_HOME, MAC_HOME}, {VK_LEFT, MAC_LEFT}, {VK_UP, MAC_UP}, {VK_RIGHT, MAC_RIGHT},
-             {VK_DOWN, MAC_DOWN}, {VK_INSERT, MAC_HELP}, {VK_DELETE, MAC_FORWARD_DELETE}};
+             {VK_DOWN, MAC_DOWN}, {VK_INSERT, MAC_HELP}, {VK_DELETE, MAC_FORWARD_DELETE},
+             // the number pad
+             {VK_DECIMAL, 0x41}, {VK_MULTIPLY, 0x43}, {VK_ADD, 0x45}, {VK_DIVIDE, 0x4B}, {VK_SUBTRACT, 0x4E},
+             // What these type depends on the layout, so they go by their place: the one they have on an American
+             // keyboard.
+             {VK_OEM_1, 0x29}, {VK_OEM_2, 0x2C}, {VK_OEM_3, 0x32}, {VK_OEM_4, 0x21}, {VK_OEM_5, 0x2A}, {VK_OEM_6, 0x1E},
+             {VK_OEM_7, 0x27}, {VK_OEM_102, 0x0A}};
+
+// The keys that Windows calls by their sign, wherever the layout has it.
+const struct {
+  uint16_t vk;
+  char sign;
+} kSigns[] = {{VK_OEM_PLUS, '+'}, {VK_OEM_COMMA, ','}, {VK_OEM_MINUS, '-'}, {VK_OEM_PERIOD, '.'}};
 
 // NX_KEYTYPE_* in IOKit/hidsystem/ev_keymap.h. There is no key for stop.
 const struct {
@@ -116,6 +128,11 @@ MacKey TranslateChord(uint16_t chord, ShowApp front) {
     k.code = kFunctionKeys[vk - VK_F1];
     return k;
   }
+  for (const auto& e : kSigns)
+    if (e.vk == vk) {
+      k.kind = MacKey::Letter;
+      k.code = uint16_t(e.sign);
+    }
   for (const auto& e : kKeys)
     if (e.vk == vk) {
       k.kind = MacKey::Code;

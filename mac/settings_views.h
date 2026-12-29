@@ -43,11 +43,10 @@ bool IsDark(NSView* v);
 @property(nonatomic) double ms;  // into the exercise, < 0 = off
 @end
 
-// Tells when the mouse holds it, moves in the steps of the Windows app, and reads its value out.
+// Tells when the mouse holds it, and moves in the steps of the Windows app.
 @interface FLSlider : NSSlider
 @property(nonatomic) int step;
 @property(nonatomic, copy) void (^held)(BOOL down);
-@property(nonatomic, copy) NSString* (^text)(int value);
 @end
 
 // The menu must not be taken away while it is open.

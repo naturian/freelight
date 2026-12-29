@@ -810,6 +810,7 @@ static void NoApp() {
   o.ClearInk();
   CHECK(!o.HasInk() && o.CanShow(Effect::Magnifier));
   o.RefreshLens();
+  o.HideCursor(true);
   o.Toast(L"x");
   o.DisplayChanged();
   o.Stop();
@@ -818,6 +819,108 @@ static void NoApp() {
 // The whole overlay with its real windows, which are not allowed to appear: ordering one in or out only
 // writes it down here.
 static NSMutableSet<NSWindow*>* g_shown = [NSMutableSet set];
+
+// A second screen to the right of the real one.
+@interface BesideScreen : NSObject
+@end
+@implementation BesideScreen
+- (NSRect)frame {
+  const NSRect r = NSScreen.mainScreen.frame;
+  return NSMakeRect(NSMaxX(r), 0, 1280, 720);
+}
+- (CGFloat)backingScaleFactor {
+  return 1;
+}
+- (id)forwardingTargetForSelector:(SEL)s {
+  return NSScreen.mainScreen;
+}
+@end
+
+static NSPoint g_at;  // the pointer, as far as this program knows
+static IMP Replace(Class c, SEL sel, id block) {
+  return method_setImplementation(class_getClassMethod(c, sel), imp_implementationWithBlock(block));
+}
+
+// The magnifier with a made-up picture that comes late, never, or not at all. There is always the lens or the
+// pointer to see.
+static void Magnifier(MacOverlay& o) {
+  static int asked;
+  static void (^answer)(id);
+  static bool hidden;
+  screenpicture::standIn = [](const screenpicture::Order&, void (^done)(id)) { ++asked, answer = done; };
+  o.hidePointer = [](bool hide) { hidden = hide; };
+  const auto run = [](double s) { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:s]]; };
+  const auto on = [&](Effect e) { o.SetEffect(e), o.HideCursor(e != Effect::None); };  // as the engine does it
+  CGImageRef slide = SlideImage({0, 0, 64, 40, 1}, kCGColorSpaceSRGB);
+  const id picture = screenpicture::Compose(slide, {});
+  CGImageRelease(slide);
+
+  on(Effect::Spotlight);
+  CHECK(hidden);
+  on(Effect::Magnifier);
+  run(0.5);
+  CHECK(asked == 1 && !hidden && g_shown.count == 0);  // still waiting
+  run(3);
+  CHECK(asked == 2 && !hidden);  // it was lost: once more, without anybody moving anything
+  answer(picture);
+  run(0.3);
+  CHECK(hidden && g_shown.count == 1);
+  o.RefreshLens();
+  run(0.1);
+  CHECK(asked == 3 && hidden);
+  answer(nil);  // the old one stays
+  run(0.1);
+  CHECK(hidden && g_shown.count == 1);
+  on(Effect::None);
+  CHECK(!hidden);
+  run(0.6);
+  CHECK(g_shown.count == 0);
+
+  on(Effect::Magnifier);
+  run(0.1);
+  answer(nil);
+  run(0.3);
+  CHECK(asked == 4 && !hidden && g_shown.count == 0);
+  on(Effect::Laser);
+  CHECK(hidden);
+  on(Effect::None);
+  on(Effect::Magnifier);
+  run(0.1);
+  on(Effect::None);
+  answer(picture);  // too late
+  run(0.3);
+  CHECK(!hidden && g_shown.count == 0);
+
+  // Two screens, and the picture of the second one cannot be had: there the pointer shows, and back on the first one
+  // the lens, without anything else happening.
+  NSScreen* const first = NSScreen.mainScreen;
+  NSArray* const two = @[ first, [[BesideScreen alloc] init] ];
+  const auto at = [&](double x) { g_at = NSMakePoint(NSMaxX(first.frame) + x, 300), run(0.4); };
+  g_at = NSMakePoint(NSMaxX(first.frame) - 300, 300);
+  const IMP mouse = Replace(NSEvent.class, @selector(mouseLocation), ^(id) { return g_at; });
+  const IMP screens = Replace(NSScreen.class, @selector(screens), ^(id) { return two; });
+  o.DisplayChanged();
+  asked = 0;
+  on(Effect::Magnifier);
+  run(0.1);
+  answer(picture);
+  run(0.3);
+  CHECK(asked == 1 && hidden && g_shown.count == 1);
+  at(300);
+  CHECK(asked == 2 && !hidden && g_shown.count == 0);
+  answer(nil);
+  run(0.3);
+  CHECK(!hidden && g_shown.count == 0);
+  at(-300);
+  CHECK(asked == 2 && hidden && g_shown.count == 1);
+  on(Effect::None);
+  method_setImplementation(class_getClassMethod(NSScreen.class, @selector(screens)), screens);
+  method_setImplementation(class_getClassMethod(NSEvent.class, @selector(mouseLocation)), mouse);
+  o.DisplayChanged();
+  run(0.3);
+  CHECK(!hidden && g_shown.count == 0);
+  answer = nil;
+}
 
 static void Flow() {
   Class panel = NSClassFromString(@"FLOverlayPanel");
@@ -869,6 +972,19 @@ static void Flow() {
   o.SetEffect(Effect::None);
   run(0.6);
   CHECK(!o.HasInk() && g_shown.count == 0);
+  // Esc: the pen is let go and the ink cleared before the next frame, in the middle of a stroke. The end of that
+  // stroke must not bring it all back.
+  g_at = NSMakePoint(NSMidX(NSScreen.mainScreen.frame), NSMidY(NSScreen.mainScreen.frame));
+  const IMP real = Replace(NSEvent.class, @selector(mouseLocation), ^(id) { return g_at; });
+  o.SetEffect(Effect::Draw);
+  for (int i = 0; i < 5; ++i) g_at.x += 20, run(0.03);
+  CHECK(o.HasInk());
+  g_at.x += 5;
+  o.SetEffect(Effect::None);
+  o.ClearInk();
+  run(0.6);
+  CHECK(!o.HasInk() && g_shown.count == 0);
+  method_setImplementation(class_getClassMethod(NSEvent.class, @selector(mouseLocation)), real);
   if (MacOverlay::MayRecord()) {
     printf("this program may record the screen: the magnifier is left out\n");
   } else {
@@ -888,6 +1004,7 @@ static void Flow() {
     run(0.6);
     CHECK(g_shown.count == 0);
   }
+  Magnifier(o);
   o.Toast(L"x");
   o.SetEffect(Effect::Laser);
   run(0.1);
@@ -896,8 +1013,12 @@ static void Flow() {
   CHECK(g_shown.count == 1);
   o.SetEffect(Effect::Draw);
   run(0.1);
+  static bool back;
+  back = false;
+  o.hidePointer = [](bool hide) { back = !hide; };
+  o.HideCursor(true);
   o.Stop();  // in the middle of it all
-  CHECK(g_shown.count == 0);
+  CHECK(g_shown.count == 0 && back);
   run(0.2);
 }
 

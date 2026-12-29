@@ -8,23 +8,26 @@
 namespace {
 std::map<char, LetterKey> g_known;
 
+// What this key types there, 0 if it is not a single character.
+UniChar Typed(TISInputSourceRef source, uint16_t code, bool shift) {
+  const auto data = source ? static_cast<CFDataRef>(TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)) : nullptr;
+  if (!data) return 0;
+  UInt32 dead = 0;
+  UniChar out[4] = {};
+  UniCharCount n = 0;
+  return UCKeyTranslate(reinterpret_cast<const UCKeyboardLayout*>(CFDataGetBytePtr(data)), code, kUCKeyActionDown,
+                        shift ? shiftKey >> 8 : 0, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4, &n, out) == noErr && n == 1
+             ? out[0]
+             : 0;
+}
+
 LetterKey Search(TISInputSourceRef source, char c) {
-  LetterKey k;
-  if (!source) return k;
-  const auto data = static_cast<CFDataRef>(TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData));
-  if (!data) return k;
-  const auto* layout = reinterpret_cast<const UCKeyboardLayout*>(CFDataGetBytePtr(data));
-  for (int shift = 0; shift < 2; ++shift)
-    for (UInt16 code = 0; code < 0x40; ++code) {  // the keys that type; the number pad comes after them
-      UInt32 dead = 0;
-      UniChar out[4] = {};
-      UniCharCount n = 0;
-      if (UCKeyTranslate(layout, code, kUCKeyActionDown, shift ? shiftKey >> 8 : 0, LMGetKbdType(),
-                         kUCKeyTranslateNoDeadKeysMask, &dead, 4, &n, out) != noErr || n != 1)
-        continue;
-      if (out[0] < 128 && toupper(int(out[0])) == c) return {true, code, shift != 0};
+  for (const bool shift : {false, true})
+    for (uint16_t code = 0; code < 0x40; ++code) {  // the keys that type; the number pad comes after them
+      const UniChar t = Typed(source, code, shift);
+      if (t && t < 128 && toupper(int(t)) == c) return {true, code, shift};
     }
-  return k;
+  return {};
 }
 }  // namespace
 
@@ -50,6 +53,16 @@ LetterKey FindLetter(char c) {
     if (latin) CFRelease(latin);
   }
   return g_known[c] = k;
+}
+
+std::wstring KeyLabel(uint16_t code) {
+  TISInputSourceRef now = TISCopyCurrentKeyboardLayoutInputSource();
+  const UniChar c = Typed(now, code, false);
+  if (now) CFRelease(now);
+  if (c <= ' ' || c == 0x7F) return L"";
+  NSString* one = [NSString stringWithCharacters:&c length:1];
+  NSString* large = one.uppercaseString;  // two letters for the German sharp s
+  return std::wstring(1, wchar_t([large.length == 1 ? large : one characterAtIndex:0]));
 }
 
 void LayoutChanged() { g_known.clear(); }

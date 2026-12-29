@@ -28,6 +28,7 @@ struct ShowState {
   bool open = false;     // PowerPoint or Keynote fills a screen
   bool inFront = false;  // ... and has the keyboard
   bool running = false;  // that, or the program in front fills a screen (PDF, Google Slides ...)
+  bool filled = false;   // some program fills a screen, in front or not
   int screen = -1;       // the one of the audience, else the one of the program in front
 };
 // windows: from front to back.
@@ -69,10 +70,27 @@ class PermissionFlow {
   // screenMissing: the magnifier was wanted and could not be shown.
   Ask Step(bool inputGranted, bool answered, bool accessGranted, bool screenMissing, double now,
            const std::function<bool()>& show);
+  // The user wants to allow this one now. True if it was not asked yet; from now on it counts as asked.
+  bool First(Ask what, double now);
 
  private:
-  double askedInput_ = -1, askedAccess_ = -1;
-  bool askedScreen_ = false;
+  double asked_[4] = {-1, -1, -1, -1};
+};
+
+// Which permissions to look up again. Each look keeps another process of macOS busy for some milliseconds, so what
+// is allowed is only looked at once a minute, or while the user can see it. Asked every two seconds.
+class PermissionRounds {
+ public:
+  struct Look {
+    bool input = false, send = false, screen = false;
+    bool Any() const { return input || send || screen; }
+  };
+  // What is allowed so far; whether the magnifier is wanted; whether the settings window is open.
+  Look Next(bool input, bool send, bool screen, bool magnifier, bool seen);
+  void Soon() { round_ = 0; }  // everything next time
+
+ private:
+  int round_ = 0;
 };
 
 // Whether somebody else has changed a file since we last read or wrote it.

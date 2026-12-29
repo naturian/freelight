@@ -58,6 +58,15 @@ void Tick(NSPoint m, CGFloat r, NSColor* fill, NSColor* mark) {
   Stroke(Lines({{m.x - r * 0.45, m.y + r * 0.02}, {m.x - r * 0.1, m.y + r * 0.38}, {m.x + r * 0.48, m.y - r * 0.34}}), mark, r * 0.28);
 }
 
+// A button that draws itself: one of several, of which one is chosen. VoiceOver asks its cell, which would otherwise
+// call it "Button".
+void BeChoice(NSButton* b) {
+  [b setButtonType:NSButtonTypePushOnPushOff];
+  b.bordered = NO;
+  b.title = @"";
+  b.cell.accessibilityRole = NSAccessibilityRadioButtonRole;
+}
+
 // The same small pictures as on Windows, 48 x 30.
 void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
   NSColor* paper = Rgb(dark ? 0xC9CED6 : 0xDFE5EC);
@@ -126,8 +135,7 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 }
 - (instancetype)initWithFrame:(NSRect)f {
   if ((self = [super initWithFrame:f])) {
-    [self setButtonType:NSButtonTypePushOnPushOff];
-    self.bordered = NO;
+    BeChoice(self);
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
                                                        options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
                                                          owner:self
@@ -142,9 +150,6 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 - (void)mouseExited:(NSEvent*)e {
   inside_ = NO;
   self.needsDisplay = YES;
-}
-- (NSAccessibilityRole)accessibilityRole {
-  return NSAccessibilityRadioButtonRole;
 }
 - (void)drawRect:(NSRect)dirty {
   const NSRect b = self.bounds;
@@ -175,13 +180,9 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 @implementation FLSwatch
 - (instancetype)initWithFrame:(NSRect)f {
   if ((self = [super initWithFrame:f])) {
-    [self setButtonType:NSButtonTypePushOnPushOff];
-    self.bordered = NO;
+    BeChoice(self);
   }
   return self;
-}
-- (NSAccessibilityRole)accessibilityRole {
-  return NSAccessibilityRadioButtonRole;
 }
 - (BOOL)isFlipped {
   return YES;
@@ -401,17 +402,6 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
     case 0x7C: case 0x7E: return [self by:1];
   }
   [super keyDown:e];
-}
-- (BOOL)accessibilityPerformIncrement {
-  [self by:1];
-  return YES;
-}
-- (BOOL)accessibilityPerformDecrement {
-  [self by:-1];
-  return YES;
-}
-- (NSString*)accessibilityValueDescription {
-  return self.text ? self.text(self.intValue) : nil;
 }
 @end
 

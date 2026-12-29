@@ -60,6 +60,8 @@ class Platform {
   // device, after the call and not during it: that is how the magnifier and the drawing notice
   // that the slide has changed. Windows does so by itself.
   virtual void SendChord(uint16_t chord) = 0;  // a virtual key with CHORD_* modifiers
+  // The own key of the user: exactly this one, where SendChord may choose what the program in front knows.
+  virtual void SendOwnKey(uint16_t chord) { SendChord(chord); }
   virtual void MouseClick() = 0;
   virtual void MouseButton(bool down) = 0;     // the left one
   virtual void MouseMove(int dx, int dy) = 0;

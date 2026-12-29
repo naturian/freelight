@@ -48,9 +48,15 @@ void MacSession::End() {
 // Their releases may get lost while the Mac sleeps.
 void MacSession::FallAsleep() {
   if (!running_) return;
+  if (engine_.Latched() != Effect::None) engine_.Latch(engine_.Latched());  // switches it off
   engine_.AllReleased();
   ReleaseMouse();
   ForgetButtons();
+}
+
+// See MacOverlay::PrepareLens: macOS may ask the user something then.
+void MacSession::PrepareLens(bool wanted) {
+  if (running_ && wanted && !LensPrepared() && !ScreenFilled()) LookUpScreens();
 }
 
 // -------------------------------------------------------------------------- settings
@@ -89,18 +95,18 @@ void MacSession::MagnifierMissing() {
 }
 
 // The toast is made for a word or two and gone after a second: keep it up long enough to read.
-// During a show the audience would read along, so then it is only in the menu.
+// The audience would read along, so while anything fills a screen it is only in the menu.
 void MacSession::Notify(const wchar_t* title, const wchar_t* text) {
-  notice_ = std::wstring(title) + L" – " + text;
+  notice_ = std::wstring(title) + L"\n" + text;
   noticeAt_ = Now();
   [noticeTimer_ invalidate];
-  if (PresentationRunning()) return;
-  const std::wstring shown = std::wstring(title) + L"\n" + text;
+  if (ScreenFilled()) return;
+  const std::wstring shown = notice_;
   ShowToast(shown);
   __block int left = 7;
   noticeTimer_ = Every(0.8, ^(NSTimer* t) {
     if (left-- <= 0) return [t invalidate];
-    if (!PresentationRunning()) return ShowToast(shown);
+    if (!ScreenFilled()) return ShowToast(shown);
     [t invalidate];  // the show has just begun
     ShowToast(L"");
   });

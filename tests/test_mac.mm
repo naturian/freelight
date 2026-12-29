@@ -159,6 +159,9 @@ void TestKeys() {
   CHECK(TranslateChord(VK_VOLUME_UP, ShowApp::Other).kind == MacKey::Media && TranslateChord(VK_VOLUME_UP, ShowApp::Other).code == 0);
   CHECK(TranslateChord(VK_VOLUME_MUTE, ShowApp::Other).code == 7 && TranslateChord(VK_MEDIA_PLAY_PAUSE, ShowApp::Other).code == 16);
   CHECK(TranslateChord(VK_F12, ShowApp::Other).code == 0x6F && TranslateChord(VK_F1, ShowApp::Other).code == 0x7A);
+  // Signs wherever the layout has them, the other keys by their place, the number pad.
+  CHECK(TranslateChord(CHORD_CTRL | VK_OEM_PLUS, ShowApp::Other).kind == MacKey::Letter && TranslateChord(VK_OEM_PLUS, ShowApp::Other).code == '+');
+  CHECK(TranslateChord(VK_ADD, ShowApp::Other).code == 0x45 && TranslateChord(VK_OEM_4, ShowApp::Other).code == 0x21);
   CHECK(TranslateChord(VK_F24, ShowApp::Other).kind == MacKey::None && TranslateChord(VK_SNAPSHOT, ShowApp::Other).kind == MacKey::None);
 }
 
@@ -170,7 +173,8 @@ void TestLayout() {
     return;
   }
   CHECK(w.found && b.code != w.code && !b.shift && !w.shift);
-  CHECK(FindLetter('7').found && FindLetter('P').found);
+  CHECK(FindLetter('7').found && FindLetter('P').found && FindLetter('+').found && FindLetter('.').found);
+  CHECK(KeyLabel(b.code) == L"B" && KeyLabel(0x45) == L"+" && KeyLabel(0x24).empty() && KeyLabel(0x7A).empty());
   LayoutChanged();
   CHECK(FindLetter('B').code == b.code);
 }
@@ -220,18 +224,20 @@ void TestShows() {
   s = find({pdf}, two, PDF);
   CHECK(!s.open && s.running && !s.inFront && s.screen == 1);
   CHECK(!find({pdf}, two, PPT).running);
+  // ... but the audience may still be looking at it: no message, no question.
+  CHECK(find({pdf}, two, PPT).filled && find({show}, two, PDF).filled && !find({Window(PDF, 200, 200, 600, 500)}, two, PDF).filled);
   // Neither the desktop, nor overlays, nor what cannot be seen.
   WindowBox desktop = pdf, overlay = pdf, clear = pdf;
   desktop.layer = -2147483603;
   overlay.program = false;
   clear.alpha = 0;
-  CHECK(!find({desktop, overlay, clear}, two, PDF).running);
+  CHECK(!find({desktop, overlay, clear}, two, PDF).running && !find({desktop, overlay, clear}, two, PDF).filled);
 
   // Our own settings window, however large, is none either. It only tells where the user is.
   WindowBox own = pdf, ownOverlay = pdf;
   own.own = ownOverlay.own = true;
   ownOverlay.layer = 25;
-  CHECK(!find({own}, two, PDF).running && find({own}, two, PDF).screen == 1);
+  CHECK(!find({own}, two, PDF).running && !find({own}, two, PDF).filled && find({own}, two, PDF).screen == 1);
   CHECK(find({ownOverlay}, two, PDF).screen == -1);
 
   CHECK(OnShow({show}, two, 2000, 500) && !OnShow({show}, two, 500, 500) && !OnShow({pdf}, two, 2000, 500));
@@ -260,10 +266,10 @@ void TestClockScreen() {
   CHECK(ClockScreen({pdfHere, show}, two) == 0);  // notes of another program over the whole laptop
   CHECK(ClockScreen({view}, two) == -1);          // slides on the laptop, whoever looks at the other one
   CHECK(ClockScreen({pdf}, two) == 0 && ClockScreen({pdfHere}, two) == -1 && ClockScreen({pdf, pdfHere}, two) == -1);
-  // The menu bar moved to the projector: the laptop is still the presenter's.
+  // The other screen is the main one, as at a desk: with both full the slides may be on the laptop.
   DisplayBox lap = kLaptop, beam = kBeamer, desk = {-2560, 0, 2560, 1440, 0, false, false};
   lap.main = false, beam.main = true;
-  CHECK(ClockScreen({view, show}, {lap, beam}) == 0);
+  CHECK(ClockScreen({view, show}, {lap, beam}) == -1 && ClockScreen({show}, {lap, beam}) == 0 && ClockScreen({view}, {lap, beam}) == -1);
   // The laptop shows the same as the projector, and a third screen has the presenter view.
   lap = kLaptop, lap.mirrored = true;
   CHECK(ClockScreen({view, Window(PPT, -2560, 0, 2560, 1440, ShowApp::PowerPoint)}, {lap, desk}) == -1);
@@ -339,10 +345,36 @@ void TestPermissions() {
   P never;  // Accessibility is refused
   never.Step(true, true, false, true, 0, no);
   CHECK(never.Step(true, true, false, true, 44000, no) == P::Nothing && never.Step(true, true, false, true, 46000, no) == P::ScreenRecording);
+  // The user presses "Allow..." before it was that one's turn: asked now, and then not once more.
+  P hurry;
+  hurry.Step(false, false, false, true, 0, no);
+  CHECK(!hurry.First(P::InputMonitoring, 1000) && hurry.First(P::Accessibility, 1000) && !hurry.First(P::Accessibility, 2000));
+  CHECK(hurry.First(P::ScreenRecording, 1000) && hurry.Step(true, true, true, true, 3000, no) == P::Nothing);
   // Looking for a show costs something, so only when there is a question.
   int looks = 0;
   for (P* p : {&all, &busy}) p->Step(true, true, true, false, 300000, [&looks] { return ++looks > 0; });
   CHECK(looks == 0);
+}
+
+void TestRounds() {
+  printf("how often macOS is asked about permissions\n");
+  const auto count = [](bool input, bool send, bool screen, bool magnifier, bool seen, int rounds) {
+    PermissionRounds r;
+    PermissionRounds::Look n;
+    int all[3] = {};
+    for (int i = 0; i < rounds; ++i) n = r.Next(input, send, screen, magnifier, seen), all[0] += n.input, all[1] += n.send, all[2] += n.screen;
+    return std::vector<int>{all[0], all[1], all[2]};
+  };
+  const std::vector<int> minute = {1, 1, 1};
+  CHECK(count(true, true, true, true, false, 30) == minute && count(true, true, false, false, false, 30) == minute);
+  CHECK((count(false, true, true, false, false, 30) == std::vector<int>{30, 1, 1}));
+  CHECK((count(true, true, false, true, false, 30) == std::vector<int>{1, 1, 30}));
+  CHECK((count(true, true, true, false, true, 30) == std::vector<int>{30, 30, 30}));  // the window is open
+  PermissionRounds r;
+  r.Next(true, true, true, false, false);
+  CHECK(!r.Next(true, true, true, false, false).Any());
+  r.Soon();
+  CHECK(r.Next(true, true, true, false, false).Any());
 }
 
 void TestOthers() {
@@ -502,6 +534,7 @@ int main() {
     TestClockScreen();
     TestTimers();
     TestPermissions();
+    TestRounds();
     TestOthers();
     TestTwice();
   }

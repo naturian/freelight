@@ -30,6 +30,7 @@ class MacInput {
   // The permission is there, but macOS still refuses: it wants the app to be started again.
   bool NeedsRestart() const;
   bool Hears(Source from) const;  // is a mouse of this kind being listened to?
+  bool HearsKeys() const;         // of every keyboard: Esc
 
   static bool Allowed();   // Input Monitoring
   static bool Answered();  // the user has decided about it

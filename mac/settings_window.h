@@ -6,5 +6,6 @@
 #import <AppKit/AppKit.h>
 
 NSWindow* MakeSettingsWindow(MacUiHost* host);  // the one that is there, or a new one that is not on the screen
+NSRunningApplication* SettingsCameFrom();       // gets the keyboard back when the window closes
 NSAlert* SettingsResetQuestion();
 void SettingsResetAnswer(NSModalResponse answer);

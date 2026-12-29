@@ -50,21 +50,6 @@ void Look() {
   AllowInBackground();
   CGDisplayHideCursor(kCGNullDirectDisplay);
 }
-
-// Whatever becomes of the effect, nobody shall sit in front of a woken Mac without a pointer.
-void WatchSleep() {
-  static bool done = false;
-  if (done) return;
-  done = true;
-  for (NSNotificationName n in @[ NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
-                                  NSWorkspaceSessionDidResignActiveNotification ])
-    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:n
-                                                                object:nil
-                                                                 queue:NSOperationQueue.mainQueue
-                                                            usingBlock:^(NSNotification*) {
-                                                              Restore();
-                                                            }];
-}
 }  // namespace
 
 bool Works() {
@@ -80,7 +65,6 @@ void Hide() {
     told = true;
     return;
   }
-  WatchSleep();
   AllowInBackground();
   if (CGDisplayHideCursor(kCGNullDirectDisplay) != kCGErrorSuccess) return;
   hidden = true;

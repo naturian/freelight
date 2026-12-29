@@ -21,6 +21,16 @@ class MacOverlay {
   void RefreshLens();             // the screen has changed: take a new picture for the magnifier
   void DisplayChanged();  // screens came, went or changed
 
+  // Hides the mouse pointer while an effect shows, or brings it back. With the magnifier it only goes while there
+  // is a lens to see instead: its picture may come late, or never.
+  void HideCursor(bool hide);
+  std::function<void(bool hide)> hidePointer;  // does it (maccursor)
+
+  // Looks up the screens ahead of time, else the first lens comes later. That may be when macOS asks the user once
+  // more whether we may record the screen: only do it if the magnifier is used, and never during a show.
+  static bool LensPrepared();
+  static void PrepareLens();
+
   // Called once, when the magnifier is wanted and the permission is missing: not during SetEffect but
   // right after it. A show may be running, so this is not the moment for a window.
   std::function<void()> needsScreenRecording;
