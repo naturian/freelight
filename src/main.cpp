@@ -11,11 +11,10 @@
 
 #include "cursor.h"
 #include "diag.h"
-#include "nav.h"
+#include "engine.h"
 #include "platform_win.h"
 #include "presenter.h"
 #include "settings.h"
-#include "talk.h"
 #include "ui.h"
 
 namespace Gdiplus {
@@ -54,10 +53,6 @@ enum : UINT {
 
 const GUID kHidGuid = {0x4D1E55B2, 0xF16F, 0x11CF, {0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30}};
 
-// Haptic waveforms of feature 0x19B0.
-constexpr uint8_t kWaveSharp = 0x00;
-constexpr uint8_t kWaveSubtle = 0x04;
-
 // Another program that talks to the remote and would fight with us, or null.
 const wchar_t* OtherRemoteApp() {
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -83,99 +78,29 @@ const wchar_t* OtherRemoteApp() {
   return found;
 }
 
-// A finger leaving a hard press passes through the light one for up to this long (ms).
-constexpr double kLettingGo = 350;
-
-// How far the remote has to move for one step while back or next is held. Measured: moving the
-// arm up or down once reports 400 to 800 with a Spotlight 2 and about 1200 with a Spotlight 1.
-constexpr int kScrollStep = 160, kVolumeStep = 60, kPanStart = 12;
-
-// Where a key press or a pointer report came from.
-enum class Source : int {
-  Other = 0,       // not a Spotlight
-  Spotlight2,      // over Bluetooth
-  SharedReceiver,  // a receiver that may also carry other devices
-  Spotlight1,      // Bluetooth or its own receiver
-};
-
-struct PointerReport {
-  int dx = 0, dy = 0;
-  bool leftDown = false, leftUp = false, wheel = false;
-  bool noButtonFlags = false;  // nothing about any button in it, only motion (or not even that)
-};
-
-// One of the two remotes: its connection and what its buttons are doing right now.
-struct Remote {
-  explicit Remote(Model m) : model(m), p(m) {}
-  const Model model;
-  Presenter p;
-  PressLogic presses;
-  LPARAM buttons = 0;
-  LPARAM seen = 0;         // buttons seen since start (for the live test in Settings)
-  double lastButtonChange = -1e9;
-  double motionUntil = 0;  // the pointer is moving: the highlight button is held
-  double motionBurstStart = 0;
-  int motionBurst = 0;
-  double holdHardUntil = 0;
-  double hardUp = -1e9;    // when the hard press ended
-  double heldSince = 0;
-  int heldPath = 0;        // how far the pointer was moved in it
-  int heldMotion = 0;      // pointer reports during this hold
-  bool movedInHold = false;  // the remote does move the pointer while we take the hold over
-  int stillHolds = 0;
-  int repeats = 0;
-  double lastNudge = -1e9;
-  LPARAM navLit = 0;
-  double navUntil = 0;
-  KeyAction repeat = KeyAction::Default;
-  // Back or next is held and the remote's motion does something.
-  KeyAction move = KeyAction::Default;
-  int moveX = 0, moveY = 0;    // not yet turned into a step
-  int movedX = 0, movedY = 0;  // in all, for the log
-  int moves = 0;
-  bool dragging = false;       // the left mouse button is down for panning
-  bool batteryLow = false;     // told about it since the last charge
-  bool batteryBuzz = false;    // ... but not yet felt: with the next press
-  double swallowTaps = 0;      // a tap just ended a frozen effect, so this one does nothing
-  // Set by a press: holding the highlight button shows this instead of the usual effect.
-  Effect holdFx = Effect::None;
-  Effect usual = Effect::None;  // the usual effect, to notice when it is changed in Settings
-
-  // The light press, when it is left to the remote: it is held while the remote moves the
-  // pointer (its gyro reports constantly while the button is down).
-  bool MotionLight() const { return p.LightFromMotion() && NowMs() < motionUntil; }
-  bool Held() const { return (buttons & (BTN_SOFT | BTN_HARD)) || MotionLight(); }
-};
-
 class App : public UiHost, public WinPlatform {
  public:
   int Run(HINSTANCE inst, bool background, Effect demo = Effect::None);
 
   // UiHost
   Settings& Prefs() override { return s_; }
-  void PrefsChanged() override;
-  std::wstring StatusLine() override;
-  int StatusLevel() override;
+  void PrefsChanged() override { engine_.PrefsChanged(); }
+  std::wstring StatusLine() override { return engine_.StatusLine(); }
+  int StatusLevel() override { return engine_.StatusLevel(); }
   void TryEffect(Effect e) override;
-  void Preview(Effect e) override {
-    previewEffect_ = e;
-    UpdateEffect();
-  }
+  void Preview(Effect e) override { engine_.Preview(e); }
   void OpenDiagnostics() override;
-  bool HasActionButton(Model m) override { return r_[m].p.HasActionButton(); }
-  bool HasPointerSpeed() override { return r_[0].p.HasPointerSpeed() || r_[1].p.HasPointerSpeed(); }
-  bool HasPressure(Model m) override { return r_[m].p.HasPressure(); }
-  LPARAM RemoteButtons(Model m) override {
-    const Remote& r = r_[m];
-    return r.buttons | (r.MotionLight() ? BTN_SOFT : 0) | (NowMs() < r.navUntil ? r.navLit : 0);
-  }
-  LPARAM RemoteSeen(Model m) override { return r_[m].seen; }
-  bool RemoteConnected(Model m) override { return r_[m].p.Connected(); }
-  std::wstring TimerLine() override;
-  bool TimerRunning() override { return talk_.Running(); }
-  void ToggleTimer() override { talk_.Running() ? StopTimer() : StartTimer(); }
-  double BreathMs() override { return breathStart_ < 0 ? -1 : NowMs() - breathStart_; }
-  void ToggleBreath() override;
+  bool HasActionButton(Model m) override { return engine_.HasActionButton(m); }
+  bool HasPointerSpeed() override { return engine_.HasPointerSpeed(); }
+  bool HasPressure(Model m) override { return engine_.HasPressure(m); }
+  LPARAM RemoteButtons(Model m) override { return engine_.RemoteButtons(m); }
+  LPARAM RemoteSeen(Model m) override { return engine_.RemoteSeen(m); }
+  bool RemoteConnected(Model m) override { return engine_.RemoteConnected(m); }
+  std::wstring TimerLine() override { return engine_.TimerLine(); }
+  bool TimerRunning() override { return engine_.TimerRunning(); }
+  void ToggleTimer() override { engine_.ToggleTimer(); }
+  double BreathMs() override { return engine_.BreathMs(); }
+  void ToggleBreath() override { engine_.ToggleBreath(); }
   void ResetSettings(HWND owner) override;
   bool Autostart() override { return AutostartEnabled(); }
   void SetAutostartPref(bool on) override { SetAutostart(on); }
@@ -195,89 +120,17 @@ class App : public UiHost, public WinPlatform {
   void WarnOtherApp();
   void ShowMenu();
   void OnCommand(UINT id);
-  void ApplySettings();
-  Presenter::Config PresenterConfig(Model m) const;
-  bool AnyHeld() const { return r_[0].Held() || r_[1].Held(); }
-  Effect Desired() const;
-  void UpdateEffect();
-  void OnButtons(Remote& r, LPARAM mask);
-  void OnHold(Remote& r);
-  void OnHoldEnd(Remote& r);
-  void OnPresses(Remote& r, LPARAM mask, LPARAM old);
-  void ShowNav(Remote& r, LPARAM bits);
-  void Do(Remote& r, KeyAction a, Gesture g);
-  void OnMove(Remote& r, int dx, int dy);
-  void EndMove(Remote& r);
-  void SlideTurned();
-  bool Unfreeze();
-  void Freeze(Remote& r, Effect e);
-  void MotionEnded();
-  // What holding lightly / pressing hard shows: nothing while the real laser does it.
-  bool RealLaser(const Remote& r, int cid) const {
-    return r.model == SPOTLIGHT_2 && s_.physicalLaser && s_.laserKnown && s_.laserSrcCid == cid;
-  }
-  Effect LightEffect(const Remote& r) const {
-    return RealLaser(r, 0x00D8) ? Effect::None : r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light;
-  }
-  Effect HardEffect(const Remote& r) const { return RealLaser(r, 0x01A8) ? Effect::None : s_.keys[r.model].second; }
-  void CheckBattery(Remote& r);
-  void OnClock();
-  void UpdateTimerWindow();
-  void FlashClock(int ms, const std::wstring& text = L"");
-  void ArmLens();
-  void StartTimer();
-  void TimerStarted();
-  void StopTimer();
-  void OnTalkTick();
-  void OnBreathTick();
-  void StopBreath();
-  void OnSlideButton(bool next);
-  void Buzz(int pulses, uint8_t wave = kWaveSharp, Remote* only = nullptr);
   void OnRawInput(HRAWINPUT h);
   Source Classify(HANDLE dev);
-  void OnPointer(Source from, const PointerReport& m);
-  void OnKey(Source from, uint16_t vk, bool down);
-  void OnTimer(TimerId id);
-  void OnRemoteEvent(WPARAM w, LPARAM l);
-  Remote* Heard(Source from, bool pointer);
-  bool Sure(const Remote* r, Source from) const;
-  void ScreenChanges();
-  void MaybeNextSlide();
-  void OnRemoteMotion(Remote& r);
-  void Latch(Effect e);
-  void Haptic(Remote& r, uint8_t wf) {
-    if (s_.haptics != HapticMode::Off) r.p.PlayHaptic(wf);
-  }
-  void SendKeyTap(WORD vk) { os_.SendChord(vk); }
-
-  Platform& os_ = *this;
 
   HINSTANCE inst_ = nullptr;
   NOTIFYICONDATAW nid_{};
   UINT wmTaskbarCreated_ = 0;
   HICON trayIcon_ = nullptr, appIcon_ = nullptr;
   HDEVNOTIFY devNotify_ = nullptr;
-  Settings s_;
-  Remote r_[MODEL_COUNT] = {Remote(SPOTLIGHT_2), Remote(SPOTLIGHT_1)};
-
-  TalkTimer talk_;
-  int talkShown_ = 0;         // minute shown in the tray
-  double breathStart_ = -1, breathEnd_ = -1e9;
-  Breath::Phase breathPhase_ = Breath::Done;
-  double flashUntil_ = 0;      // the clock is large and blinks
-  std::wstring flashText_;     // ... showing this, if it would not show the time left
-  int alarmSet_ = -1, lastClock_ = 0;  // the alarm as last seen, and the minute of the last look
-  Effect frozen_ = Effect::None;       // stays on the screen after letting go
-  double buzzUntil_ = -1;     // vibration stays on in the remote for the pulses
-  int feltStrength_ = -1;     // vibration strength the remote last demonstrated
-  double screenChanged_ = -1e9;  // when a key or click last changed what is on the screen
-  int keyLogs_ = 0;
-  bool oneFromMotion_ = false;  // Spotlight 1: see the hold as pointer motion (until restart)
-  Effect latched_ = Effect::None;  // switched on, stays without holding a button
-  Effect previewEffect_ = Effect::None;
-  Effect shown_ = Effect::None;
-  bool shownFromRemote_ = false;
-  double lastEffectEnd_ = -1e9;
+  Presenter p_[MODEL_COUNT] = {Presenter(SPOTLIGHT_2), Presenter(SPOTLIGHT_1)};
+  Engine engine_{*this, p_[SPOTLIGHT_2], p_[SPOTLIGHT_1]};
+  Settings& s_ = engine_.Prefs();
   const wchar_t* otherApp_ = nullptr;
   bool otherAppWarned_ = false;
   HANDLE diagProcess_ = nullptr;
@@ -304,8 +157,7 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS*) {
 int App::Run(HINSTANCE inst, bool background, Effect demo) {
   inst_ = inst;
   s_.Load();
-  feltStrength_ = s_.hapticStrength;
-  talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
+  engine_.Start();
   const bool firstRun = !s_.welcomed;
 
   appIcon_ = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP));
@@ -347,34 +199,22 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
   filter.dbcc_classguid = kHidGuid;
   devNotify_ = RegisterDeviceNotificationW(hwnd_, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
 
-  for (Remote& r : r_) {
-    r.presses.fire = [this, &r](PressLogic::Button b, bool twice) {
-      static const Gesture gestures[][2] = {{G_TAP, G_TAP2}, {G_BACK, G_BACK2}, {G_NEXT, G_NEXT2}};
-      const Gesture g = gestures[b][twice ? 1 : 0];
-      KeyAction a = s_.keys[r.model].act[g];
-      if (a == KeyAction::Default) {  // taken over, so do what the remote would have done
-        a = g == G_TAP ? KeyAction::MouseClick : g == G_BACK ? KeyAction::PreviousSlide
-            : g == G_NEXT ? KeyAction::NextSlide : KeyAction::Nothing;
-      }
-      Do(r, a, g);
-    };
-  }
-
   overlay_.Start();
   overlay_.SetParams(OverlayParams::From(s_));
-  for (Remote& r : r_) {
-    r.p.Configure(PresenterConfig(r.model));
-    r.p.Start(hwnd_);
+  for (Model m : {SPOTLIGHT_2, SPOTLIGHT_1}) {
+    p_[m].Configure(engine_.PresenterConfig(m));
+    p_[m].Start(hwnd_);
   }
   timerWindow_.moved = [this](int x, int y) {
     s_.clockX = x;
     s_.clockY = y;
-    os_.StartTimer(TIMER_SAVE, 400);
+    engine_.SaveSoon();
   };
   AddTrayIcon();
-  ApplySettings();  // also starts what depends on the time: alarm, clock
+  engine_.ApplySettings();  // also starts what depends on the time: alarm, clock
 
   otherApp_ = OtherRemoteApp();
+  engine_.SetOtherApp(otherApp_);
   Log("app: other programs for the remote: %s", otherApp_ ? Narrow(otherApp_).c_str() : "none");
   SetTimer(hwnd_, TIMER_OTHER_APPS, 30000, nullptr);
 
@@ -395,7 +235,7 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
   if (otherApp_) WarnOtherApp();
 
   if (demo != Effect::None) {  // developer aid: --demo=<effect> shows it for 5 seconds
-    Latch(demo);
+    engine_.Latch(demo);
     demo_ = demo;
     SetTimer(hwnd_, TIMER_DEMO, 5000, nullptr);
   }
@@ -408,11 +248,11 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
   }
 
   CloseSettingsWindow();
-  for (Remote& r : r_) EndMove(r);
+  engine_.Shutdown();
   timerWindow_.Hide();
   syscursor::Restore();
   pointerspeed::Release();
-  for (Remote& r : r_) r.p.Stop();
+  for (Presenter& p : p_) p.Stop();
   overlay_.Stop();
   Shell_NotifyIconW(NIM_DELETE, &nid_);
   if (devNotify_) UnregisterDeviceNotification(devNotify_);
@@ -436,7 +276,7 @@ void App::AddTrayIcon() {
 }
 
 void App::UpdateTray() {
-  std::wstring tip = L"Freelight — " + (talk_.Running() ? TimerLine() + L" · " : L"") + StatusLine();
+  std::wstring tip = L"Freelight — " + (TimerRunning() ? TimerLine() + L" · " : L"") + StatusLine();
   wcsncpy_s(nid_.szTip, tip.c_str(), _TRUNCATE);
   nid_.uFlags = NIF_TIP | NIF_SHOWTIP;
   Shell_NotifyIconW(NIM_MODIFY, &nid_);
@@ -462,115 +302,9 @@ void App::WarnOtherApp() {
              L"Symbol neben der Uhr oder deinstalliere es."));
 }
 
-std::wstring App::StatusLine() {
-  if (r_[0].p.Paused()) return Tr(L"Paused: diagnostics window is open", L"Pausiert: Diagnosefenster ist offen");
-  const bool both = r_[0].p.Connected() && r_[1].p.Connected();
-  std::wstring t;
-  for (const Remote& r : r_) {
-    if (!r.p.Connected()) continue;
-    if (!t.empty()) t += L" · ";
-    t += r.model == SPOTLIGHT_1 ? L"Spotlight 1" : r.p.DeviceName();
-    if (!both) t += r.p.Transport() == 2 ? L" · Bluetooth" : Tr(L" · USB receiver", L" · USB-Empfänger");
-    const int b = r.p.Battery();
-    if (b < 0) {  // the Spotlight 1 does not know its level while it charges
-      if (r.p.Charging()) t += both ? Tr(L" (charging)", L" (lädt)") : Tr(L" · charging", L" · lädt");
-      continue;
-    }
-    t += both ? L" (" : L" · ";
-    t += Tr(L"battery ", L"Akku ") + std::to_wstring(b) + Tr(L"%", L" %");
-    if (r.p.Charging()) t += Tr(L", charging", L", lädt");
-    if (both) t += L")";
-  }
-  if (t.empty())
-    return Tr(L"Looking for your Spotlight… press a button on it",
-              L"Suche deinen Spotlight … drück eine Taste daran");
-  if (otherApp_) t += std::wstring(L" · ") + otherApp_ + Tr(L" is running", L" stört");
-  if (s_.paused) t += Tr(L" · effects paused", L" · Effekte pausiert");
-  return t;
-}
-
-int App::StatusLevel() {
-  if (!r_[0].p.Connected() && !r_[1].p.Connected()) return 0;
-  return otherApp_ || s_.paused ? 2 : 1;
-}
-
-Presenter::Config App::PresenterConfig(Model m) const {
-  const KeyPrefs& k = s_.keys[m];
-  Presenter::Config c;
-  c.divertSoft = !s_.paused;
-  c.divertHard = !s_.paused;
-  if (!s_.paused) {
-    const auto set = [&k](Gesture g) { return k.act[g] != KeyAction::Default; };
-    c.divertAction = set(G_ACTION2);
-    c.divertTap = set(G_TAP) || set(G_TAP2) || s_.freeze;  // a tap ends a frozen effect
-    if (set(G_BACK) || set(G_BACK2)) c.divertKeys.insert(hidpp::CID_BACK);
-    if (set(G_BACK_HOLD)) c.divertKeys.insert(hidpp::CID_BACK_HOLD);
-    if (set(G_NEXT) || set(G_NEXT2)) c.divertKeys.insert(hidpp::CID_NEXT);
-    if (set(G_NEXT_HOLD)) c.divertKeys.insert(hidpp::CID_NEXT_HOLD);
-    if (set(G_ACTION)) c.divertKeys.insert(hidpp::CID_LASER_SHORT);
-    if (IsMove(k.act[G_BACK_HOLD])) c.moveKeys.insert(hidpp::CID_BACK_HOLD);
-    if (IsMove(k.act[G_NEXT_HOLD])) c.moveKeys.insert(hidpp::CID_NEXT_HOLD);
-  }
-  if (m == SPOTLIGHT_2) {
-    c.laserOn = s_.physicalLaser && s_.laserKnown;
-    c.laserSrc = uint16_t(s_.laserSrcCid);
-    c.laserDst = uint16_t(s_.laserDstCid);
-    c.hardCid = uint16_t(s_.hardCid);
-  } else {
-    c.holdFromMotion = oneFromMotion_;
-  }
-  // "Never" is about presses: the timer and the breathing exercise need the vibration.
-  c.hapticEnabled = s_.haptics != HapticMode::Off || s_.timerOn || talk_.Running() || breathStart_ >= 0 ||
-                    NowMs() < buzzUntil_;
-  c.hapticLevel = m == SPOTLIGHT_2 ? 100 : s_.hapticStrength;  // that one is weak enough as it is
-  c.pointerSpeed = s_.pointerSpeed;
-  c.pressure = s_.pressure;
-  c.lightFromMotion = s_.lightFromMotion;
-  return c;
-}
-
-void App::ApplySettings() {
-  s_.Sanitize();
-  os_.SetLook(s_);
-  if (s_.paused) {  // pausing ends an effect that was switched on
-    latched_ = Effect::None;
-    for (Remote& r : r_) EndMove(r);
-  }
-  if (s_.paused || !s_.freeze) frozen_ = Effect::None;
-  if (s_.alarmAt != alarmSet_) {
-    alarmSet_ = s_.alarmAt;
-    lastClock_ = os_.LocalMinutes();
-    if (alarmSet_ >= 0) os_.StartTimer(TIMER_CLOCK, 5000);
-    else os_.StopTimer(TIMER_CLOCK);
-  }
-  if (s_.ownScreen == 2) os_.StartTimer(TIMER_SCREEN, 1000);
-  else os_.StopTimer(TIMER_SCREEN);
-  UpdateTimerWindow();
-  for (Remote& r : r_) CheckBattery(r);
-  // Another hold effect stays only while a button still leads there and back.
-  for (Remote& r : r_) {
-    bool reachable = false;
-    for (KeyAction a : s_.keys[r.model].act) reachable |= HoldEffect(a) == r.holdFx;
-    const Effect light = s_.keys[r.model].light;
-    if (s_.paused || !reachable || light != r.usual) r.holdFx = Effect::None;
-    r.usual = light;
-  }
-  talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
-  if (!s_.timerOn) talk_.Forget();
-  if (s_.hapticStrength != feltStrength_) os_.StartTimer(TIMER_FEEL, 400);  // let it be felt
-  for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
-  UpdateEffect();
-  os_.StatusChanged();
-}
-
-void App::PrefsChanged() {
-  ApplySettings();
-  os_.StartTimer(TIMER_SAVE, 400);
-}
-
 void App::TryEffect(Effect e) {
   if (e == Effect::None) return;
-  Latch(e);
+  engine_.Latch(e);
 }
 
 void App::OpenDiagnostics() {
@@ -585,481 +319,6 @@ void App::OpenDiagnostics() {
     CloseHandle(pi.hThread);
     diagProcess_ = pi.hProcess;
     SetTimer(hwnd_, TIMER_DIAG, 1000, nullptr);
-  }
-}
-
-// -------------------------------------------------------------------------- effects
-Effect App::Desired() const {
-  if (s_.paused) return Effect::None;
-  const double now = NowMs();
-  bool held = false;
-  for (const Remote& r : r_) {
-    Effect e;
-    if (r.buttons & BTN_HARD) {
-      e = HardEffect(r);
-    } else if ((r.buttons & BTN_SOFT) || r.MotionLight()) {
-      // Letting go of a hard press passes through the light press for a moment.
-      // Left to the remote, the light press only counts once motion arrives after that.
-      if (now < r.holdHardUntil || (!(r.buttons & BTN_SOFT) && r.motionUntil - 250 < r.hardUp + kLettingGo))
-        e = HardEffect(r);
-      else e = LightEffect(r);
-    } else if (now < r.motionUntil) {
-      e = LightEffect(r);  // HID++ not working: motion means pressed
-    } else {
-      continue;
-    }
-    held = true;
-    if (e != Effect::None) return e;
-  }
-  if (held) return Effect::None;
-  if (previewEffect_ != Effect::None) return previewEffect_;
-  if (frozen_ != Effect::None) return frozen_;
-  return latched_;
-}
-
-// Slide transitions can take a while: look again 0.3, 1 and 2.5 s after the last change.
-void App::ArmLens() {
-  if (shown_ != Effect::Magnifier) return;
-  const double since = NowMs() - screenChanged_;
-  for (double at : {300., 1000., 2500.})
-    if (since < at - 5) {
-      os_.StartTimer(TIMER_LENS, int(at - since) + 5);
-      return;
-    }
-}
-
-void App::UpdateEffect() {
-  MotionEnded();
-  if (AnyHeld() && !s_.paused) os_.HoldPointerSpeed(s_.pointerSpeed);
-  else os_.ReleasePointerSpeed();
-  const Effect e = Desired();
-  if (e == shown_) return;
-  const bool previewing = previewEffect_ != Effect::None && e == previewEffect_ && !AnyHeld();
-  const bool fromRemote = !previewing && (latched_ == Effect::None || AnyHeld());
-  if (shown_ == Effect::None && e != Effect::None && fromRemote && s_.recenter &&
-      NowMs() - lastEffectEnd_ > 3000 && e != Effect::Draw)
-    os_.Recenter();
-  shown_ = e;
-  ArmLens();  // switched on in the middle of a slide transition?
-  shownFromRemote_ = fromRemote;
-  os_.SetEffect(e);
-  if (e == Effect::None) {
-    os_.HideCursor(false);
-    lastEffectEnd_ = NowMs();
-  } else if (s_.hideCursor && !previewing) {
-    os_.HideCursor(true);
-  } else {
-    os_.HideCursor(false);
-  }
-}
-
-// Ends an effect that stayed after letting go. False if there was none.
-bool App::Unfreeze() {
-  if (!s_.freeze) return false;
-  const bool was = frozen_ != Effect::None;
-  frozen_ = Effect::None;
-  // A hold that is only seen as motion counts for another moment after it has ended. (If it
-  // really goes on, the next few reports bring it back.)
-  for (Remote& r : r_)
-    if (!(r.buttons & (BTN_SOFT | BTN_HARD))) r.motionUntil = 0, r.motionBurst = 0;
-  UpdateEffect();
-  return was;
-}
-
-// The highlight button was let go: this effect stays, if that is wanted.
-void App::Freeze(Remote&, Effect e) {
-  if (!s_.freeze || s_.paused || e == Effect::None) return;
-  frozen_ = e == Effect::Draw ? Effect::None : e;
-}
-
-// A hold seen only as motion is over once the motion has stopped for a moment.
-void App::MotionEnded() {
-  for (Remote& r : r_) {
-    if (r.motionUntil == 0 || NowMs() < r.motionUntil) continue;
-    const double last = r.motionUntil - 250;
-    if (last - r.heldSince >= 300)
-      Log("app: Spotlight %d moved the pointer by %d in %.0f ms", r.model == SPOTLIGHT_1 ? 1 : 2, r.heldPath, last - r.heldSince);
-    r.motionUntil = 0;
-    // Not after a short tap, and not after a hard press: that left its own effect.
-    // And only a hold that was really seen, not the guess for a remote that is not set up yet.
-    if (r.p.Connected() && r.p.LightFromMotion() && last - r.heldSince >= 300 && last >= r.hardUp + kLettingGo)
-      Freeze(r, LightEffect(r));
-  }
-}
-
-void App::Latch(Effect e) {
-  frozen_ = Effect::None;
-  latched_ = (latched_ == e) ? Effect::None : e;
-  if (latched_ != Effect::None)
-    os_.Toast(std::wstring(EffectName(latched_)) + Tr(L"  —  Esc to stop", L"  –  Esc beendet"));
-  UpdateEffect();
-}
-
-// The highlight button starts being held (reported by the remote, or seen as motion).
-void App::OnHold(Remote& r) {
-  r.heldSince = NowMs();
-  r.heldMotion = r.heldPath = 0;
-  StopBreath();
-  if (r.batteryBuzz) {
-    r.batteryBuzz = false;
-    Buzz(3, kWaveSharp, &r);
-  }
-  latched_ = Effect::None;  // the remote takes over from Settings
-  if (s_.haptics == HapticMode::EveryPress) Haptic(r, kWaveSubtle);
-}
-
-void App::OnHoldEnd(Remote& r) {
-  if (r.model != SPOTLIGHT_1 || r.p.LightFromMotion()) return;
-  Log("app: Spotlight 1 moved the pointer by %d in %.0f ms", r.heldPath, NowMs() - r.heldSince);
-  // Taking the hold over is only fine while the remote still moves the pointer. If it does
-  // not, leave the hold to the remote from now on and see it as pointer motion.
-  if (NowMs() - r.heldSince > 700) {
-    Log("app: Spotlight 1 held for %.0f ms, %d pointer reports", NowMs() - r.heldSince, r.heldMotion);
-    if (r.heldMotion > 0) {
-      r.movedInHold = true;
-    } else if (!r.movedInHold && ++r.stillHolds >= 3 && !oneFromMotion_) {
-      Log("app: it does not move the pointer that way; leaving the hold to the remote");
-      oneFromMotion_ = true;
-      ApplySettings();
-    }
-  }
-}
-
-void App::OnButtons(Remote& r, LPARAM mask) {
-  const LPARAM old = r.buttons, down = mask & ~old, up = old & ~mask;
-  r.buttons = mask;
-  r.seen |= mask;
-  os_.LiveChanged();
-  r.lastButtonChange = NowMs();
-  const bool motionMode = r.p.LightFromMotion();
-  if (!motionMode) r.motionUntil = 0;  // HID++ reports the light press: motion means nothing
-  const LPARAM highlight = BTN_SOFT | BTN_HARD;
-  // Letting go of a hard press passes through the light press for a moment;
-  // keep the hard-press effect briefly so that does not flash the other effect.
-  if ((up & BTN_HARD) && (mask & BTN_SOFT)) {
-    r.holdHardUntil = NowMs() + 170;
-    os_.StartTimer(TIMER_HOLD, 180);
-  } else if ((up & BTN_HARD) && motionMode) {
-    // Whether the button is still held lightly only shows in the pointer motion that
-    // follows, so keep the hard-press effect a little longer.
-    r.holdHardUntil = NowMs() + 300;
-    os_.StartTimer(TIMER_HOLD, 310);
-  }
-  if (up & BTN_HARD) {
-    r.hardUp = NowMs();
-    Freeze(r, HardEffect(r));
-  } else if ((up & BTN_SOFT) && !(mask & highlight) && NowMs() - r.heldSince >= 300 && NowMs() - r.hardUp > kLettingGo) {
-    Freeze(r, LightEffect(r));
-  }
-  if (down & BTN_HARD) {
-    r.holdHardUntil = 0;
-    latched_ = Effect::None;
-    Haptic(r, kWaveSharp);
-  } else if ((down & BTN_SOFT) && !(old & highlight)) {
-    OnHold(r);
-  }
-  if ((up & BTN_SOFT) && !(mask & highlight)) OnHoldEnd(r);
-  OnPresses(r, mask, old);
-  UpdateEffect();
-}
-
-void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
-  const KeyPrefs& k = s_.keys[r.model];
-  const LPARAM down = mask & ~old, holds = BTN_BACK_HOLD | BTN_NEXT_HOLD;
-  if (old & ~mask & holds) EndMove(r);
-  if (s_.paused) {  // the remote is just being told to do everything by itself again
-    r.presses.Drop();
-    return;
-  }
-  if (down & ~LPARAM(BTN_SOFT | BTN_HARD)) ShowNav(r, down & ~LPARAM(BTN_SOFT | BTN_HARD));
-  double wait = 0;
-  auto press = [&](PressLogic::Button b, Gesture one, Gesture two, KeyAction slide) {
-    const bool pages = b != PressLogic::Highlight && (k.act[one] == KeyAction::Default || k.act[one] == slide);
-    const KeyAction t = k.act[two];
-    const bool absolute = t == KeyAction::FirstSlide || t == KeyAction::LastSlide ||
-                          t == KeyAction::StartShow || t == KeyAction::EndShow;
-    wait = std::max(wait, r.presses.Press(b, t != KeyAction::Default, pages && absolute, NowMs()));
-  };
-  if ((down & (BTN_TAP | BTN_DOUBLETAP)) && Unfreeze()) {  // this press was only for that
-    r.presses.Drop();
-    r.swallowTaps = NowMs() + PressLogic::Window(PressLogic::Highlight);
-  }
-  if ((down & BTN_TAP) && s_.freeze && r.p.LightFromMotion()) r.motionUntil = 0, r.motionBurst = 0;  // it was no hold
-  const bool taps = NowMs() >= r.swallowTaps;
-  if (taps && (down & BTN_TAP)) press(PressLogic::Highlight, G_TAP, G_TAP2, KeyAction::Default);
-  if (down & BTN_BACK) press(PressLogic::Back, G_BACK, G_BACK2, KeyAction::PreviousSlide);
-  if (down & BTN_NEXT) press(PressLogic::Next, G_NEXT, G_NEXT2, KeyAction::NextSlide);
-  if (wait > 0) os_.StartTimer(TIMER_NAV, 20);  // both remotes share it: look often
-  if (taps && (down & BTN_DOUBLETAP)) r.presses.Twice(PressLogic::Highlight, k.act[G_TAP2] != KeyAction::Default);
-  // Holding, or another button: no second press will follow the last one.
-  if (down & (BTN_ACTION | BTN_ACTION_SHORT | holds | BTN_SOFT | BTN_HARD)) r.presses.Flush();
-  if (down & BTN_ACTION_SHORT) Do(r, k.act[G_ACTION], G_ACTION);
-  if (down & BTN_ACTION) Do(r, k.act[G_ACTION2], G_ACTION2);
-  if (down & holds) {
-    const Gesture g = (down & BTN_BACK_HOLD) ? G_BACK_HOLD : G_NEXT_HOLD;
-    const KeyAction a = k.act[g];
-    const bool pages = a == KeyAction::PageBack || a == KeyAction::PageForward;
-    r.repeat = pages || a == KeyAction::VolumeUp || a == KeyAction::VolumeDown ? a : KeyAction::Default;
-    r.repeats = 0;
-    if (r.repeat != KeyAction::Default) os_.StartTimer(TIMER_REPEAT, 160);  // while held
-    if (IsMove(a)) {
-      EndMove(r);
-      r.move = a;
-      Haptic(r, kWaveSubtle);
-    } else {
-      Do(r, a, g);
-    }
-  }
-}
-
-// Back or next is held and the remote moves (up and left are negative, as for a mouse).
-void App::OnMove(Remote& r, int dx, int dy) {
-  if (r.move == KeyAction::Default || s_.paused) return;
-  ++r.moves;
-  r.movedX += dx;
-  r.movedY += dy;
-  r.moveX += dx;
-  r.moveY += dy;
-  if (r.move == KeyAction::MovePan) {
-    if (!r.dragging) {
-      if (std::abs(r.moveX) + std::abs(r.moveY) < kPanStart) return;  // a steady hand is no pan
-      if (os_.CanPan()) {
-        r.dragging = true;
-        os_.MouseButton(true);
-      }
-    }
-    os_.MouseMove(r.moveX, r.moveY);
-    r.moveX = r.moveY = 0;
-    // Should the end of the hold ever get lost, the mouse button must not stay down.
-    os_.StartTimer(TIMER_MOVE, 3000);
-    return;
-  }
-  const int step = r.move == KeyAction::MoveScroll ? kScrollStep : kVolumeStep;
-  for (; std::abs(r.moveY) >= step; r.moveY -= r.moveY > 0 ? step : -step) {
-    const bool up = r.moveY < 0;
-    if (r.move == KeyAction::MoveScroll) os_.MouseWheel(up ? 1 : -1);
-    else SendKeyTap(up ? VK_VOLUME_UP : VK_VOLUME_DOWN);
-  }
-}
-
-void App::EndMove(Remote& r) {
-  if (r.dragging) os_.MouseButton(false);
-  if (r.move != KeyAction::Default)
-    Log("app: held and moved by %d, %d in %d reports", r.movedX, r.movedY, r.moves);
-  r.dragging = false;
-  r.move = KeyAction::Default;
-  r.moveX = r.moveY = r.movedX = r.movedY = r.moves = 0;
-}
-
-// The remote has turned the slide.
-void App::SlideTurned() {
-  Unfreeze();
-  if (s_.centerOnSlide && !AnyHeld() && os_.PresentationRunning()) os_.Recenter();
-}
-
-// Every press of a slide button, taken over or not: the talk goes on.
-void App::OnSlideButton(bool next) {
-  StopBreath();
-  if (next && s_.timerOn && talk_.Next(NowMs(), os_.PresentationRunning())) TimerStarted();
-}
-
-// ... and it lights up in Settings for a moment (a short press is over in 45 ms).
-void App::ShowNav(Remote& r, LPARAM bits) {
-  OnSlideButton((bits & BTN_NEXT) != 0);
-  if (r.batteryBuzz) {  // after the timer has started: more important than its short pulse
-    r.batteryBuzz = false;
-    Buzz(3, kWaveSharp, &r);
-  }
-  r.navLit = bits;
-  r.navUntil = NowMs() + 250;
-  r.seen |= bits;
-  os_.LiveChanged();
-  os_.StartTimer(TIMER_NAV_LIT, 260);
-}
-
-// ------------------------------------------------------------- timer, breathing
-void App::StartTimer() {
-  talk_.Start(NowMs(), os_.PresentationRunning());
-  TimerStarted();
-}
-
-void App::TimerStarted() {
-  Log("app: timer started, %d min", s_.talkMinutes);
-  os_.StartTimer(TIMER_TALK, 500);
-  ApplySettings();
-  Buzz(1, kWaveSubtle);
-}
-
-void App::StopTimer() {
-  talk_.Stop();
-  ApplySettings();
-}
-
-std::wstring App::TimerLine() {
-  if (!talk_.Running())
-    return s_.timerOn ? Tr(L"Waiting for the first Next", L"Wartet auf das erste „Weiter“")
-                      : Tr(L"Not running", L"Läuft gerade nicht");
-  const double left = talk_.Left(NowMs());
-  const int sec = left >= 0 ? int((left + 999) / 1000) : int(-left / 1000);
-  wchar_t t[16];
-  swprintf(t, 16, L"%d:%02d", sec / 60, sec % 60);
-  return left >= 0 ? Tr(L"", L"Noch ") + std::wstring(t) + Tr(L" left", L"")
-                   : std::wstring(t) + Tr(L" over time", L" über der Zeit");
-}
-
-void App::OnTalkTick() {
-  const TalkTimer::Alert a = talk_.Tick(NowMs(), os_.PresentationRunning());
-  UpdateTimerWindow();
-  if (!talk_.Busy()) os_.StopTimer(TIMER_TALK);
-  if (a == TalkTimer::Gone) {
-    Log("app: timer stopped, the presentation is over");
-    ApplySettings();
-  }
-  if (!talk_.Running()) return;
-  if (a != TalkTimer::None) {
-    Log("app: timer %s", a == TalkTimer::End ? "is over" : "reminder");
-    StopBreath();
-    Buzz(a == TalkTimer::End ? 4 : 2);
-    if (a == TalkTimer::End) FlashClock(10000, L"0:00");
-    else FlashClock(4000);
-  }
-  os_.LiveChanged();
-  const int minute = int(talk_.Left(NowMs()) / 60000);
-  if (minute != talkShown_) {
-    talkShown_ = minute;
-    os_.StatusChanged();
-  }
-}
-
-void App::ToggleBreath() {
-  if (breathStart_ >= 0) {
-    StopBreath();
-    return;
-  }
-  breathStart_ = NowMs();
-  breathPhase_ = Breath::Ready;
-  os_.StartTimer(TIMER_BREATH, 33);
-  ApplySettings();
-}
-
-void App::StopBreath() {
-  if (breathStart_ < 0) return;
-  breathStart_ = -1;
-  breathEnd_ = NowMs();
-  for (Remote& r : r_) r.p.StopAlarm();
-  os_.StopTimer(TIMER_BREATH);
-  ApplySettings();
-}
-
-void App::OnBreathTick() {
-  if (breathStart_ < 0) return;
-  const Breath::Phase p = Breath::At(NowMs() - breathStart_).phase;
-  if (p != breathPhase_) {
-    breathPhase_ = p;
-    if (p == Breath::In) Buzz(2);
-    if (p == Breath::Out) Buzz(1);
-    if (p == Breath::Done) {
-      Buzz(1, kWaveSubtle);
-      breathStart_ = -1;
-      os_.StopTimer(TIMER_BREATH);
-      ApplySettings();
-      return;
-    }
-  }
-  os_.LiveChanged();
-}
-
-// Once per charge: a message now, and three pulses when the remote is next in the hand.
-void App::CheckBattery(Remote& r) {
-  const int b = r.p.Battery();
-  if (!r.p.Connected()) return;
-  if (r.p.Charging() || b > 25) {
-    r.batteryLow = r.batteryBuzz = false;
-  } else if (b >= 0 && b < 15 && s_.batteryAlarm && !r.batteryLow) {
-    r.batteryLow = r.batteryBuzz = true;
-    const std::wstring name = r.model == SPOTLIGHT_1 ? L"Spotlight 1" : L"Spotlight 2";
-    Log("app: battery of the %s is low (%d%%)", Narrow(name).c_str(), b);
-    os_.Notify((name + Tr(L": battery low", L": Akku fast leer")).c_str(),
-            (Tr(L"Only ", L"Noch ") + std::to_wstring(b) +
-             Tr(L"% left. Please charge it soon.", L" %. Bitte bald aufladen.")).c_str());
-  }
-  if (!s_.batteryAlarm) r.batteryBuzz = false;
-}
-
-void App::OnClock() {
-  const int now = os_.LocalMinutes();
-  const bool due = ClockReached(lastClock_, now, s_.alarmAt);
-  lastClock_ = now;
-  if (!due) return;
-  Log("app: alarm at %02d:%02d", s_.alarmAt / 60, s_.alarmAt % 60);
-  wchar_t at[16];
-  swprintf(at, 16, L"%d:%02d", s_.alarmAt / 60, s_.alarmAt % 60);
-  FlashClock(10000, at);
-  if (!os_.PresentationRunning())
-    os_.Notify((std::wstring(Tr(L"It is ", L"Es ist ")) + at + Tr(L"", L" Uhr")).c_str(),
-            Tr(L"The alarm you set in Freelight.", L"Dein Alarm aus Freelight."));
-  s_.alarmAt = -1;  // once
-  StopBreath();
-  Buzz(4);
-  PrefsChanged();
-}
-
-// The Spotlight 2 only vibrates softly, so what matters is also hard to miss on the presenter's
-// own screen: the clock is twice as large for a while and blinks once a second.
-void App::FlashClock(int ms, const std::wstring& text) {
-  flashUntil_ = NowMs() + ms;
-  flashText_ = text;
-  os_.StartTimer(TIMER_FLASH, 500);
-  UpdateTimerWindow();
-}
-
-// What the clock shows. Where, and whether at all, is up to the platform.
-void App::UpdateTimerWindow() {
-  ClockView v;
-  v.x = s_.clockX;
-  v.y = s_.clockY;
-  std::wstring& text = v.text;
-  ClockLook& look = v.look;
-  if (s_.ownScreen == 1 && talk_.Running()) {
-    const double left = talk_.Left(NowMs());
-    const int sec = left >= 0 ? int((left + 999) / 1000) : int(-left / 1000);
-    wchar_t t[24];
-    swprintf(t, 24, L"%ls%d:%02d", left < 0 ? L"+" : L"", sec / 60, sec % 60);
-    text = t;
-    const int soon = std::max(s_.remind1, s_.remind2);
-    look = left < 0 ? ClockLook::Over : left <= soon * 60000. ? ClockLook::Soon : ClockLook::Plain;
-  } else if (s_.ownScreen == 2) {
-    const int now = os_.LocalMinutes();
-    wchar_t t[16];
-    swprintf(t, 16, L"%d:%02d", now / 60, now % 60);
-    text = t;
-  }
-  const bool flash = NowMs() < flashUntil_ && s_.ownScreen != 0;
-  if (flash) {
-    if (!flashText_.empty() && !(s_.ownScreen == 1 && talk_.Running())) {
-      text = flashText_;
-      look = ClockLook::Over;
-    }
-    if (os_.AnimationsOn() && int((flashUntil_ - NowMs()) / 500) % 2)
-      look = look == ClockLook::Over ? ClockLook::Flash : ClockLook::Plain;
-  }
-  if (text.empty()) return os_.HideClock();
-  v.big = flash;
-  os_.ShowClock(v);
-}
-
-// Vibrates in every connected remote, whichever is in the hand, or only in one.
-void App::Buzz(int pulses, uint8_t wave, Remote* only) {
-  if (s_.haptics == HapticMode::Off) {
-    const int ms = pulses * 1000 + 4000;  // resting remotes take a moment
-    buzzUntil_ = NowMs() + ms;
-    for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
-    os_.StartTimer(TIMER_BUZZ_END, ms + 50);
-  }
-  for (Remote& r : r_) {
-    if (!r.p.Connected() || (only && only != &r)) continue;
-    if (wave == kWaveSubtle) r.p.PlayHaptic(wave);
-    else r.p.PlayAlarm(pulses, pulses >= 4);  // four pulses: time is up
   }
 }
 
@@ -1080,76 +339,7 @@ void App::ResetSettings(HWND owner) {
   c.nDefaultButton = IDCANCEL;
   int pressed = 0;
   if (FAILED(TaskDialogIndirect(&c, &pressed, nullptr, nullptr)) || pressed != IDYES) return;
-  Settings d;
-  d.welcomed = true;  // not settings: what the window showed last
-  d.pane = s_.pane;
-  d.model = s_.model;
-  s_ = d;
-  for (Remote& r : r_) r.holdFx = Effect::None;
-  if (talk_.Running()) StopTimer();
-  Log("app: factory settings restored");
-  PrefsChanged();
-}
-
-void App::Do(Remote& r, KeyAction a, Gesture g) {
-  const bool everyday = a == KeyAction::Default || a == KeyAction::Nothing || a == KeyAction::MouseClick ||
-                        a == KeyAction::PreviousSlide || a == KeyAction::NextSlide ||
-                        a == KeyAction::VolumeUp || a == KeyAction::VolumeDown ||
-                        a == KeyAction::PageBack || a == KeyAction::PageForward;
-  if (!everyday) Haptic(r, kWaveSubtle);
-  // The remote only moves the pointer while the highlight button is held, so an effect that
-  // stays on by itself would just stand still. Instead, choose what holding shows.
-  const Effect fx = HoldEffect(a);
-  if (fx != Effect::None) {
-    const Effect light = s_.keys[r.model].light;
-    r.holdFx = r.holdFx == fx || light == fx ? Effect::None : fx;
-    os_.Toast(EffectName(r.holdFx != Effect::None ? r.holdFx : light));
-    UpdateEffect();
-    return;
-  }
-  switch (a) {
-    case KeyAction::MouseClick: os_.MouseClick(); break;
-    case KeyAction::PageBack:
-    case KeyAction::PreviousSlide: SendKeyTap(VK_LEFT); SlideTurned(); break;
-    case KeyAction::PageForward:
-    case KeyAction::NextSlide: SendKeyTap(VK_RIGHT); SlideTurned(); break;
-    case KeyAction::FirstSlide: SendKeyTap(VK_HOME); SlideTurned(); break;
-    case KeyAction::LastSlide: SendKeyTap(VK_END); SlideTurned(); break;
-    case KeyAction::Custom: {
-      const uint16_t chord = s_.keys[r.model].chord[g];
-      os_.SendChord(chord);
-      if ((chord >= VK_PRIOR && chord <= VK_DOWN) || chord == VK_SPACE || chord == VK_RETURN) SlideTurned();
-      break;
-    }
-    case KeyAction::StartShow: SendKeyTap(VK_F5); break;
-    case KeyAction::ContinueShow: os_.SendChord(CHORD_SHIFT | VK_F5); break;
-    case KeyAction::EndShow: SendKeyTap(VK_ESCAPE); break;
-    case KeyAction::BlackScreen: SendKeyTap('B'); break;
-    case KeyAction::WhiteScreen: SendKeyTap('W'); break;
-    case KeyAction::VolumeUp: SendKeyTap(VK_VOLUME_UP); break;
-    case KeyAction::VolumeDown: SendKeyTap(VK_VOLUME_DOWN); break;
-    case KeyAction::Mute: SendKeyTap(VK_VOLUME_MUTE); break;
-    case KeyAction::PlayPause: SendKeyTap(VK_MEDIA_PLAY_PAUSE); break;
-    case KeyAction::ClearDrawing: os_.ClearInk(); break;
-    case KeyAction::RestartTimer: StartTimer(); break;
-    case KeyAction::Breathe:
-      if (NowMs() - breathEnd_ > 900) ToggleBreath();  // else this very press has just ended it
-      break;
-    case KeyAction::NextEffect: {
-      static const Effect order[] = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
-                                     Effect::Laser, Effect::Draw};
-      Effect& light = s_.keys[r.model].light;
-      int i = 0;
-      for (int k = 0; k < 5; ++k)
-        if (order[k] == (r.holdFx != Effect::None ? r.holdFx : light)) i = k;
-      r.holdFx = Effect::None;
-      light = order[(i + 1) % 5];
-      os_.Toast(EffectName(light));
-      PrefsChanged();
-      break;
-    }
-    default: break;
-  }
+  engine_.ResetToDefaults();
 }
 
 Source App::Classify(HANDLE dev) {
@@ -1172,49 +362,6 @@ Source App::Classify(HANDLE dev) {
   return kind;
 }
 
-void App::OnRemoteMotion(Remote& r) {
-  const double now = NowMs();
-  if (now - r.motionBurstStart > 200) {
-    r.motionBurstStart = now;
-    r.motionBurst = 0;
-  }
-  ++r.motionBurst;
-  ++r.heldMotion;
-  if (r.p.LightFromMotion()) {
-    // The light press is left to the remote (taking it over stops the hard press from
-    // being reported), so the remote moving the pointer is how we know it is held.
-    const bool wasHeld = now < r.motionUntil;
-    if (!wasHeld && r.motionBurst < 3) return;  // ignore stray packets
-    r.motionUntil = now + 250;
-    os_.StartTimer(TIMER_MOTION, 40);
-    if (!wasHeld) {
-      r.seen |= BTN_SOFT;
-      if (!(r.buttons & BTN_HARD)) OnHold(r);
-      r.p.Activity();  // the remote is awake: a good moment to check its setup
-      os_.LiveChanged();
-    }
-    if (r.presses.Waiting() && now - r.heldSince > 250) r.presses.Flush();  // a hold, not a second tap
-    UpdateEffect();
-    return;
-  }
-  if (r.buttons & (BTN_SOFT | BTN_HARD)) return;  // HID++ is doing its job
-  if (now - r.lastButtonChange < 400) return;     // trailing motion after a release
-  if (r.motionBurst < 4) return;                  // ignore stray packets
-  // The remote moves the pointer but we got no button event: it is not
-  // configured (asleep, just reconnected, or HID++ unavailable). Fall back to
-  // "motion means pressed" and ask the presenter to set the device up again.
-  r.motionUntil = now + 250;
-  os_.StartTimer(TIMER_MOTION, 60);
-  if (r.p.Connected() && now - r.lastNudge > 2000) {
-    r.lastNudge = now;
-    r.p.Reconfigure();
-  } else if (!r.p.Connected() && now - r.lastNudge > 4000) {
-    r.lastNudge = now;
-    r.p.Rescan();
-  }
-  UpdateEffect();
-}
-
 void App::OnRawInput(HRAWINPUT h) {
   alignas(8) BYTE buf[512];
   UINT size = sizeof buf;
@@ -1230,108 +377,10 @@ void App::OnRawInput(HRAWINPUT h) {
     p.leftUp = (m.usButtonFlags & RI_MOUSE_LEFT_BUTTON_UP) != 0;
     p.wheel = (m.usButtonFlags & RI_MOUSE_WHEEL) != 0;
     p.noButtonFlags = m.usButtonFlags == 0;
-    OnPointer(from, p);
+    engine_.OnPointer(from, p);
   } else if (ri->header.dwType == RIM_TYPEKEYBOARD) {
     const RAWKEYBOARD& kb = ri->data.keyboard;
-    OnKey(from, kb.VKey, kb.Message == WM_KEYDOWN || kb.Message == WM_SYSKEYDOWN);
-  }
-}
-
-// The remote this input came from, or null.
-Remote* App::Heard(Source from, bool pointer) {
-  Remote* r = from == Source::Other ? nullptr : &r_[from == Source::Spotlight1 ? SPOTLIGHT_1 : SPOTLIGHT_2];
-  // Not connected, but something came from the remote or its receiver: the remote may just
-  // have woken up, so look for it now instead of at the next (much later) retry.
-  // A mouse on a shared receiver is no such sign, so look less often then.
-  const double patience = from == Source::SharedReceiver && pointer ? 15000 : 2000;
-  if (r && !r->p.Connected() && !r->p.Paused() && NowMs() - r->lastNudge > patience) {
-    r->lastNudge = NowMs();
-    r->p.Rescan();
-  }
-  return r;
-}
-
-// Behind a shared receiver keys and clicks could come from another device.
-bool App::Sure(const Remote* r, Source from) const {
-  return r && (from != Source::SharedReceiver || (r->p.Connected() && !r->p.ReceiverShared()));
-}
-
-// The magnifier shows a still picture: take new ones once the screen has changed.
-void App::ScreenChanges() {
-  screenChanged_ = NowMs();
-  ArmLens();
-}
-
-// Slides also move on with a click, Enter or the up and down keys. Elsewhere those mean
-// something else, so drawings only go away for them while a show is in front.
-void App::MaybeNextSlide() {
-  if (s_.clearInkOnSlide && os_.HasInk() && os_.ShowInFront()) os_.ClearInk();
-}
-
-void App::OnPointer(Source from, const PointerReport& m) {
-  Remote* r = Heard(from, true);
-  const bool sure = Sure(r, from);
-  if (m.leftUp || m.wheel) ScreenChanges();
-  if (m.leftUp) MaybeNextSlide();
-  if (!r) return;
-  if (m.leftDown && sure)
-    ShowNav(*r, BTN_TAP);  // its own click
-  const bool moved = m.dx || m.dy;
-  // With the light press left to the remote, every motion report counts (even one that
-  // did not move: the gyro is on, so the button is held), and so does motion through a
-  // receiver that only the presenter uses.
-  const bool motionMode = r->p.LightFromMotion();
-  if (moved || (motionMode && m.noButtonFlags)) {
-    r->heldPath += std::abs(m.dx) + std::abs(m.dy);
-    if (from != Source::SharedReceiver || (motionMode && !r->p.ReceiverShared())) OnRemoteMotion(*r);
-  }
-}
-
-void App::OnKey(Source from, uint16_t vk, bool down) {
-  Remote* r = Heard(from, false);
-  const bool sure = Sure(r, from);
-  if (!down) return;
-  if (r) {  // from the remote itself
-    if (keyLogs_ < 12) {
-      ++keyLogs_;
-      Log("app: Spotlight %d sent key %02X", r->model == SPOTLIGHT_1 ? 1 : 2, vk);
-    }
-    const bool turns = vk == VK_LEFT || vk == VK_PRIOR || vk == VK_RIGHT || vk == VK_NEXT;
-    if (sure && (vk == VK_LEFT || vk == VK_PRIOR)) ShowNav(*r, BTN_BACK);
-    if (sure && (vk == VK_RIGHT || vk == VK_NEXT)) ShowNav(*r, BTN_NEXT);
-    // Whoever sent it: the slides move on, and that is what the timer waits for.
-    if (!sure && (vk == VK_RIGHT || vk == VK_NEXT) && os_.PresentationRunning()) OnSlideButton(true);
-    if (turns && (sure || os_.ShowOpen())) SlideTurned();
-  }
-  switch (vk) {
-    case VK_ESCAPE:
-      Unfreeze();
-      if (latched_ != Effect::None) {
-        latched_ = Effect::None;
-        UpdateEffect();
-      }
-      if (os_.HasInk()) os_.ClearInk();
-      break;
-    case VK_LEFT:
-    case VK_RIGHT:
-    case VK_PRIOR:
-    case VK_NEXT:
-    case VK_SPACE:
-    case VK_HOME:
-    case VK_END:
-    case VK_F5:
-      ScreenChanges();
-      if (s_.clearInkOnSlide && os_.HasInk()) os_.ClearInk();
-      break;
-    case VK_RETURN:
-    case VK_UP:
-    case VK_DOWN:
-      MaybeNextSlide();
-      [[fallthrough]];
-    case 'B':
-    case 'W':
-      ScreenChanges();
-      break;
+    engine_.OnKey(from, kb.VKey, kb.Message == WM_KEYDOWN || kb.Message == WM_SYSKEYDOWN);
   }
 }
 
@@ -1348,7 +397,7 @@ void App::ShowMenu() {
       AppendMenuW(sub, MF_STRING | (e == current ? MF_CHECKED : 0), base + UINT(e), EffectName(e));
     return sub;
   };
-  const bool one = r_[SPOTLIGHT_1].p.Connected(), two = r_[SPOTLIGHT_2].p.Connected() || !one;
+  const bool one = p_[SPOTLIGHT_1].Connected(), two = p_[SPOTLIGHT_2].Connected() || !one;
   const std::wstring p1 = one && two ? L"Spotlight 1: " : L"", p2 = one && two ? L"Spotlight 2: " : L"";
   if (two) {
     AppendMenuW(m, MF_POPUP, UINT_PTR(effectMenu(ID_SOFT_BASE, s_.keys[SPOTLIGHT_2].light)),
@@ -1366,9 +415,9 @@ void App::ShowMenu() {
   AppendMenuW(m, MF_STRING | (overlay_.HasInk() ? 0 : MF_GRAYED), ID_CLEAR_INK,
               Tr(L"Clear drawing", L"Zeichnung löschen"));
   AppendMenuW(m, MF_STRING, ID_TIMER,
-              talk_.Running() ? (Tr(L"Stop the timer (", L"Timer stoppen (") + TimerLine() + L")").c_str()
+              TimerRunning() ? (Tr(L"Stop the timer (", L"Timer stoppen (") + TimerLine() + L")").c_str()
                               : Tr(L"Start the timer", L"Timer starten"));
-  AppendMenuW(m, MF_STRING | (breathStart_ >= 0 ? MF_CHECKED : 0), ID_BREATHE,
+  AppendMenuW(m, MF_STRING | (BreathMs() >= 0 ? MF_CHECKED : 0), ID_BREATHE,
               Tr(L"Breathing exercise", L"Durchatmen"));
   AppendMenuW(m, MF_STRING | (s_.paused ? MF_CHECKED : 0), ID_PAUSE,
               Tr(L"Pause effects", L"Effekte pausieren"));
@@ -1419,9 +468,7 @@ void App::OnCommand(UINT id) {
       ToggleBreath();
       break;
     case ID_PAUSE:
-      s_.paused = !s_.paused;
-      latched_ = Effect::None;
-      PrefsChanged();
+      engine_.TogglePause();
       break;
     case ID_SETTINGS:
       ShowSettingsWindow(inst_, this);
@@ -1435,118 +482,6 @@ void App::OnCommand(UINT id) {
       break;
     case ID_QUIT:
       DestroyWindow(hwnd_);
-      break;
-  }
-}
-
-// -------------------------------------------------------------------------- events
-void App::OnRemoteEvent(WPARAM w, LPARAM l) {
-  Remote& r = r_[Clamp(int(w >> 8), 0, MODEL_COUNT - 1)];
-  switch (w & 0xFF) {
-    case PE_BUTTONS:
-      OnButtons(r, l);
-      break;
-    case PE_DISCONNECTED:
-      r.buttons = 0;
-      r.repeat = KeyAction::Default;
-      r.presses.Drop();
-      EndMove(r);
-      frozen_ = Effect::None;  // nothing might be left to end it with
-      r.motionUntil = r.holdHardUntil = 0;
-      r.motionBurst = 0;
-      [[fallthrough]];
-    case PE_CONNECTED:
-      UpdateEffect();
-      os_.StatusChanged();
-      CheckBattery(r);
-      break;
-    case PE_MOVE:
-      OnMove(r, GET_X_LPARAM(l), GET_Y_LPARAM(l));
-      break;
-    default:
-      os_.StatusChanged();
-      CheckBattery(r);
-      break;
-  }
-}
-
-void App::OnTimer(TimerId id) {
-  switch (id) {
-    case TIMER_HOLD:
-      os_.StopTimer(TIMER_HOLD);
-      UpdateEffect();
-      break;
-    case TIMER_NAV:
-      os_.StopTimer(TIMER_NAV);
-      for (Remote& r : r_) {
-        r.presses.Tick(NowMs());
-        if (r.presses.Waiting()) os_.StartTimer(TIMER_NAV, 20);
-      }
-      break;
-    case TIMER_LENS:
-      os_.StopTimer(TIMER_LENS);
-      if (shown_ == Effect::Magnifier) os_.RefreshLens();
-      ArmLens();
-      break;
-    case TIMER_TALK:
-      OnTalkTick();
-      break;
-    case TIMER_BREATH:
-      OnBreathTick();
-      break;
-    case TIMER_MOVE:
-      os_.StopTimer(TIMER_MOVE);
-      for (Remote& r : r_)
-        if (r.dragging) {  // moving on starts a new drag, should the hold still last
-          os_.MouseButton(false);
-          r.dragging = false;
-          r.moveX = r.moveY = 0;
-        }
-      break;
-    case TIMER_CLOCK:
-      OnClock();
-      break;
-    case TIMER_FLASH:
-      if (NowMs() >= flashUntil_) os_.StopTimer(TIMER_FLASH);
-      UpdateTimerWindow();
-      break;
-    case TIMER_SCREEN:
-      UpdateTimerWindow();
-      break;
-    case TIMER_BUZZ_END:
-      os_.StopTimer(TIMER_BUZZ_END);
-      for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
-      break;
-    case TIMER_FEEL:
-      os_.StopTimer(TIMER_FEEL);
-      feltStrength_ = s_.hapticStrength;
-      if (breathStart_ < 0) Buzz(1, kWaveSharp, &r_[SPOTLIGHT_1]);
-      break;
-    case TIMER_NAV_LIT:
-      os_.StopTimer(TIMER_NAV_LIT);
-      os_.LiveChanged();
-      break;
-    case TIMER_REPEAT: {
-      bool more = false;
-      for (Remote& r : r_)
-        if (r.repeat != KeyAction::Default && (r.buttons & (BTN_BACK_HOLD | BTN_NEXT_HOLD)) &&
-            !s_.paused && ++r.repeats < 150) {  // the end of a lost connection
-          // Volume about six times a second, slides half as fast and after a short pause.
-          const bool volume = r.repeat == KeyAction::VolumeUp || r.repeat == KeyAction::VolumeDown;
-          if (volume || (r.repeats > 2 && r.repeats % 2)) Do(r, r.repeat, G_COUNT);
-          more = true;
-        }
-      if (!more) os_.StopTimer(TIMER_REPEAT);
-      break;
-    }
-    case TIMER_MOTION:
-      if (NowMs() >= r_[0].motionUntil && NowMs() >= r_[1].motionUntil) os_.StopTimer(TIMER_MOTION);
-      os_.LiveChanged();  // the live test shows the light press let go
-      UpdateEffect();
-      break;
-    case TIMER_SAVE:
-      os_.StopTimer(TIMER_SAVE);
-      os_.SaveSettings(s_);
       break;
   }
 }
@@ -1573,7 +508,7 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
       return 0;
 
     case WM_APP_PRESENTER:
-      OnRemoteEvent(w, l);
+      engine_.OnRemoteEvent(w, l);
       return 0;
 
     case WM_INPUT:
@@ -1588,45 +523,46 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
       switch (w) {
         case TIMER_DEMO:
           KillTimer(hwnd_, TIMER_DEMO);
-          if (latched_ == demo_) Latch(demo_);
+          if (engine_.Latched() == demo_) engine_.Latch(demo_);
           break;
         case TIMER_OTHER_APPS: {
           const wchar_t* running = OtherRemoteApp();
           if (running != otherApp_) {
             otherApp_ = running;
+            engine_.SetOtherApp(running);
             Log("app: other programs for the remote: %s", running ? Narrow(running).c_str() : "none");
             UpdateTray();
             if (running && !otherAppWarned_) WarnOtherApp();
             if (!running)
-              for (Remote& r : r_) r.p.Reconfigure();
+              for (Presenter& p : p_) p.Reconfigure();
           }
           break;
         }
         case TIMER_RESCAN:
           KillTimer(hwnd_, TIMER_RESCAN);
-          for (Remote& r : r_) r.p.Rescan();
+          for (Presenter& p : p_) p.Rescan();
           break;
         case TIMER_DIAG:
           if (!diagProcess_ || WaitForSingleObject(diagProcess_, 0) == WAIT_OBJECT_0) {
             KillTimer(hwnd_, TIMER_DIAG);
             if (diagProcess_) CloseHandle(diagProcess_);
             diagProcess_ = nullptr;
-            for (Remote& r : r_)
-              if (r.p.Paused()) r.p.Pause(false);
+            for (Presenter& p : p_)
+              if (p.Paused()) p.Pause(false);
             s_.Load();
-            ApplySettings();
+            engine_.ApplySettings();
           }
           break;
         default:
-          OnTimer(TimerId(w));
+          engine_.OnTimer(TimerId(w));
           break;
       }
       return 0;
 
     case WM_APP_PAUSE_DEVICE: {
       // The diagnostics tool wants the remote. wParam = its process id.
-      for (Remote& r : r_) r.p.Pause(true, false);  // both at once, then wait
-      for (Remote& r : r_) r.p.WaitPaused();
+      for (Presenter& p : p_) p.Pause(true, false);  // both at once, then wait
+      for (Presenter& p : p_) p.WaitPaused();
       if (!diagProcess_ && w) {
         diagProcess_ = OpenProcess(SYNCHRONIZE, FALSE, DWORD(w));
         SetTimer(hwnd_, TIMER_DIAG, 1000, nullptr);
@@ -1635,12 +571,12 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
       return 1;
     }
     case WM_APP_RESUME_DEVICE:
-      for (Remote& r : r_) r.p.Pause(false);
+      for (Presenter& p : p_) p.Pause(false);
       UpdateTray();
       return 1;
     case WM_APP_RELOAD_SETTINGS:
       s_.Load();
-      ApplySettings();
+      engine_.ApplySettings();
       return 1;
     case WM_APP_SHOW_SETTINGS:
       ShowSettingsWindow(inst_, this);
@@ -1658,7 +594,7 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
     case WM_DPICHANGED:
       overlay_.DisplayChanged();
       timerWindow_.Hide();  // its screen may have moved, or belong to the audience now
-      UpdateTimerWindow();
+      engine_.RefreshClock();
       return 0;
 
     case WM_POWERBROADCAST:

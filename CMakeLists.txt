@@ -10,7 +10,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initi
 find_package(Threads REQUIRED)
 
 # Everything without a window: talking to the remotes, settings, press and timer logic.
-set(CORE src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp)
+set(CORE src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp)
 add_library(freelight_core STATIC ${CORE} src/hid_linux.cpp)
 target_link_libraries(freelight_core PUBLIC Threads::Threads)
 
