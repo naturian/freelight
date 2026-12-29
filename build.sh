@@ -34,7 +34,8 @@ if [ "${1:-}" = "test" ]; then
     tests/mock_hid.cpp src/diag.cpp src/hidpp.cpp src/hid_key.cpp src/log.cpp src/settings.cpp \
     -o build/test_diag.exe -static -lole32 -lshell32 -luser32 -luuid -ladvapi32
   echo "built build/test_diag.exe"
-  "$CXX" -std=c++17 -O1 tests/test_nav.cpp -o build/test_nav.exe -static
+  "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE tests/test_nav.cpp src/cursor.cpp src/log.cpp -o build/test_nav.exe \
+    -static -lole32 -lshell32 -luser32 -luuid
   "$CXX" -std=c++17 -O1 -municode -DUNICODE -D_UNICODE -DFREELIGHT_UI_PREVIEW tests/ui_preview.cpp \
     src/ui.cpp src/timerwin.cpp src/settings.cpp src/log.cpp build/res.o -o build/ui_preview.exe -static $LIBS
   echo "built build/test_nav.exe and build/ui_preview.exe"

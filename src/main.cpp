@@ -388,6 +388,7 @@ LRESULT CALLBACK App::WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 
 LONG WINAPI CrashFilter(EXCEPTION_POINTERS*) {
   syscursor::Restore();
+  pointerspeed::Release();
   return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -501,6 +502,7 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
   for (Remote& r : r_) EndMove(r);
   timerWindow_.Hide();
   syscursor::Restore();
+  pointerspeed::Release();
   for (Remote& r : r_) r.p.Stop();
   overlay_.Stop();
   Shell_NotifyIconW(NIM_DELETE, &nid_);
@@ -733,6 +735,8 @@ void App::ArmLens() {
 
 void App::UpdateEffect() {
   MotionEnded();
+  if (AnyHeld() && !s_.paused) pointerspeed::Hold(s_.pointerSpeed);
+  else pointerspeed::Release();
   const Effect e = Desired();
   if (e == shown_) return;
   const bool previewing = previewEffect_ != Effect::None && e == previewEffect_ && !AnyHeld();
@@ -1769,6 +1773,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
   Log("Freelight %s starting", Narrow(APP_VERSION).c_str());
   SetUnhandledExceptionFilter(CrashFilter);
   syscursor::RepairAfterCrash();
+  pointerspeed::RepairAfterCrash();
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   Gdiplus::GdiplusStartupInput gsi;
   ULONG_PTR gdipToken = 0;

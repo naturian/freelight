@@ -16,7 +16,7 @@ exit /b %errorlevel%
 if not exist build\test mkdir build\test
 cl %FLAGS% /Fobuild\test\ tests\test_presenter.cpp tests\mock_hid.cpp src\presenter.cpp src\hidpp.cpp src\hid_key.cpp src\log.cpp /Fe:build\test_presenter.exe /link /SUBSYSTEM:CONSOLE %LIBS% || exit /b 1
 if not exist build\nav mkdir build\nav
-cl %FLAGS% /Fobuild\nav\ tests\test_nav.cpp /Fe:build\test_nav.exe /link /SUBSYSTEM:CONSOLE
+cl %FLAGS% /Fobuild\nav\ tests\test_nav.cpp src\cursor.cpp src\log.cpp /Fe:build\test_nav.exe /link /SUBSYSTEM:CONSOLE %LIBS%
 exit /b %errorlevel%
 :bilder
 if not exist build\bilder mkdir build\bilder

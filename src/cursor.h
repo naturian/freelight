@@ -11,3 +11,14 @@ void Restore();
 bool Hidden();
 void RepairAfterCrash();  // call once at startup
 }  // namespace syscursor
+
+// How fast the pointer follows a remote. The remotes' own setting only changes it by about a
+// half, so while the highlight button is held Windows' pointer speed is changed as well, and
+// put back right after. That is never stored: signing out would undo it, too.
+namespace pointerspeed {
+double Factor(int level);              // 0..9, 4 = 1.0
+int Adjusted(int windows, double by);  // Windows' speed (1..20) that comes closest to this
+void Hold(int level);                  // the button is held
+void Release();
+void RepairAfterCrash();
+}  // namespace pointerspeed
