@@ -21,8 +21,8 @@ for a in ${ARCHS:-arm64 x86_64}; do FLAGS="$FLAGS -arch $a"; done
 LIBS="-framework AppKit -framework ApplicationServices -framework Carbon -framework CoreVideo -framework IOKit -framework QuartzCore"
 LIBS="$LIBS -framework ServiceManagement"  # (ScreenCaptureKit is loaded while running, macOS 12.0 has none)
 SHARED="src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp"
-CORE="$SHARED src/hid_desc.cpp src/hid_mac.cpp"
-LOGIC="mac/report.cpp mac/keys_mac.cpp mac/rules_mac.cpp"
+CORE="$SHARED src/hid_desc.cpp src/hid_mac.cpp src/report.cpp"
+LOGIC="mac/keys_mac.cpp mac/rules_mac.cpp"
 
 # Compiles the files given, all at the same time.
 OBJ=build/mac

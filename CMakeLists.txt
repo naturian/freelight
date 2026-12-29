@@ -20,7 +20,7 @@ if(APPLE)
 else()
   set(HID src/hid_linux.cpp)
 endif()
-add_library(freelight_core STATIC ${CORE} src/hid_desc.cpp ${HID})
+add_library(freelight_core STATIC ${CORE} src/hid_desc.cpp src/report.cpp ${HID})
 target_link_libraries(freelight_core PUBLIC Threads::Threads)
 
 add_executable(freelight-probe linux/probe.cpp)

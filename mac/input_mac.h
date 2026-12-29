@@ -16,7 +16,7 @@
 // Both need the permission "Input Monitoring". Everything runs on the main thread.
 #pragma once
 #include "../src/engine.h"
-#include "report.h"
+#include "../src/report.h"
 
 class MacInput {
  public:

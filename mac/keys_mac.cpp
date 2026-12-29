@@ -50,28 +50,6 @@ ShowApp ShowAppOf(const std::string& bundleId) {
   return ShowApp::Other;
 }
 
-Source SourceOf(uint16_t vid, uint16_t pid) {
-  if (pid == 0xB506) return Source::Spotlight2;
-  if (pid == 0xB503) return Source::Spotlight1;
-  if (vid == 0x046D && pid == 0xC548) return Source::SharedReceiver;
-  if (vid == 0x046D && pid == 0xC53E) return Source::Spotlight1;
-  return Source::Other;
-}
-
-uint16_t UsageToVk(uint16_t usage) {
-  switch (usage) {
-    case 0x29: return VK_ESCAPE;
-    case 0x3E: return VK_F5;
-    case 0x4A: return VK_HOME;
-    case 0x4B: return VK_PRIOR;
-    case 0x4D: return VK_END;
-    case 0x4E: return VK_NEXT;
-    case 0x4F: return VK_RIGHT;
-    case 0x50: return VK_LEFT;
-  }
-  return 0;
-}
-
 uint16_t KeyCodeToVk(uint16_t code) {
   switch (code) {
     case MAC_ESCAPE: return VK_ESCAPE;

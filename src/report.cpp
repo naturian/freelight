@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#ifndef _WIN32
 #include "report.h"
 
 namespace {
@@ -6,6 +7,28 @@ constexpr uint32_t kMouse = 0x00010002, kPointer = 0x00010001, kKeyboard = 0x000
 constexpr uint32_t kX = 0x00010030, kY = 0x00010031, kWheel = 0x00010038, kPan = 0x000C0238;
 constexpr uint32_t kButtons = 0x0009, kKeys = 0x0007;  // pages
 }  // namespace
+
+Source SourceOf(uint16_t vid, uint16_t pid) {
+  if (pid == 0xB506) return Source::Spotlight2;
+  if (pid == 0xB503) return Source::Spotlight1;
+  if (vid == 0x046D && pid == 0xC548) return Source::SharedReceiver;
+  if (vid == 0x046D && pid == 0xC53E) return Source::Spotlight1;
+  return Source::Other;
+}
+
+uint16_t UsageToVk(uint16_t usage) {
+  switch (usage) {
+    case 0x29: return VK_ESCAPE;
+    case 0x3E: return VK_F5;
+    case 0x4A: return VK_HOME;
+    case 0x4B: return VK_PRIOR;
+    case 0x4D: return VK_END;
+    case 0x4E: return VK_NEXT;
+    case 0x4F: return VK_RIGHT;
+    case 0x50: return VK_LEFT;
+  }
+  return 0;
+}
 
 ReportDecoder::ReportDecoder(const uint8_t* d, size_t n) {
   struct Global {
@@ -170,3 +193,4 @@ ReportDecoder::Result ReportDecoder::Decode(const uint8_t* report, size_t n) {
   }
   return r;
 }
+#endif
