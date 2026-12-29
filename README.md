@@ -4,8 +4,16 @@
 
 *[Deutsche Fassung](README.de.md)*
 
-A small, fully local, open-source Windows app. No account, no telemetry, no cloud. It talks to
-the remote directly over Logitech's HID++ protocol.
+A small, fully local, open-source app for Windows and macOS; Linux is in the works. No account, no
+telemetry, no cloud: it never goes online. It talks to the remote directly over Logitech's HID++
+protocol, and each version is written for its system, so it stays small: 0.7 MB on Windows, 2 MB on
+a Mac.
+
+| System | State |
+|---|---|
+| **Windows 10 and 11** | Ready, version 1.2.0 |
+| **macOS 12 or later**, Apple and Intel | Works, still being tried out. No download yet, [build it yourself](#building-from-source) |
+| **Linux** | Finds and reads the remotes, nothing on the screen yet. See the [plan](linux/PLAN.md) |
 
 Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 **[raganapa](https://github.com/raganapa)**, who built the app this one stands on. See
@@ -41,14 +49,14 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - Works with the USB receivers, including a shared Logi Bolt receiver, and over Bluetooth.
 - English and German, light and dark, several monitors with different scaling.
 
-| Buttons | Talk |
-|---|---|
-| ![](docs/settings.png) | ![](docs/talk.png) |
+| Buttons (Windows) | Talk (Windows) | Buttons (macOS) |
+|---|---|---|
+| ![](docs/settings.png) | ![](docs/talk.png) | ![](docs/settings-mac.png) |
 
-## Install
+## Install on Windows
 
 1. Download **`Freelight-Setup.exe`** from [Releases](../../releases), or `Freelight.exe` if you
-   prefer a single portable file.
+   prefer a single portable file. (There is no release yet: until then, build it from source.)
 2. Run it. The setup installs for your user only, without administrator rights.
 3. Windows SmartScreen may say *"Windows protected your PC"*, because the app is not
    code-signed. Click **More info → Run anyway**.
@@ -56,6 +64,30 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 
 Freelight sits next to the clock. Click its icon for the settings, right-click for the menu. If
 you used Limelight before, your settings are taken over on the first start.
+
+## On a Mac
+
+Build the app as described [below](#building-from-source), put `Freelight.app` into your Applications
+folder and open it. It lives in the menu bar. macOS asks for up to three permissions, and
+**Settings → General** shows which one is missing:
+
+| Permission | What for |
+|---|---|
+| Input Monitoring | Sees the remote move, which is how a light hold is noticed |
+| Accessibility | Presses the keys and clicks you have put on a button |
+| Screen Recording | Only for the magnifier. No picture is stored |
+
+- Quit **Logi Options+**, it would also try to control the remote.
+- The trackpad stops while the receiver is plugged in? macOS takes the receiver for a mouse. Turn off
+  *System Settings → Accessibility → Pointer Control → Ignore built-in trackpad when mouse or wireless
+  trackpad is present*, or see [mac/trackpad](mac/trackpad).
+
+## Privacy
+
+Freelight has no network code at all. The system tells it about key presses and clicks of every
+device, because a drawing has to go away when you turn the slide with the keyboard, and Esc ends an
+effect. It never blocks, stores or logs what other devices type. The magnifier's picture of the screen
+stays in memory.
 
 ## What the buttons do
 
@@ -82,27 +114,43 @@ and **Settings → General → Factory settings** brings the defaults back.
   is plugged in, or that it is paired in the Windows Bluetooth settings.
 - **Effects flicker or appear twice:** Logi Options+, Logitech Presentation or Limelight is still running.
 - **The pointer has disappeared:** start Freelight again, it restores the pointer.
-- **Log file:** `%LOCALAPPDATA%\Freelight\freelight.log`. Settings: `%APPDATA%\Freelight\settings.ini`.
+- **Log file and settings:** on Windows `%LOCALAPPDATA%\Freelight\freelight.log` and
+  `%APPDATA%\Freelight\settings.ini`, on a Mac `~/Library/Logs/Freelight/freelight.log` and
+  `~/Library/Application Support/Freelight/settings.ini`.
 
 ## State of testing
 
-The Spotlight 2 (Logi Bolt receiver) and the Spotlight 1 (its own receiver) are tested on real
-hardware with PowerPoint on Windows 11. What came with version 1.2 (hold and move, pointer speed,
-alarms, the clock on your own screen) is only covered by automatic tests so far. Bluetooth is only tested against a simulated remote so
-far. Reports are welcome.
+| | Tried with real remotes | Only automatic tests so far |
+|---|---|---|
+| **Windows 11** | Spotlight 1 and 2 on their USB receivers, with PowerPoint: effects, buttons, hold and move, own keys, pointer speed, vibration, breathing, the clock on your own screen | Bluetooth, battery alarm, the blinking clock at the end of a talk |
+| **macOS 27** | Spotlight 2 on its USB receiver, with PowerPoint: all buttons, spotlight, magnifier, hidden pointer, pointer speed | Spotlight 1, Bluetooth, pen, the clock with two screens, start at login, older macOS versions |
+| **Linux** | The receiver of the Spotlight 2 is found and read | Everything else |
 
-Linux and macOS versions are planned. Nothing is ready yet.
+Reports are welcome.
 
 ## Building from source
 
-Plain C++17 and Win32, no other dependencies.
+Plain C++17 without other dependencies: Win32 on Windows, AppKit on a Mac.
+
+**Windows**
 
 - **Visual Studio:** `bauen.bat` (adjust the path to `vcvars64.bat` in it). `bauen.bat test` and
   `bauen.bat bilder` build the tests.
 - **Linux (cross-compile) or MSYS2 MINGW64:** `./build.sh`, or `./build.sh test` with the tests.
   On Ubuntu: `sudo apt install g++-mingw-w64-x86-64-posix nsis`.
 
-GitHub Actions builds every push, runs the tests on Windows and attaches the files to a release.
+**macOS**, with the command line tools (`xcode-select --install`)
+
+- `mac/bauen.sh` makes `dist/Freelight.app`, `mac/bauen.sh test` also runs the tests.
+- macOS ties the permissions to the signature, so after every build you would have to give them again.
+  Run `mac/zertifikat.sh` once before: it makes a certificate for this Mac only, and later builds keep
+  their permissions. Its key stays in `~/.freelight-signing` and never belongs in a repository.
+
+**Linux:** `cmake -B build && cmake --build build` makes `freelight-probe`, which shows whether your
+remote is found. See [linux/README.md](linux/README.md).
+
+GitHub Actions builds every push and runs the tests on Windows and Linux, and on a Mac for changes to
+the Mac version. Releases get the Windows files attached.
 
 | Test | What it covers |
 |---|---|
@@ -111,6 +159,7 @@ GitHub Actions builds every push, runs the tests on Windows and attaches the fil
 | `test_engine.exe` | What the buttons, effects, timer and alarm do, on a made-up desktop with made-up time |
 | `ui_preview.exe <folder>` | Drives the settings window and saves pictures of it |
 | `test_diag.exe` | The hard press finder. Writes the real settings file. |
+| `tests/test_mac*.mm` | The Mac version: reports of the remotes, effects, clock, settings window, and what is left after sleep or a crash |
 
 ## How it works
 
@@ -126,6 +175,8 @@ GitHub Actions builds every push, runs the tests on Windows and attaches the fil
 | `src/timerwin.cpp` | The clock on the presenter's own screen |
 | `src/ui.cpp` | The settings window |
 | `src/diag.cpp` | `Freelight.exe --diagnostics` |
+| `mac/` | The Mac version around the same engine: input, effects, clock, settings window, menu |
+| `linux/` | Plan and first parts for Linux |
 
 What we learned about the remotes (Logitech documents none of it):
 

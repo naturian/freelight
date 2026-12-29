@@ -4,8 +4,16 @@
 
 *[English version](README.md)*
 
-Eine kleine, quelloffene Windows-App, die vollständig auf deinem Rechner läuft. Kein Konto, keine
-Datensammlung, keine Cloud. Sie spricht über Logitechs HID++-Protokoll direkt mit dem Presenter.
+Eine kleine, quelloffene App für Windows und macOS, die vollständig auf deinem Rechner läuft. Linux
+ist in Arbeit. Kein Konto, keine Datensammlung, keine Cloud: Sie geht nie ins Netz. Sie spricht über
+Logitechs HID++-Protokoll direkt mit dem Presenter. Jede Fassung ist eigens für ihr System geschrieben
+und bleibt deshalb klein: 0,7 MB unter Windows, 2 MB auf dem Mac.
+
+| System | Stand |
+|---|---|
+| **Windows 10 und 11** | Fertig, Version 1.2.0 |
+| **macOS ab 12**, Apple und Intel | Läuft, wird noch erprobt. Noch kein Download, [selbst bauen](README.md#building-from-source) |
+| **Linux** | Findet und liest die Geräte, zeigt aber noch nichts an. Siehe [Plan](linux/PLAN.md) (englisch) |
 
 Freelight ist aus [Limelight](https://github.com/raganapa/limelight) von
 **[raganapa](https://github.com/raganapa)** entstanden, der die Grundlage dieser App gebaut hat.
@@ -39,14 +47,15 @@ Siehe [Danksagung](#danksagung).
   über Bluetooth.
 - Deutsch und Englisch, hell und dunkel, mehrere Monitore mit verschiedener Skalierung.
 
-| Tasten | Vortrag |
-|---|---|
-| ![](docs/settings.de.png) | ![](docs/talk.de.png) |
+| Tasten (Windows) | Vortrag (Windows) | Tasten (macOS) |
+|---|---|---|
+| ![](docs/settings.de.png) | ![](docs/talk.de.png) | ![](docs/settings-mac.de.png) |
 
-## Installieren
+## Unter Windows installieren
 
 1. **`Freelight-Setup.exe`** unter [Releases](../../releases) herunterladen, oder `Freelight.exe`,
-   wenn du lieber eine einzelne Datei ohne Installation nutzt.
+   wenn du lieber eine einzelne Datei ohne Installation nutzt. (Noch gibt es keine Veröffentlichung,
+   bis dahin selbst bauen.)
 2. Starten. Das Setup installiert nur für dein Benutzerkonto und braucht keine Administratorrechte.
 3. Windows SmartScreen meldet eventuell „Der Computer wurde durch Windows geschützt“, weil die App
    nicht signiert ist. Dann **Weitere Informationen → Trotzdem ausführen**.
@@ -55,6 +64,30 @@ Siehe [Danksagung](#danksagung).
 
 Freelight sitzt neben der Uhr: Klick öffnet die Einstellungen, Rechtsklick das Menü. Einstellungen
 aus Limelight werden beim ersten Start übernommen.
+
+## Auf dem Mac
+
+Die App bauen ([Anleitung](README.md#building-from-source), englisch), `Freelight.app` in deinen Ordner
+„Programme“ legen und öffnen. Sie sitzt in der Menüleiste. macOS fragt nach bis zu drei Freigaben. Welche
+fehlt, steht unter **Einstellungen → Allgemein**:
+
+| Freigabe | Wofür |
+|---|---|
+| Eingabeüberwachung | Sieht die Bewegung des Spotlights. Daran erkennt Freelight das leichte Halten |
+| Bedienungshilfen (ab macOS 27 „Gerätesteuerung und Datenzugriff“) | Drückt die Tasten und klickt, wie du es eingestellt hast |
+| Bildschirmaufnahme | Nur für die Lupe. Gespeichert wird nichts |
+
+- **Logi Options+** beenden, sonst steuert es den Spotlight ebenfalls.
+- Das Trackpad reagiert nicht, solange der Empfänger steckt? macOS hält ihn für eine Maus. Schalte unter
+  *Systemeinstellungen → Bedienungshilfen → Zeigersteuerung* die Option aus, die das integrierte Trackpad bei
+  angeschlossener Maus ignoriert, oder sieh dir [mac/trackpad](mac/trackpad) an.
+
+## Datenschutz
+
+Freelight enthält keinerlei Netzwerkfunktionen. Das System meldet ihm Tastendrücke und Klicks aller Geräte,
+denn eine Zeichnung muss verschwinden, wenn du die Folie mit der Tastatur wechselst, und Esc beendet einen
+Effekt. Was auf anderen Geräten getippt wird, blockiert, speichert und protokolliert Freelight nicht. Das
+Bild für die Lupe bleibt im Arbeitsspeicher.
 
 ## Was die Tasten tun
 
@@ -81,17 +114,17 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 - **Effekte flackern oder erscheinen doppelt:** Logi Options+, Logitech Presentation oder Limelight
   läuft noch.
 - **Der Mauszeiger ist weg:** Freelight neu starten, dann ist er wieder da.
-- **Protokoll:** `%LOCALAPPDATA%\Freelight\freelight.log`. Einstellungen:
-  `%APPDATA%\Freelight\settings.ini`.
+- **Protokoll und Einstellungen:** unter Windows `%LOCALAPPDATA%\Freelight\freelight.log` und
+  `%APPDATA%\Freelight\settings.ini`, auf dem Mac `~/Library/Logs/Freelight/freelight.log` und
+  `~/Library/Application Support/Freelight/settings.ini`.
 
 ## Was getestet ist
 
-Der Spotlight 2 (Logi-Bolt-Empfänger) und der Spotlight 1 (eigener Empfänger) sind an echten Geräten
-mit PowerPoint unter Windows 11 getestet, Bluetooth bisher nur mit einem simulierten Gerät. Die Neuerungen
-aus Version 1.2 (halten und bewegen, Zeigergeschwindigkeit, Alarme, Uhr auf dem eigenen Bildschirm) sind
-bisher nur durch automatische Tests geprüft.
-
-Versionen für Linux und macOS sind geplant, aber noch nicht fertig.
+| | Mit echten Geräten erprobt | Bisher nur automatisch getestet |
+|---|---|---|
+| **Windows 11** | Spotlight 1 und 2 am USB-Empfänger, mit PowerPoint: Effekte, Tasten, Halten und Bewegen, eigene Tasten, Zeigertempo, Vibration, Durchatmen, Uhr auf dem eigenen Bildschirm | Bluetooth, Akku-Alarm, die blinkende Uhr am Vortragsende |
+| **macOS 27** | Spotlight 2 am USB-Empfänger, mit PowerPoint: alle Tasten, Spotlight, Lupe, ausgeblendeter Mauszeiger, Zeigertempo | Spotlight 1, Bluetooth, Stift, Uhr mit zwei Bildschirmen, Start beim Anmelden, ältere macOS-Versionen |
+| **Linux** | Der Empfänger des Spotlight 2 wird gefunden und gelesen | Alles Übrige |
 
 Technische Einzelheiten und die Bauanleitung stehen in der [englischen Fassung](README.md).
 
