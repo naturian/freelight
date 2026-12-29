@@ -36,6 +36,7 @@ class Engine {
   // remote its PresenterConfig, and call ApplySettings when tray and screen are ready.
   void Start();
   void Shutdown();  // lets go of a mouse button that is still held
+  void AllReleased();  // the PC falls asleep: whatever is held, its release may never arrive
 
   Settings& Prefs() { return s_; }
   RemoteLink::Config PresenterConfig(Model m) const;
@@ -133,11 +134,19 @@ class Engine {
 
   double NowMs() const { return os_.Now(); }  // hides the real clock: the tests have their own
   bool AnyHeld() const { return r_[0].Held() || r_[1].Held(); }
+  // What a press does. One that chooses an effect that cannot be shown here counts as not set: the
+  // remote goes on doing what it does by itself.
+  KeyAction ActionOf(Model m, Gesture g) const {
+    const KeyAction a = s_.keys[m].act[g];
+    return HoldEffect(a) == Showable(HoldEffect(a)) ? a : KeyAction::Default;
+  }
+  Effect Showable(Effect e) const { return e == Effect::None || os_.CanShow(e) ? e : Effect::None; }
   Effect Desired() const;
   void UpdateEffect();
   void OnButtons(Remote& r, LPARAM mask);
   void OnHold(Remote& r);
   void OnHoldEnd(Remote& r);
+  void Released(Remote& r);
   void OnPresses(Remote& r, LPARAM mask, LPARAM old);
   void ShowNav(Remote& r, LPARAM bits);
   void Do(Remote& r, KeyAction a, Gesture g);
@@ -152,9 +161,11 @@ class Engine {
     return r.model == SPOTLIGHT_2 && s_.physicalLaser && s_.laserKnown && s_.laserSrcCid == cid;
   }
   Effect LightEffect(const Remote& r) const {
-    return RealLaser(r, 0x00D8) ? Effect::None : r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light;
+    return RealLaser(r, 0x00D8) ? Effect::None : Showable(r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light);
   }
-  Effect HardEffect(const Remote& r) const { return RealLaser(r, 0x01A8) ? Effect::None : s_.keys[r.model].second; }
+  Effect HardEffect(const Remote& r) const {
+    return RealLaser(r, 0x01A8) ? Effect::None : Showable(s_.keys[r.model].second);
+  }
   void CheckBattery(Remote& r);
   void OnClock();
   void UpdateTimerWindow();

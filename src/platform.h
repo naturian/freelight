@@ -42,6 +42,11 @@ class Platform {
  public:
   virtual ~Platform() = default;
 
+  // What does not work here, or not yet. On Windows everything does.
+  virtual bool CanSend() { return true; }          // keys and clicks; when it changes, ApplySettings
+  virtual bool CanShow(Effect) { return true; }
+  virtual bool SeesMotion(Model) { return true; }  // the pointer reports of that remote
+
   // Time. The timers work like those of a window: they go off every ms milliseconds until they
   // are stopped, and starting one again starts its period again. They may be late, but never early
   // by Now(): some look only a few ms after the moment they wait for, and only once. (Qt's usual

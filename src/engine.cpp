@@ -10,6 +10,19 @@ constexpr double kLettingGo = 350;
 // arm up or down once reports 400 to 800 with a Spotlight 2 and about 1200 with a Spotlight 1.
 constexpr int kScrollStep = 160, kVolumeStep = 60, kPanStart = 12;
 
+// Does it need us to type, click or move the pointer?
+bool Sends(KeyAction a, Gesture g) {
+  switch (a) {
+    case KeyAction::Default: return g == G_TAP || g == G_BACK || g == G_NEXT;  // see Engine::Start
+    case KeyAction::Nothing:
+    case KeyAction::NextEffect:
+    case KeyAction::ClearDrawing:
+    case KeyAction::RestartTimer:
+    case KeyAction::Breathe: return false;
+    default: return HoldEffect(a) == Effect::None;
+  }
+}
+
 }  // namespace
 
 Engine::Engine(Platform& os, RemoteLink& spotlight2, RemoteLink& spotlight1)
@@ -22,7 +35,7 @@ void Engine::Start() {
     r.presses.fire = [this, &r](PressLogic::Button b, bool twice) {
       static const Gesture gestures[][2] = {{G_TAP, G_TAP2}, {G_BACK, G_BACK2}, {G_NEXT, G_NEXT2}};
       const Gesture g = gestures[b][twice ? 1 : 0];
-      KeyAction a = s_.keys[r.model].act[g];
+      KeyAction a = ActionOf(r.model, g);
       if (a == KeyAction::Default) {  // taken over, so do what the remote would have done
         a = g == G_TAP ? KeyAction::MouseClick : g == G_BACK ? KeyAction::PreviousSlide
             : g == G_NEXT ? KeyAction::NextSlide : KeyAction::Nothing;
@@ -34,6 +47,11 @@ void Engine::Start() {
 
 void Engine::Shutdown() {
   for (Remote& r : r_) EndMove(r);
+}
+
+void Engine::AllReleased() {
+  for (Remote& r : r_) Released(r);
+  UpdateEffect();
 }
 
 std::wstring Engine::StatusLine() {
@@ -69,21 +87,30 @@ int Engine::StatusLevel() {
 }
 
 RemoteLink::Config Engine::PresenterConfig(Model m) const {
-  const KeyPrefs& k = s_.keys[m];
   RemoteLink::Config c;
   c.divertSoft = !s_.paused;
   c.divertHard = !s_.paused;
   if (!s_.paused) {
-    const auto set = [&k](Gesture g) { return k.act[g] != KeyAction::Default; };
-    c.divertAction = set(G_ACTION2);
-    c.divertTap = set(G_TAP) || set(G_TAP2) || s_.freeze;  // a tap ends a frozen effect
-    if (set(G_BACK) || set(G_BACK2)) c.divertKeys.insert(hidpp::CID_BACK);
-    if (set(G_BACK_HOLD)) c.divertKeys.insert(hidpp::CID_BACK_HOLD);
-    if (set(G_NEXT) || set(G_NEXT2)) c.divertKeys.insert(hidpp::CID_NEXT);
-    if (set(G_NEXT_HOLD)) c.divertKeys.insert(hidpp::CID_NEXT_HOLD);
-    if (set(G_ACTION)) c.divertKeys.insert(hidpp::CID_LASER_SHORT);
-    if (IsMove(k.act[G_BACK_HOLD])) c.moveKeys.insert(hidpp::CID_BACK_HOLD);
-    if (IsMove(k.act[G_NEXT_HOLD])) c.moveKeys.insert(hidpp::CID_NEXT_HOLD);
+    // Where we may not type and click, a button that needs it stays with the remote: taken over it
+    // would do nothing at all. A button that is pressed once or twice goes as a whole.
+    const bool send = os_.CanSend();
+    const auto ours = [&](Gesture one, Gesture two, bool wanted = false) {
+      const KeyAction a = ActionOf(m, one), b = ActionOf(m, two);
+      wanted |= a != KeyAction::Default || b != KeyAction::Default;
+      return wanted && (send || !(Sends(a, one) || Sends(b, two)));
+    };
+    const auto key = [&](uint16_t cid, Gesture one, Gesture two) {
+      if (!ours(one, two)) return;
+      c.divertKeys.insert(cid);
+      if (IsMove(ActionOf(m, one))) c.moveKeys.insert(cid);
+    };
+    c.divertAction = ours(G_ACTION2, G_ACTION2);
+    c.divertTap = ours(G_TAP, G_TAP2, s_.freeze);  // a tap ends a frozen effect
+    key(hidpp::CID_BACK, G_BACK, G_BACK2);
+    key(hidpp::CID_BACK_HOLD, G_BACK_HOLD, G_BACK_HOLD);
+    key(hidpp::CID_NEXT, G_NEXT, G_NEXT2);
+    key(hidpp::CID_NEXT_HOLD, G_NEXT_HOLD, G_NEXT_HOLD);
+    key(hidpp::CID_LASER_SHORT, G_ACTION, G_ACTION);
   }
   if (m == SPOTLIGHT_2) {
     c.laserOn = s_.physicalLaser && s_.laserKnown;
@@ -291,7 +318,7 @@ void Engine::OnHoldEnd(Remote& r) {
     Log("app: Spotlight 1 held for %.0f ms, %d pointer reports", NowMs() - r.heldSince, r.heldMotion);
     if (r.heldMotion > 0) {
       r.movedInHold = true;
-    } else if (!r.movedInHold && ++r.stillHolds >= 3 && !oneFromMotion_) {
+    } else if (os_.SeesMotion(r.model) && !r.movedInHold && ++r.stillHolds >= 3 && !oneFromMotion_) {
       Log("app: it does not move the pointer that way; leaving the hold to the remote");
       oneFromMotion_ = true;
       ApplySettings();
@@ -338,7 +365,7 @@ void Engine::OnButtons(Remote& r, LPARAM mask) {
 }
 
 void Engine::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
-  const KeyPrefs& k = s_.keys[r.model];
+  const auto act = [&](Gesture g) { return ActionOf(r.model, g); };
   const LPARAM down = mask & ~old, holds = BTN_BACK_HOLD | BTN_NEXT_HOLD;
   if (old & ~mask & holds) EndMove(r);
   if (s_.paused) {  // the remote is just being told to do everything by itself again
@@ -348,8 +375,8 @@ void Engine::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
   if (down & ~LPARAM(BTN_SOFT | BTN_HARD)) ShowNav(r, down & ~LPARAM(BTN_SOFT | BTN_HARD));
   double wait = 0;
   auto press = [&](PressLogic::Button b, Gesture one, Gesture two, KeyAction slide) {
-    const bool pages = b != PressLogic::Highlight && (k.act[one] == KeyAction::Default || k.act[one] == slide);
-    const KeyAction t = k.act[two];
+    const bool pages = b != PressLogic::Highlight && (act(one) == KeyAction::Default || act(one) == slide);
+    const KeyAction t = act(two);
     const bool absolute = t == KeyAction::FirstSlide || t == KeyAction::LastSlide ||
                           t == KeyAction::StartShow || t == KeyAction::EndShow;
     wait = std::max(wait, r.presses.Press(b, t != KeyAction::Default, pages && absolute, NowMs()));
@@ -364,14 +391,14 @@ void Engine::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
   if (down & BTN_BACK) press(PressLogic::Back, G_BACK, G_BACK2, KeyAction::PreviousSlide);
   if (down & BTN_NEXT) press(PressLogic::Next, G_NEXT, G_NEXT2, KeyAction::NextSlide);
   if (wait > 0) os_.StartTimer(TIMER_NAV, 20);  // both remotes share it: look often
-  if (taps && (down & BTN_DOUBLETAP)) r.presses.Twice(PressLogic::Highlight, k.act[G_TAP2] != KeyAction::Default);
+  if (taps && (down & BTN_DOUBLETAP)) r.presses.Twice(PressLogic::Highlight, act(G_TAP2) != KeyAction::Default);
   // Holding, or another button: no second press will follow the last one.
   if (down & (BTN_ACTION | BTN_ACTION_SHORT | holds | BTN_SOFT | BTN_HARD)) r.presses.Flush();
-  if (down & BTN_ACTION_SHORT) Do(r, k.act[G_ACTION], G_ACTION);
-  if (down & BTN_ACTION) Do(r, k.act[G_ACTION2], G_ACTION2);
+  if (down & BTN_ACTION_SHORT) Do(r, act(G_ACTION), G_ACTION);
+  if (down & BTN_ACTION) Do(r, act(G_ACTION2), G_ACTION2);
   if (down & holds) {
     const Gesture g = (down & BTN_BACK_HOLD) ? G_BACK_HOLD : G_NEXT_HOLD;
-    const KeyAction a = k.act[g];
+    const KeyAction a = act(g);
     const bool pages = a == KeyAction::PageBack || a == KeyAction::PageForward;
     r.repeat = pages || a == KeyAction::VolumeUp || a == KeyAction::VolumeDown ? a : KeyAction::Default;
     r.repeats = 0;
@@ -689,7 +716,9 @@ void Engine::Do(Remote& r, KeyAction a, Gesture g) {
       for (int k = 0; k < 5; ++k)
         if (order[k] == (r.holdFx != Effect::None ? r.holdFx : light)) i = k;
       r.holdFx = Effect::None;
-      light = order[(i + 1) % 5];
+      do i = (i + 1) % 5;
+      while (!os_.CanShow(order[i]) && order[i] != Effect::Spotlight);
+      light = order[i];
       os_.Toast(EffectName(light));
       PrefsChanged();
       break;
@@ -841,6 +870,17 @@ void Engine::OnKey(Source from, uint16_t vk, bool down) {
 }
 
 // -------------------------------------------------------------------------- events
+// Nothing is held any more, whatever the remote said last.
+void Engine::Released(Remote& r) {
+  r.buttons = 0;
+  r.repeat = KeyAction::Default;
+  r.presses.Drop();
+  EndMove(r);
+  frozen_ = Effect::None;  // nothing might be left to end it with
+  r.motionUntil = r.holdHardUntil = 0;
+  r.motionBurst = 0;
+}
+
 void Engine::OnRemoteEvent(WPARAM w, LPARAM l) {
   Remote& r = r_[Clamp(int(w >> 8), 0, MODEL_COUNT - 1)];
   switch (w & 0xFF) {
@@ -848,13 +888,7 @@ void Engine::OnRemoteEvent(WPARAM w, LPARAM l) {
       OnButtons(r, l);
       break;
     case PE_DISCONNECTED:
-      r.buttons = 0;
-      r.repeat = KeyAction::Default;
-      r.presses.Drop();
-      EndMove(r);
-      frozen_ = Effect::None;  // nothing might be left to end it with
-      r.motionUntil = r.holdHardUntil = 0;
-      r.motionBurst = 0;
+      Released(r);
       [[fallthrough]];
     case PE_CONNECTED:
       UpdateEffect();

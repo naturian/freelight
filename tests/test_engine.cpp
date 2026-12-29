@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -71,8 +72,15 @@ struct FakePlatform : Platform {
   bool running = false, show = false, front = false, pan = true, ink = false, animations = true;
   bool hidden = false;
   int speed = -1;  // -1 = the user's own
+  // What a desktop may not be able to do.
+  bool send = true, motion = true;
+  std::set<Effect> missing;
   std::string clock, clockAt;
   Settings look, saved;  // as last handed over
+
+  bool CanSend() override { return send; }
+  bool CanShow(Effect e) override { return !missing.count(e); }
+  bool SeesMotion(Model) override { return motion; }
 
   double Now() const override { return log.now; }
   int LocalMinutes() const override { return (10 * 60 + int(log.now / 60000) - 100) % 1440; }  // it is 10:00
@@ -363,6 +371,21 @@ void Holding() {
       d.Wait(800);
     }
     d.Yes("... until the pointer stood still in three of them", d.one.cfg.holdFromMotion);
+  }
+  {
+    Desk d;  // the same where nobody could have seen it move
+    d.os.motion = false;
+    for (int i = 0; i < 6; ++i) {
+      d.Buttons(S1, BTN_SOFT);
+      d.Wait(800);
+      d.Buttons(S1, 0);
+      d.Wait(800);
+    }
+    d.Yes("a pointer that cannot be seen has not stood still", !d.one.cfg.holdFromMotion);
+    d.os.motion = true;
+    d.Forget();
+    d.Buttons(S1, BTN_SOFT);
+    d.Is("... and the hold still works", "e", "spotlight@0");
   }
 }
 
@@ -1283,6 +1306,89 @@ void SettingsSaved() {
   d.Is("and holding shows the usual effect", "e", "spotlight@0");
 }
 
+// A desktop where we may not type and click (yet): then those buttons have to stay with the remote.
+void NotAllowed() {
+  printf("not allowed to type and click\n");
+  const auto keys = [](const RemoteLink::Config& c) { return c.divertKeys.size() + c.moveKeys.size(); };
+  Desk d;
+  d.os.send = false;
+  d.e.ApplySettings();
+  d.Yes("factory settings: back held and the tap stay with the remote",
+        !keys(d.two.cfg) && !keys(d.one.cfg) && !d.one.cfg.divertTap);
+  d.Yes("... but not the highlight button", d.two.cfg.divertHard && d.two.cfg.divertSoft && d.one.cfg.divertSoft);
+  d.Yes("... nor what needs no key: the breathing exercise", d.two.cfg.divertAction);
+  KeyPrefs& k = d.s.keys[S2];
+  k.act[G_BACK2] = KeyAction::HoldSquarelight;  // a single press would have to be typed by us
+  k.act[G_NEXT] = KeyAction::Breathe;
+  k.act[G_NEXT2] = KeyAction::Nothing;
+  k.act[G_NEXT_HOLD] = KeyAction::MoveScroll;
+  k.act[G_ACTION] = KeyAction::Custom;
+  k.chord[G_ACTION] = 'X';
+  d.s.freeze = true;
+  d.Changed();
+  d.Yes("a button goes as a whole or not at all", d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_NEXT});
+  d.Yes("no motion, no tap", d.two.cfg.moveKeys.empty() && !d.two.cfg.divertTap);
+  k.act[G_TAP] = KeyAction::RestartTimer;
+  d.Changed();
+  d.Yes("a tap that needs no click is ours", d.two.cfg.divertTap && !d.one.cfg.divertTap);
+  d.os.send = true;
+  d.e.ApplySettings();
+  d.Yes("allowed: all of them", d.two.cfg.divertKeys.size() == 5 && d.two.cfg.moveKeys.size() == 1 && d.one.cfg.divertTap);
+}
+
+// A desktop on which some effects are not built yet.
+void NotBuilt() {
+  printf("effects that cannot be shown\n");
+  Desk d;
+  d.os.missing = {Effect::Magnifier, Effect::Laser, Effect::Draw};
+  d.e.ApplySettings();
+  d.Yes("a tap that would choose one stays with the remote", !d.one.cfg.divertTap);
+  d.Press(S1, BTN_DOUBLETAP);
+  d.Buttons(S1, BTN_SOFT);
+  d.Is("... and holding still shows the light", "e", "spotlight@45");
+  d.Buttons(S1, 0);
+  d.Wait(5000);
+  d.Forget();
+
+  d.s.freeze = true;
+  d.Changed();
+  d.Buttons(S2, BTN_HARD);
+  d.Wait(500);
+  d.Buttons(S2, 0);
+  d.Wait(1000);
+  d.Is("a hard press for one: nothing, not even the pointer jumps", "ep", "speed4 usual");
+  d.Press(S2, BTN_TAP);
+  d.Is("... and nothing stays that would swallow the next tap", "k", "click@0");
+
+  KeyPrefs& k = d.s.keys[S2];
+  k.act[G_ACTION2] = KeyAction::NextEffect;
+  d.Changed();
+  d.Press(S2, BTN_ACTION);
+  d.Yes("the next effect is one that can be shown", k.light == Effect::Squarelight);
+  d.Press(S2, BTN_ACTION);
+  d.Yes("... and round again", k.light == Effect::Spotlight);
+}
+
+// The PC falls asleep with everything pressed: no release will arrive.
+void Asleep() {
+  printf("falling asleep\n");
+  Desk d;
+  d.s.keys[S2].act[G_NEXT_HOLD] = KeyAction::MovePan;
+  d.s.keys[S1].act[G_NEXT_HOLD] = KeyAction::PageForward;
+  d.Changed();
+  d.Buttons(S2, BTN_NEXT_HOLD);
+  d.Move(S2, 40, 0);
+  d.Buttons(S2, BTN_NEXT_HOLD | BTN_HARD);
+  d.Buttons(S1, BTN_NEXT_HOLD);
+  d.Forget();
+  d.e.AllReleased();
+  d.Is("the effect ends and the mouse button comes up", "ek", "up@0 none@0");
+  d.Wait(3600000);
+  d.Is("an hour later nothing has happened", "ek", "");
+  d.Buttons(S2, BTN_SOFT);
+  d.Is("and holding works as ever", "e", "spotlight@0");
+}
+
 }  // namespace
 
 int main() {
@@ -1304,6 +1410,9 @@ int main() {
   Pointer();
   Status();
   SettingsSaved();
+  NotAllowed();
+  NotBuilt();
+  Asleep();
   printf("%s\n", g_bad ? "FAILED" : "PASSED");
   return g_bad ? 1 : 0;
 }
