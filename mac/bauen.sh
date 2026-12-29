@@ -6,9 +6,10 @@
 #   OUT=folder mac/bauen.sh    puts the app there instead. For a build that is only a try, let the name
 #                              end in .noindex: macOS may otherwise find that copy later and open it
 #                              instead of the real one.
-# The app is signed "ad hoc", without an account at Apple: macOS then takes every new build for
-# another app, and all permissions have to be given again. If its switch in
-# System Settings is on and it still does not work, remove Freelight from the list there first.
+# Without an account at Apple the app is signed "ad hoc": macOS then takes every new build for another
+# app, and all permissions have to be given again. If its switch in System Settings is on and it still
+# does not work, remove Freelight from the list there first. mac/zertifikat.sh makes a certificate of
+# your own, once; builds signed with it keep their permissions.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=en_US.UTF-8
@@ -48,7 +49,15 @@ mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 clang++ $FLAGS $(objects $APP) $LIBS -o "$BUNDLE/Contents/MacOS/Freelight"
 sed "s/@FREELIGHT_VERSION@/$VERSION/" mac/Info.plist > "$BUNDLE/Contents/Info.plist"
 bash mac/symbol.sh res/freelight-512.png "$BUNDLE/Contents/Resources/Freelight.icns"
-codesign --force --sign - "$BUNDLE"
+SIGNING="$HOME/.freelight-signing"
+if [ -f "$SIGNING/signing.keychain-db" ]; then
+  KEYCHAIN="$SIGNING/signing.keychain-db"
+  security unlock-keychain -p "$(cat "$SIGNING/password")" "$KEYCHAIN"
+  WHO=$(/usr/bin/openssl x509 -in "$SIGNING/certificate.pem" -noout -fingerprint -sha1 | sed 's/.*=//;s/://g')
+  codesign --force --keychain "$KEYCHAIN" --sign "$WHO" "$BUNDLE"
+else
+  codesign --force --sign - "$BUNDLE"
+fi
 codesign --verify --strict "$BUNDLE"
 echo "built $BUNDLE $VERSION ($(lipo -archs "$BUNDLE/Contents/MacOS/Freelight"))"
 

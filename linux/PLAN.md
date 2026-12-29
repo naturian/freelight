@@ -96,10 +96,27 @@ the new start after a hang; VoiceOver; macOS 12 to 26.
 - While any program fills a screen, messages are only in the menu, and permissions are only asked for from there or
   from the settings.
 - In Keynote "from the start" begins at the selected slide.
-- The app is only signed ad hoc: macOS warns before the first start, and after every new build all
-  permissions have to be given again. Better needs a paid Apple developer account.
+- Without a paid Apple developer account macOS warns before the first start, see below.
 - macOS may open a forgotten copy of the app from a build folder. Build for a try with
   `OUT=folder.noindex mac/bauen.sh`, and delete it afterwards.
+
+### Signing
+
+macOS ties the permissions to the signature. Keys never belong in the repository (`.gitignore` has the
+usual endings).
+
+- **Building it yourself:** ad hoc, and every build needs its permissions again. `mac/zertifikat.sh` makes a
+  certificate of your own in `~/.freelight-signing`, once; `mac/bauen.sh` then signs with it. Everybody has
+  another one, so such a build is only for one's own Mac.
+- **Builds at GitHub for every push:** ad hoc, only to see that it builds.
+- **Releases, to be done before the first one:** all of them signed with one and the same certificate, so
+  that an update keeps the permissions. Its key goes into an encrypted secret of a GitHub environment that
+  only a release may use, after approval, never pull requests; a copy of it is kept offline, for without it
+  every user has to give the permissions again.
+  1. Self-made certificate: free, but macOS warns before the first start and the user has to allow the app
+     under Privacy & Security.
+  2. "Developer ID" with notarization, 99 US dollars a year: no warning. Changing to it later costs
+     every user one more round of permissions.
 
 `mac/trackpad/` is a small program of its own that keeps the built-in trackpad working while the receiver
 of the Spotlight is plugged in. It is not part of the app yet.

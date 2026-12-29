@@ -3,3 +3,9 @@ dist/
 *.o
 *.exe
 !docs/
+# Keys for signing never belong in here.
+*.pem
+*.p12
+*.p8
+*.keychain-db
+.freelight-signing/
