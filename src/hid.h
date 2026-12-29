@@ -47,7 +47,9 @@ class HidChannel {
  private:
   void ReaderLoop();
   HANDLE h_ = INVALID_HANDLE_VALUE;
+#ifndef __APPLE__
   HANDLE stop_ = nullptr;
+#endif
   std::thread reader_;
   HidInfo info_;
   ReportFn onReport_;

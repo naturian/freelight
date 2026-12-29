@@ -7,6 +7,7 @@
 #include "hid.h"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
 #include <IOKit/hid/IOHIDLib.h>
 
 #include <condition_variable>
