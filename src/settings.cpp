@@ -210,6 +210,8 @@ void Settings::Load() {
   remind2 = GetInt(L"Talk", L"Reminder2", d.remind2, p);
   alarmAt = GetInt(L"Talk", L"AlarmAt", d.alarmAt, p);
   ownScreen = GetInt(L"Talk", L"OwnScreen", d.ownScreen, p);
+  clockX = GetInt(L"Talk", L"ClockX", d.clockX, p);
+  clockY = GetInt(L"Talk", L"ClockY", d.clockY, p);
 
   physicalLaser = GetInt(L"Laser", L"Enabled", 0, p) != 0;
   laserKnown = GetInt(L"Laser", L"Found", 0, p) != 0;
@@ -246,6 +248,8 @@ void Settings::Sanitize() {
   remind2 = Clamp(remind2, 0, 30);
   if (alarmAt < 0 || alarmAt > 1439) alarmAt = -1;
   ownScreen = Clamp(ownScreen, 0, 2);
+  clockX = Clamp(clockX, -500, 500);
+  clockY = Clamp(clockY, 0, 1000);
   pointerSpeed = Clamp(pointerSpeed, 0, 9);
   if (!laserKnown) physicalLaser = false;
 }
@@ -296,6 +300,8 @@ void Settings::Save() const {
   PutInt(L"Talk", L"Reminder2", remind2, p);
   PutInt(L"Talk", L"AlarmAt", alarmAt, p);
   PutInt(L"Talk", L"OwnScreen", ownScreen, p);
+  PutInt(L"Talk", L"ClockX", clockX, p);
+  PutInt(L"Talk", L"ClockY", clockY, p);
 
   PutInt(L"Laser", L"Enabled", physicalLaser, p);
   PutInt(L"Laser", L"Found", laserKnown, p);

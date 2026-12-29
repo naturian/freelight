@@ -160,6 +160,30 @@ int main(int argc, char** argv) {
       }
     }
     CHECK(buzz == 1);
+    // An alarm waits for each pulse to arrive, and they stay apart.
+    auto alarm = [&](int pulses, int ms) {
+      std::vector<double> at;
+      size_t from = mock::fromHost.size();
+      s.PlayAlarm(pulses);
+      for (const double end = NowMs() + ms; NowMs() < end; Pump(10)) {
+        std::lock_guard<std::mutex> lk(mock::m);
+        for (; from < mock::fromHost.size(); ++from) {
+          const auto& q = mock::fromHost[from];
+          if (q[2] == 9 && (q[3] >> 4) == 1 && q[4] == 8 && q[6] > 100) at.push_back(NowMs());
+        }
+      }
+      for (size_t i = 1; i < at.size(); ++i)
+        if (at[i] - at[i - 1] < 380) return -1;
+      return int(at.size());
+    };
+    CHECK(alarm(4, 2600) == 4);
+    mock::SetLatency(900);  // resting
+    CHECK(alarm(2, 3500) == 2);
+    mock::SetLatency(0);
+    s.PlayAlarm(4);
+    Pump(600);
+    s.StopAlarm();
+    CHECK(alarm(1, 1000) == 1);
     CHECK(again == 0);  // set up once, not over and over
     printf("pointer speed, and motion while back is held\n");
     CHECK(s.HasPointerSpeed() && mock::SpeedValue() == 0x14);

@@ -38,6 +38,59 @@ void Presenter::PlayHaptic(uint8_t waveform) {
   cv_.notify_all();
 }
 
+void Presenter::PlayAlarm(int pulses) {
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    alarm_ = pulses;
+  }
+  cv_.notify_all();
+}
+
+void Presenter::StopAlarm() {
+  std::lock_guard<std::mutex> lk(m_);
+  alarm_ = 0;
+}
+
+// One pulse. wait: until the remote has said that it got it.
+bool Presenter::Pulse(uint8_t waveform, bool strong, bool wait) {
+  const uint8_t ih = idxHaptic_.load(), iv = idxVibrate_.load();
+  if (!dev_ || (!ih && !iv)) return false;
+  uint8_t p[3] = {waveform, 0, 0};
+  if (!ih) {  // Spotlight 1: length (0 to 10), fixed 0xE8, intensity
+    std::lock_guard<std::mutex> lk(m_);
+    if (!cfg_.hapticEnabled) return false;
+    p[0] = strong ? 8 : waveform == 0 ? 2 : 0;
+    p[1] = 0xE8;
+    p[2] = uint8_t(25 + Clamp(cfg_.hapticLevel, 0, 100) * 230 / 100);
+  }
+  if (!wait) return dev_->Send(ih ? ih : iv, ih ? 4 : 1, {p[0], p[1], p[2]});
+  return dev_->CallBuf(ih ? ih : iv, ih ? 4 : 1, p, sizeof p, kReceiverTimeoutMs).ok;
+}
+
+// A resting remote listens only about once a second. Pulses that are sent without waiting
+// then get lost or run together, so each one waits until the one before has arrived.
+void Presenter::RunAlarm() {
+  int sent = 0, misses = 0;
+  while (misses < 3) {
+    {
+      std::unique_lock<std::mutex> lk(m_);
+      if (sent) cv_.wait_for(lk, std::chrono::milliseconds(420), [this] { return quit_ || pauseReq_ || gone_ || !alarm_; });
+      if (quit_ || pauseReq_ || gone_ || alarm_ <= 0) break;
+    }
+    if (!Pulse(0, true, true)) {
+      ++misses;
+      Sleep(150);
+      continue;
+    }
+    ++sent;
+    std::lock_guard<std::mutex> lk(m_);
+    if (alarm_ > 0) --alarm_;
+  }
+  Log("presenter: alarm: %d pulses delivered%s", sent, misses ? " (some had to be repeated)" : "");
+  std::lock_guard<std::mutex> lk(m_);
+  alarm_ = 0;
+}
+
 void Presenter::Rescan() {
   {
     std::lock_guard<std::mutex> lk(m_);
@@ -212,11 +265,12 @@ void Presenter::Run() {
     bool doRescan = false, doReconfigure = false, gone = false, pauseReq = false,
          resumeReq = false, cfgDirty = false, doCheck = false;
     std::vector<uint8_t> haptics;
+    bool alarm = false;
     {
       std::unique_lock<std::mutex> lk(m_);
       cv_.wait_for(lk, std::chrono::milliseconds(1000), [this] {
         return quit_ || rescan_ || reconfigure_ || gone_ || pauseReq_ || resumeReq_ ||
-               !hapticQueue_.empty() || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
+               !hapticQueue_.empty() || (alarm_ > 0 && dev_) || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
       });
       if (quit_) break;
       doRescan = rescan_;
@@ -228,6 +282,8 @@ void Presenter::Run() {
       doCheck = checkReq_;
       rescan_ = reconfigure_ = gone_ = pauseReq_ = resumeReq_ = checkReq_ = false;
       haptics.swap(hapticQueue_);
+      alarm = alarm_ > 0;
+      if (!dev_) alarm_ = 0;
     }
 
     if (pauseReq) {
@@ -275,19 +331,8 @@ void Presenter::Run() {
     } else if (cfgDirty) {
       ApplyConfig(false);
     }
-    for (uint8_t wf : haptics) {
-      uint8_t vibrate = 0;
-      const uint8_t ih = idxHaptic_.load();
-      const uint8_t iv = idxVibrate_.load();
-      if (ih) {
-        dev_->Send(ih, 4, {wf});
-      } else if (iv) {  // Spotlight 1: length, fixed 0xE8, intensity
-        std::lock_guard<std::mutex> lk(m_);
-        if (cfg_.hapticEnabled)
-          vibrate = uint8_t(25 + Clamp(cfg_.hapticLevel, 0, 100) * 230 / 100);
-      }
-      if (vibrate) dev_->Send(iv, 1, {uint8_t(wf == 0 ? 2 : 0), 0xE8, vibrate});
-    }
+    for (uint8_t wf : haptics) Pulse(wf, false, false);
+    if (alarm) RunAlarm();
     if (retryAt_ && NowMs() >= retryAt_) {
       Log("presenter: retrying the button setup");
       ApplyConfig(false);

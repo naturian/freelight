@@ -91,6 +91,7 @@ struct Settings {
   int remind1 = 5;          // minutes before the end, 0..30, 0 = off
   int remind2 = 0;
   int alarmAt = -1;         // vibrate at this time of day once (minutes since midnight), -1 = off
+  int clockX = 0, clockY = 15;  // where that is, see TimerWindow::Place
   int ownScreen = 1;        // with two screens, on the one without the show: 0 nothing, 1 timer, 2 clock
 
   // Real laser (found by the laser finder in diagnostics).

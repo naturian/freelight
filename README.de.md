@@ -21,7 +21,8 @@ Siehe [Danksagung](#danksagung).
 - **Jede Taste frei belegbar**: kurz, doppelt und lang gedrückt, zum Beispiel mit erster Folie,
   Schwarzbild, Lautstärke oder einem anderen Halte-Effekt.
 - **Halten und bewegen**: „Weiter“ oder „Zurück“ halten und den Spotlight bewegen, um zu scrollen, die
-  Lautstärke zu ändern oder zu schwenken. Oder beim Halten schnell weiterblättern.
+  Lautstärke zu ändern oder zu schwenken (in PowerPoint bei vergrößerter Folie). Oder beim Halten schnell
+  weiterblättern.
 - **Eigene Tasten**: eine Taste deiner Wahl, auch mit Strg, Alt oder Umschalt (nicht Esc oder die
   Windows-Taste).
 - **Vortragstimer**: startet mit deinem ersten „Weiter“ und vibriert vor dem Ende und am Ende. Bei zwei

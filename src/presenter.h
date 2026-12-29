@@ -50,6 +50,9 @@ class Presenter {
   void Stop();
   void Configure(const Config& c);
   void PlayHaptic(uint8_t waveform);
+  // An alarm: this many strong pulses in a row, even if the remote has been resting.
+  void PlayAlarm(int pulses);
+  void StopAlarm();
   void Rescan();
   void Reconfigure();
   // The remote is being used (the app saw it move the pointer): check its setup now.
@@ -84,6 +87,8 @@ class Presenter {
   void QuickCheck();
   uint8_t DivertFlags(uint16_t cid, bool on, bool motion = false) const;
   void ApplySpeed(int level);
+  bool Pulse(uint8_t waveform, bool strong, bool wait);
+  void RunAlarm();
   void ReadForceButtons();
   bool EnableForceButtons();  // false = could not be delivered, try again
   void ApplyPressure(int level, bool always);
@@ -105,6 +110,7 @@ class Presenter {
   bool checkReq_ = false;  // a light press just started: check the setup now
   bool pauseReq_ = false, resumeReq_ = false, cfgDirty_ = true;
   std::vector<uint8_t> hapticQueue_;
+  int alarm_ = 0;  // pulses still to play
   Config cfg_;
   std::wstring name_;
   std::condition_variable pausedCv_;

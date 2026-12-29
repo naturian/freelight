@@ -27,7 +27,7 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - **Every button is yours**: give each short, double and long press an action, such as first
   slide, black screen, volume, or another hold effect.
 - **Hold and move**: hold *Next* or *Back* and move the remote to scroll, change the volume or
-  pan. Or keep paging while you hold.
+  pan (in PowerPoint: while zoomed in). Or keep paging while you hold.
 - **Own keys**: put a key on a button, also with Ctrl, Alt or Shift (not Esc or the Windows key).
 - **Talk timer**: starts with your first *Next*, vibrates before the end and at the end. With two
   screens it shows the time left on yours: where PowerPoint has its presenter view, otherwise on

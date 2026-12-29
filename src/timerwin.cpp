@@ -19,7 +19,7 @@ using std::min;
 
 namespace {
 constexpr wchar_t kClass[] = L"FreelightTimer";
-constexpr int kW = 168, kH = 64;  // at 100 % scaling
+constexpr int kW = 21, kH = 8;  // proportions
 }  // namespace
 
 void DrawTimer(Gdiplus::Graphics& g, int w, int h, const std::wstring& text, TimerWindow::Look look) {
@@ -86,8 +86,10 @@ LRESULT CALLBACK TimerWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         MONITORINFO mi{sizeof mi};
         GetWindowRect(h, &r);
         if (MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == self->mon_ && GetMonitorInfoW(self->mon_, &mi)) {
-          self->offX_ = MulDiv(std::max(0L, mi.rcWork.right - r.right), 96, self->dpi_);
-          self->offY_ = MulDiv(std::max(0L, mi.rcWork.bottom - r.bottom), 96, self->dpi_);
+          const RECT& a = mi.rcWork;
+          self->x_ = MulDiv((r.left + r.right) / 2 - (a.left + a.right) / 2, 1000, std::max(1L, a.right - a.left));
+          self->y_ = MulDiv(r.top - a.top, 1000, std::max(1L, a.bottom - a.top));
+          if (self->moved) self->moved(self->x_, self->y_);
         }
         self->text_.clear();  // back onto its screen with the next update
       }
@@ -127,10 +129,12 @@ void TimerWindow::Show(HMONITOR mon, const std::wstring& text, Look look) {
   look_ = look;
   dpi_ = int(dx);
   area_ = mi.rcWork;
-  const int w = MulDiv(kW, dpi_, 96), h = MulDiv(kH, dpi_, 96);
+  // Readable from a step away: a good tenth of the screen's height.
   const RECT& a = mi.rcWork;
-  POINT at{std::max(a.left, a.right - w - LONG(MulDiv(offX_, dpi_, 96))),
-           std::max(a.top, a.bottom - h - LONG(MulDiv(offY_, dpi_, 96)))};
+  const int h = std::max(MulDiv(72, dpi_, 96), int(a.bottom - a.top) / 9), w = h * kW / kH;
+  POINT at{(a.left + a.right - w) / 2 + MulDiv(x_, a.right - a.left, 1000), a.top + MulDiv(y_, a.bottom - a.top, 1000)};
+  at.x = std::max(a.left, std::min(at.x, a.right - w));
+  at.y = std::max(a.top, std::min(at.y, a.bottom - h));
   BITMAPINFO bi{};
   bi.bmiHeader.biSize = sizeof bi.bmiHeader;
   bi.bmiHeader.biWidth = w;

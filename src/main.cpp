@@ -45,7 +45,6 @@ enum : UINT_PTR {
   TIMER_LENS,
   TIMER_TALK,
   TIMER_BREATH,
-  TIMER_BUZZ,
   TIMER_BUZZ_END,
   TIMER_FEEL,
   TIMER_MOVE,
@@ -147,6 +146,16 @@ bool PresentationRunning() {
          r.top <= mi.rcMonitor.top && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom;
 }
 
+// Would dragging pan here? A PowerPoint show takes the end of a drag for a click and turns the
+// slide, except while it is zoomed in: then the pointer is a hand of its own. (The system's
+// hand means a link, and that should not be clicked either.)
+bool CanPan() {
+  if (!SlideShow() || GetForegroundWindow() != SlideShow()) return true;
+  CURSORINFO c{sizeof c};
+  return GetCursorInfo(&c) && (c.flags & CURSOR_SHOWING) && c.hCursor && c.hCursor != LoadCursorW(nullptr, IDC_ARROW) &&
+         c.hCursor != LoadCursorW(nullptr, IDC_HAND);
+}
+
 // Presses a key with CHORD_* modifiers.
 void SendChord(uint16_t chord) {
   INPUT in[8] = {};
@@ -189,8 +198,9 @@ void SendMouse(DWORD flags, LONG dx = 0, LONG dy = 0, DWORD data = 0) {
 // A finger leaving a hard press passes through the light one for up to this long (ms).
 constexpr double kLettingGo = 350;
 
-// How far the remote has to move for one step while back or next is held.
-constexpr int kScrollStep = 60, kVolumeStep = 40, kPanStart = 12;
+// How far the remote has to move for one step while back or next is held. Measured: moving the
+// arm up or down once reports 400 to 800 with a Spotlight 2 and about 1200 with a Spotlight 1.
+constexpr int kScrollStep = 160, kVolumeStep = 60, kPanStart = 12;
 
 void SendLeftClick() {
   INPUT in[2] = {};
@@ -215,6 +225,7 @@ struct Remote {
   double holdHardUntil = 0;
   double hardUp = -1e9;    // when the hard press ended
   double heldSince = 0;
+  int heldPath = 0;        // how far the pointer was moved in it
   int heldMotion = 0;      // pointer reports during this hold
   bool movedInHold = false;  // the remote does move the pointer while we take the hold over
   int stillHolds = 0;
@@ -323,7 +334,6 @@ class App : public UiHost {
   void StopBreath();
   void OnSlideButton(bool next);
   void Buzz(int pulses, uint8_t wave = kWaveSharp, Remote* only = nullptr);
-  void NextPulse();
   void OnRawInput(HRAWINPUT h);
   int Classify(HANDLE dev);
   void OnRemoteMotion(Remote& r);
@@ -346,9 +356,6 @@ class App : public UiHost {
   int talkShown_ = 0;         // minute shown in the tray
   double breathStart_ = -1, breathEnd_ = -1e9;
   Breath::Phase breathPhase_ = Breath::Done;
-  int pulses_ = 0;            // still to send
-  uint8_t pulseWave_ = 0;
-  Remote* pulseTo_ = nullptr;  // null = every remote
   TimerWindow timerWindow_;
   int alarmSet_ = -1, lastClock_ = 0;  // the alarm as last seen, and the minute of the last look
   Effect frozen_ = Effect::None;       // stays on the screen after letting go
@@ -449,6 +456,11 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
     r.p.Configure(PresenterConfig(r.model));
     r.p.Start(hwnd_);
   }
+  timerWindow_.moved = [this](int x, int y) {
+    s_.clockX = x;
+    s_.clockY = y;
+    SetTimer(hwnd_, TIMER_SAVE, 400, nullptr);
+  };
   AddTrayIcon();
   ApplySettings();  // also starts what depends on the time: alarm, clock
 
@@ -766,6 +778,8 @@ void App::MotionEnded() {
   for (Remote& r : r_) {
     if (r.motionUntil == 0 || NowMs() < r.motionUntil) continue;
     const double last = r.motionUntil - 250;
+    if (last - r.heldSince >= 300)
+      Log("app: Spotlight %d moved the pointer by %d in %.0f ms", r.model == SPOTLIGHT_1 ? 1 : 2, r.heldPath, last - r.heldSince);
     r.motionUntil = 0;
     // Not after a short tap, and not after a hard press: that left its own effect.
     // And only a hold that was really seen, not the guess for a remote that is not set up yet.
@@ -785,7 +799,7 @@ void App::Latch(Effect e) {
 // The highlight button starts being held (reported by the remote, or seen as motion).
 void App::OnHold(Remote& r) {
   r.heldSince = NowMs();
-  r.heldMotion = 0;
+  r.heldMotion = r.heldPath = 0;
   StopBreath();
   if (r.batteryBuzz) {
     r.batteryBuzz = false;
@@ -797,6 +811,7 @@ void App::OnHold(Remote& r) {
 
 void App::OnHoldEnd(Remote& r) {
   if (r.model != SPOTLIGHT_1 || r.p.LightFromMotion()) return;
+  Log("app: Spotlight 1 moved the pointer by %d in %.0f ms", r.heldPath, NowMs() - r.heldSince);
   // Taking the hold over is only fine while the remote still moves the pointer. If it does
   // not, leave the hold to the remote from now on and see it as pointer motion.
   if (NowMs() - r.heldSince > 700) {
@@ -909,8 +924,10 @@ void App::OnMove(Remote& r, int dx, int dy) {
   if (r.move == KeyAction::MovePan) {
     if (!r.dragging) {
       if (std::abs(r.moveX) + std::abs(r.moveY) < kPanStart) return;  // a steady hand is no pan
-      r.dragging = true;
-      SendMouse(MOUSEEVENTF_LEFTDOWN);
+      if (CanPan()) {
+        r.dragging = true;
+        SendMouse(MOUSEEVENTF_LEFTDOWN);
+      }
     }
     SendMouse(MOUSEEVENTF_MOVE, r.moveX, r.moveY);
     r.moveX = r.moveY = 0;
@@ -1028,7 +1045,7 @@ void App::StopBreath() {
   if (breathStart_ < 0) return;
   breathStart_ = -1;
   breathEnd_ = NowMs();
-  pulses_ = 0;
+  for (Remote& r : r_) r.p.StopAlarm();
   KillTimer(hwnd_, TIMER_BREATH);
   ApplySettings();
 }
@@ -1086,6 +1103,7 @@ void App::OnClock() {
 // is. Otherwise the show is where a program fills the screen, and the clock is only shown on
 // the main screen; if both are full, it is not clear who sees what, so there is none.
 void App::UpdateTimerWindow() {
+  timerWindow_.Place(s_.clockX, s_.clockY);
   std::wstring text;
   TimerWindow::Look look = TimerWindow::Plain;
   if (s_.ownScreen == 1 && talk_.Running()) {
@@ -1121,24 +1139,17 @@ void App::UpdateTimerWindow() {
 
 // Vibrates in every connected remote, whichever is in the hand, or only in one.
 void App::Buzz(int pulses, uint8_t wave, Remote* only) {
-  pulseTo_ = only;
-  pulses_ = pulses;
-  pulseWave_ = wave;
   if (s_.haptics == HapticMode::Off) {
-    buzzUntil_ = NowMs() + pulses * 380 + 1500;
+    const int ms = pulses * 500 + 4000;  // resting remotes take a moment
+    buzzUntil_ = NowMs() + ms;
     for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
-    SetTimer(hwnd_, TIMER_BUZZ_END, UINT(pulses * 380 + 1550), nullptr);
+    SetTimer(hwnd_, TIMER_BUZZ_END, UINT(ms) + 50, nullptr);
   }
-  NextPulse();
-}
-
-void App::NextPulse() {
-  KillTimer(hwnd_, TIMER_BUZZ);
-  if (pulses_ <= 0) return;
-  --pulses_;
-  for (Remote& r : r_)
-    if (r.p.Connected() && (!pulseTo_ || pulseTo_ == &r)) r.p.PlayHaptic(pulseWave_);
-  if (pulses_ > 0) SetTimer(hwnd_, TIMER_BUZZ, 380, nullptr);
+  for (Remote& r : r_) {
+    if (!r.p.Connected() || (only && only != &r)) continue;
+    if (wave == kWaveSubtle) r.p.PlayHaptic(wave);
+    else r.p.PlayAlarm(pulses);
+  }
 }
 
 void App::ResetSettings(HWND owner) {
@@ -1337,6 +1348,7 @@ void App::OnRawInput(HRAWINPUT h) {
     // receiver that only the presenter uses.
     const bool motionMode = r->p.LightFromMotion();
     if (moved || (motionMode && m.usButtonFlags == 0)) {
+      r->heldPath += std::abs(int(m.lLastX)) + std::abs(int(m.lLastY));
       if (kind != 2 || (motionMode && !r->p.ReceiverShared())) OnRemoteMotion(*r);
     }
   } else if (ri->header.dwType == RIM_TYPEKEYBOARD) {
@@ -1575,9 +1587,6 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
         case TIMER_BREATH:
           OnBreathTick();
           break;
-        case TIMER_BUZZ:
-          NextPulse();
-          break;
         case TIMER_MOVE:
           KillTimer(hwnd_, TIMER_MOVE);
           for (Remote& r : r_)
@@ -1600,7 +1609,7 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
         case TIMER_FEEL:
           KillTimer(hwnd_, TIMER_FEEL);
           feltStrength_ = s_.hapticStrength;
-          if (breathStart_ < 0 && pulses_ == 0) Buzz(1);
+          if (breathStart_ < 0) Buzz(1);
           break;
         case TIMER_NAV_LIT:
           KillTimer(hwnd_, TIMER_NAV_LIT);
