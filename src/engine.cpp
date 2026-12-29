@@ -281,9 +281,10 @@ void Engine::MotionEnded() {
     if (last - r.heldSince >= 300)
       Log("app: Spotlight %d moved the pointer by %d in %.0f ms", r.model == SPOTLIGHT_1 ? 1 : 2, r.heldPath, last - r.heldSince);
     r.motionUntil = 0;
-    // Not after a short tap, and not after a hard press: that left its own effect.
+    // Not after a short tap, and not after a hard press: that left its own effect. Nor while that
+    // still lasts and only the hand is still.
     // And only a hold that was really seen, not the guess for a remote that is not set up yet.
-    if (r.p.Connected() && r.p.LightFromMotion() && last - r.heldSince >= 300 && last >= r.hardUp + kLettingGo)
+    if (!(r.buttons & BTN_HARD) && r.p.Connected() && r.p.LightFromMotion() && last - r.heldSince >= 300 && last >= r.hardUp + kLettingGo)
       Freeze(r, LightEffect(r));
   }
 }
@@ -296,7 +297,8 @@ void Engine::Latch(Effect e) {
   UpdateEffect();
 }
 
-// The highlight button starts being held (reported by the remote, or seen as motion).
+// The highlight button starts being held (reported by the remote, or seen as motion), lightly or
+// pressed all the way at once.
 void Engine::OnHold(Remote& r) {
   r.heldSince = NowMs();
   r.heldMotion = r.heldPath = 0;
@@ -306,7 +308,8 @@ void Engine::OnHold(Remote& r) {
     Buzz(3, kWaveSharp, &r);
   }
   latched_ = Effect::None;  // the remote takes over from Settings
-  if (s_.haptics == HapticMode::EveryPress) Haptic(r, kWaveSubtle);
+  // (A hard press has a vibration of its own.)
+  if (s_.haptics == HapticMode::EveryPress && !(r.buttons & BTN_HARD)) Haptic(r, kWaveSubtle);
 }
 
 void Engine::OnHoldEnd(Remote& r) {
@@ -353,6 +356,8 @@ void Engine::OnButtons(Remote& r, LPARAM mask) {
     Freeze(r, LightEffect(r));
   }
   if (down & BTN_HARD) {
+    // A quick firm press never was a light one: the hold begins here, too.
+    if (!(old & highlight) && !r.MotionLight()) OnHold(r);
     r.holdHardUntil = 0;
     latched_ = Effect::None;
     Haptic(r, kWaveSharp);

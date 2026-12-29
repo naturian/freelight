@@ -72,7 +72,7 @@ class Engine {
   bool HasPressure(Model m) { return r_[m].p.HasPressure(); }
   LPARAM RemoteButtons(Model m) {
     const Remote& r = r_[m];
-    return r.buttons | (r.MotionLight() ? BTN_SOFT : 0) | (NowMs() < r.navUntil ? r.navLit : 0);
+    return r.buttons | (r.MotionLight() ? LPARAM(BTN_SOFT) : 0) | (NowMs() < r.navUntil ? r.navLit : 0);
   }
   LPARAM RemoteSeen(Model m) { return r_[m].seen; }
   bool RemoteConnected(Model m) { return r_[m].p.Connected(); }

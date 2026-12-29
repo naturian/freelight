@@ -43,6 +43,7 @@ bool needsDefaultForce = false;  // hard press only fires once the force is at m
 int deliberateDrops = 0;
 uint8_t speed = 0x14;
 std::atomic<int> refuseSpeed{0};
+std::atomic<int> refuseButtons{0};
 std::set<uint16_t> held;
 const uint8_t kSlot = 2;     // the Spotlight's pairing slot on the receiver
 const uint8_t kOtherSlot = 1;  // another Logitech device (a mouse) on the same receiver
@@ -244,6 +245,7 @@ void Handle(const uint8_t* q) {
         return Reply(q, {p[0], p[1], reporting[cid], uint8_t(rm >> 8), uint8_t(rm)});
       }
       if (fn == 3) {
+        if (refuseButtons > 0) return --refuseButtons, Error(q, 8);
         if (quirky && cid == 0x01A8 && (p[2] & 0x01) && !droppedHardOnce) {
           droppedHardOnce = true;  // swallowed: no answer at all
           ++deliberateDrops;
@@ -298,6 +300,7 @@ void Move(int dx, int dy) {
         uint8_t(dy >> 8), uint8_t(dy), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
 }
 void RefuseSpeed(int times) { refuseSpeed = times; }
+void RefuseButtons(int times) { refuseButtons = times; }
 int SpeedValue() {
   std::lock_guard<std::mutex> lk(m);
   return speed;

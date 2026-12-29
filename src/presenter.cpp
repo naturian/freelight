@@ -570,6 +570,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   }
   if (deviceForgot) {
     speedTries_ = 0;
+    retryRounds_ = 0;  // it is back: what was tried in vain while it slept does not count any more
     laserApplied_ = false;
     forceReportingOn_ = false;
     unsupported_.clear();

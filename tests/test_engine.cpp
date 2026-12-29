@@ -486,6 +486,15 @@ void Freezing() {
   m.Wait(2000);
   m.Is("a slow tap that moved the pointer is no hold", "ek", "spotlight@20 none@390 click@390");
 
+  m.s.keys[S2].second = Effect::None;
+  m.Changed();
+  m.Buttons(S2, BTN_HARD);  // at once, without a light press before it
+  m.Motion(Source::Spotlight2, 50);
+  m.Wait(600);  // the hand stands still, the button is still held
+  m.Buttons(S2, 0);
+  m.Wait(5000);
+  m.Is("a hard press that is to show nothing leaves nothing", "e", "");
+
   Desk n;  // the light press reported by the remote
   n.s.freeze = true;
   n.Changed();
@@ -853,6 +862,12 @@ void Battery() {
   }
   d.Is("charged in between: again", "tv",
        "Spotlight 2: battery low/Only 9% left. Please charge it soon. two:pulses3");
+  level(26);
+  level(9);
+  d.Forget();
+  d.Buttons(S2, BTN_HARD);
+  d.Buttons(S2, 0);
+  d.Is("a firm press without a light one before it counts, too", "v", "two:pulses3 two:tick0");
   d.two.charging = true;
   level(9);
   d.two.charging = false;
@@ -894,6 +909,14 @@ void Breathing() {
   d.Wait(5000);
   d.Press(S2, BTN_ACTION);
   d.Yes("the action button stops it and does not start it again", d.e.BreathMs() < 0);
+  d.e.ToggleBreath();
+  d.s.haptics = HapticMode::EveryPress;
+  d.Changed();
+  d.Buttons(S2, BTN_HARD);
+  d.Is("pressing hard at once stops it, with one tick", "v", "two:quiet one:quiet two:tick0");
+  d.Yes("... at once, too", d.e.BreathMs() < 0);
+  d.Buttons(S2, 0);
+  d.s.haptics = HapticMode::HardPress;
   d.e.ToggleBreath();
   d.s.hapticStrength = 90;
   d.Changed();

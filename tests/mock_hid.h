@@ -19,6 +19,7 @@ void PressButtons(std::initializer_list<uint16_t> cids);
 void Press(int force);
 void Move(int dx, int dy);  // the remote moves while a button with raw XY is held
 void RefuseSpeed(int times);  // the remote is busy when asked to set the speed
+void RefuseButtons(int times);  // ... or to set up a button
 int SpeedValue();         // pointer speed as last set
 int ForceValue();         // the remote's current force-sensing threshold
 void SetHardAs(uint16_t cid);  // the remote reports the hard press as this control

@@ -291,6 +291,27 @@ int main(int argc, char** argv) {
     mock::AnnounceReconnect();
     Pump(1500);
     CHECK(Rep(0x00DA) == 1 && Rep(0x00DC) == 0);
+    printf("asleep for longer, and slow to wake up\n");
+    auto requests = [] {
+      std::lock_guard<std::mutex> lk(mock::m);
+      return mock::fromHost.size();
+    };
+    mock::SetOutOfRange(true);
+    sc.divertKeys = {0x00DA, 0x00DC};
+    s.Configure(sc);
+    Pump(18000);
+    const size_t tried = requests();
+    Pump(6000);
+    CHECK(requests() == tried);  // a few attempts, then silence
+    CHECK(s.Connected() && Rep(0x00DC) == 0);
+    mock::SetOutOfRange(false);
+    mock::RefuseButtons(5 * 4);  // awake, but the buttons are busy for another moment
+    mock::AnnounceReconnect();
+    for (int i = 0; i < 90 && Rep(0x00DC) != 1; ++i) Pump(100);
+    CHECK(Rep(0x00DC) == 1 && Rep(0x00DA) == 1);  // without a press
+    sc.divertKeys = {0x00DA};
+    s.Configure(sc);
+    Pump(500);
     sc.holdFromMotion = true;
     s.Configure(sc);
     Pump(400);
