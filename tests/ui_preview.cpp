@@ -262,8 +262,14 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"18-spotlight1-hilfe", 4, Effect::Spotlight, 144, false, true);
   shot(L"19-effekt-lupe", 1, Effect::Magnifier, 144, false, true);
   UiPreviewKey(0);
-  host.s.model = SPOTLIGHT_2;
+  host.s = Settings();
   shot(L"9-englisch", 0, Effect::Spotlight, 96, true, false);
+  shot(L"docs-settings", 0, Effect::Spotlight, 144, false, false);
+  shot(L"docs-settings.de", 0, Effect::Spotlight, 144, false, true);
+  host.breath = 6200;
+  shot(L"docs-talk", 2, Effect::Spotlight, 144, false, false);
+  shot(L"docs-talk.de", 2, Effect::Spotlight, 144, false, true);
+  host.breath = -1;
   host.connected = false;
   shot(L"10-getrennt", 0, Effect::Spotlight, 96, false, true);
   host.connected = true;
