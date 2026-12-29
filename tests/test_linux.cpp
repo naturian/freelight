@@ -47,7 +47,7 @@ static void TestSettings(const std::string& home) {
   Settings s;
   s.keys[0].act[G_NEXT_HOLD] = KeyAction::MoveScroll;
   s.keys[1].act[G_TAP2] = KeyAction::Custom;
-  s.keys[1].chord[G_TAP2] = CHORD_CTRL | VK_F9;
+  s.keys[1].chord[G_TAP2] = CHORD_CTRL | (VK_F1 + 8);
   s.keys[1].light = Effect::Draw;
   s.laserColor = 0x12AB9F;
   s.alarmAt = 890;
@@ -63,7 +63,7 @@ static void TestSettings(const std::string& home) {
   Settings r;
   r.Load();
   CHECK(r.keys[0].act[G_NEXT_HOLD] == KeyAction::MoveScroll && r.keys[1].act[G_TAP2] == KeyAction::Custom);
-  CHECK(r.keys[1].chord[G_TAP2] == (CHORD_CTRL | VK_F9) && r.keys[1].light == Effect::Draw);
+  CHECK(r.keys[1].chord[G_TAP2] == (CHORD_CTRL | (VK_F1 + 8)) && r.keys[1].light == Effect::Draw);
   CHECK(r.laserColor == 0x12AB9F && r.alarmAt == 890 && r.clockX == -120 && r.freeze && r.talkMinutes == 47);
   std::ifstream f(home + "/config/freelight/settings.ini");
   const std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
