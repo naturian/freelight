@@ -10,6 +10,7 @@ struct OverlayParams {
   int zoomTenths = 25, lensRadius = 170, laserSize = 14, penWidth = 6;
   uint32_t laserColor = 0xFF2E2E, penColor = 0xFF3B30;
   int steady = 2;
+  int live = 0;  // the magnifier
   static OverlayParams From(const Settings& s) {
     OverlayParams p;
     p.spotRadius = s.spotRadius;
@@ -23,6 +24,7 @@ struct OverlayParams {
     p.laserColor = s.laserColor;
     p.penColor = s.penColor;
     p.steady = s.steady;
+    p.live = s.liveLens;
     return p;
   }
   bool operator==(const OverlayParams& o) const { return memcmp(this, &o, sizeof o) == 0; }

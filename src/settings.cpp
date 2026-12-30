@@ -236,6 +236,7 @@ void Settings::Load() {
   freeze = GetInt(L"Behaviour", L"FreezeEffect", d.freeze, p) != 0;
   pointerSpeed = GetInt(L"Behaviour", L"PointerSpeed", d.pointerSpeed, p);
   steady = GetInt(L"Behaviour", L"Stabilizer", d.steady, p);
+  liveLens = GetInt(L"Behaviour", L"LiveMagnifier", d.liveLens, p) != 0;
   batteryAlarm = GetInt(L"Behaviour", L"BatteryAlarm", d.batteryAlarm, p) != 0;
   clearInkOnSlide = GetInt(L"Behaviour", L"ClearDrawingOnSlideChange", d.clearInkOnSlide, p) != 0;
   haptics = HapticMode(GetInt(L"Behaviour", L"Vibration", int(d.haptics), p));
@@ -332,6 +333,7 @@ void Settings::Save() const {
   PutInt(L"Behaviour", L"FreezeEffect", freeze, p);
   PutInt(L"Behaviour", L"PointerSpeed", pointerSpeed, p);
   PutInt(L"Behaviour", L"Stabilizer", steady, p);
+  PutInt(L"Behaviour", L"LiveMagnifier", liveLens, p);
   PutInt(L"Behaviour", L"BatteryAlarm", batteryAlarm, p);
   PutInt(L"Behaviour", L"ClearDrawingOnSlideChange", clearInkOnSlide, p);
   PutInt(L"Behaviour", L"Vibration", int(haptics), p);

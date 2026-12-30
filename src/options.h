@@ -90,6 +90,9 @@ inline ColorOption EffectColors(Effect fx) {
 }
 
 inline std::vector<ToggleOption> EffectToggles(Effect fx) {
+  if (fx == Effect::Magnifier)
+    return {{Tr(L"Live picture", L"Livebild"), Tr(L"Videos go on in the lens. Takes more power", L"Videos laufen in der Lupe weiter. Braucht mehr Leistung"),
+             &Settings::liveLens}};
   if (fx != Effect::Draw) return {};
   return {{Tr(L"Clear on slide change", L"Beim Folienwechsel löschen"), L"", &Settings::clearInkOnSlide}};
 }

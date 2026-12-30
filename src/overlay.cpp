@@ -9,6 +9,7 @@
 #include <memory>
 #include <thread>
 
+#include "live_lens.h"
 #include "raster.h"
 
 namespace Gdiplus {
@@ -240,6 +241,7 @@ struct Overlay::Impl {
   float spriteScale = 0.f;
   bool spritesDirty = true;
   LensCache lensCache;
+  LiveLens live;  // what is in the lens, below the layer with its ring
   Image snap;
   RECT snapRc{};
   bool snapValid = false;
@@ -420,6 +422,8 @@ struct Overlay::Impl {
       if (d) top(*d);
     for (auto& k : inks)
       if (k) top(*k);
+    if (live.Visible())
+      SetWindowPos(live.Window(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     top(lens);
     top(dot);
     top(toast);
@@ -550,6 +554,18 @@ struct Overlay::Impl {
     const int ring = std::max(2, int(2.5f * M.scale + 0.5f));
     const int shadow = int(16 * M.scale + 0.5f);
     PrepareLens(lensCache, R, ring, shadow, 0xFFFFFF);
+    if (live.Running()) {
+      if (!want) return;  // fades out where it was
+      if (lensDirty || lens.img.w != lensCache.L) {
+        RenderLensFrame(lens.img, lensCache);
+        lens.size = SIZE{lensCache.L, lensCache.L};
+        lens.needFull = true;
+        lensDirty = false;
+      }
+      const POINT np{cur.x - lensCache.L / 2, cur.y - lensCache.L / 2};
+      if (!SamePt(np, lens.pos)) lens.pos = np, lens.posDirty = true;
+      return;
+    }
     if (want && snapValid) {
       if (lensDirty || !SamePt(cur, lastLensCur) || lens.img.w != lensCache.L) {
         RenderLens(lens.img, lensCache, snap, snapRc.left, snapRc.top, cur.x, cur.y,
@@ -565,6 +581,26 @@ struct Overlay::Impl {
         lens.posDirty = true;
       }
     }
+  }
+
+  // After Step(lens): both windows show the same moment. The ink stays in the picture, it belongs to the slide.
+  void ShowLive() {
+    if (!live.Running()) return;
+    if (lens.alpha <= 0.f || !lens.visible) return live.Hide();
+    std::vector<HWND> ours{lens.hwnd};
+    for (auto& d : dims)
+      if (d && d->hwnd) ours.push_back(d->hwnd);
+    for (Layer* l : {&dot, &toast})
+      if (l->hwnd) ours.push_back(l->hwnd);
+    live.LeaveOut(ours);
+    const bool first = !live.Visible();
+    // One pixel more than the disc: its edge has no soft steps, and is covered by the ring.
+    const POINT at{lens.pos.x + lensCache.L / 2, lens.pos.y + lensCache.L / 2};
+    if (!live.Show(at, lensCache.R + 1, P.zoomTenths / 10.f, AlphaByte(lens.alpha))) {
+      lensDirty = true;  // a still picture from the next frame on
+      return;
+    }
+    if (first) restackNeeded = true;
   }
 
   // ------------------------------------------------------------ laser dot / pen tip
@@ -866,8 +902,10 @@ struct Overlay::Impl {
       RenderToast(pendingToast);
     }
 
-    // Magnifier needs a clean screenshot before it shows.
-    if (wantLens && (!snapValid || snapMon != mons[curMon].h)) CaptureForLens(curMon);
+    // The magnifier is live if the user wants it. Else, or where that does not work, it needs a clean screenshot before it shows.
+    if (!P.live && live.Running()) live.Stop(), lensDirty = true;
+    if (P.live && wantLens && !live.Running() && !RunningOnWine() && live.Start()) lensDirty = true;
+    if (wantLens && !live.Running() && (!snapValid || snapMon != mons[curMon].h)) CaptureForLens(curMon);
 
     // Spotlight / squarelight: only the monitor under the pointer is dimmed.
     for (size_t i = 0; i < mons.size(); ++i) {
@@ -879,7 +917,7 @@ struct Overlay::Impl {
       }
     }
 
-    lens.target = (wantLens && snapValid) ? 1.f : 0.f;
+    lens.target = (wantLens && (live.Running() || snapValid)) ? 1.f : 0.f;
     if (lens.target > 0.f || lens.alpha > 0.f) UpdateLens(wantLens);
 
     dot.target = wantDot ? 1.f : 0.f;
@@ -912,6 +950,7 @@ struct Overlay::Impl {
     for (auto& k : inks)
       if (k) Step(*k, dt);
     Step(lens, dt);
+    ShowLive();
     Step(dot, dt);
     Step(toast, dt);
 
@@ -954,6 +993,7 @@ struct Overlay::Impl {
     if (now - lastBusy > 60000) {
       tiles.clear();
       lens.img.Destroy();
+      live.Stop();
       lensCache.frame.Destroy();
       lensCache.mask.clear();
       lensCache.L = lensCache.R = 0;
@@ -998,6 +1038,7 @@ struct Overlay::Impl {
       if (d) DestroyLayer(*d);
     for (auto& k : inks)
       if (k) DestroyLayer(*k);
+    live.Stop();
     DestroyLayer(lens);
     DestroyLayer(dot);
     DestroyLayer(toast);

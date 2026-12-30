@@ -254,6 +254,10 @@ jobs:
       - name: Stabilizer
         run: .\test_steady.exe
 
+      # Shows windows of its own for some seconds. Says so where Windows has no live magnifier.
+      - name: Live magnifier
+        run: .\test_live_lens.exe
+
       - name: Settings window
         run: |
           mkdir pictures | Out-Null

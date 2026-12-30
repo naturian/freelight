@@ -41,6 +41,8 @@ if [ "${1:-}" = "test" ]; then
   "$CXX" -std=c++17 -O1 tests/test_steady.cpp -o build/test_steady.exe -static
   "$CXX" -std=c++17 -O1 -municode -DUNICODE -D_UNICODE -DFREELIGHT_UI_PREVIEW tests/ui_preview.cpp \
     src/ui.cpp src/demo.cpp src/timerwin.cpp src/settings.cpp src/log.cpp build/res.o -o build/ui_preview.exe -static $LIBS
+  "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE tests/test_live_lens.cpp src/overlay.cpp src/live_lens.cpp src/raster.cpp src/settings.cpp src/log.cpp \
+    -o build/test_live_lens.exe -static $LIBS
   echo "built build/test_nav.exe, build/test_engine.exe and build/ui_preview.exe"
 fi
 

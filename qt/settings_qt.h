@@ -15,6 +15,7 @@ struct QtUiHost {
   virtual int StatusLevel() = 0;            // 0 = searching, 1 = ok, 2 = warning
   virtual void TryEffect(Effect e) = 0;     // toggle an effect on/off
   virtual bool CanTry(Effect e) = 0;        // false: it cannot be shown here
+  virtual bool LensAlwaysLive() { return false; }  // then it is no choice
   virtual void Escape() = 0;                // Esc was pressed in the window: ends such an effect
   virtual bool EscEnds() { return true; }   // Esc anywhere else ends it, too (Platform::HearsEsc)
   virtual void Preview(Effect e) = 0;       // live preview while a slider is dragged (None = stop)

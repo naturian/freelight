@@ -842,7 +842,7 @@ bool Engine::Sure(const Remote* r, Source from) const {
   return r && (from != Source::SharedReceiver || (r->p.Connected() && !r->p.ReceiverShared()));
 }
 
-// The magnifier shows a still picture: take new ones once the screen has changed.
+// Unless it is live, the magnifier shows a still picture: take new ones once the screen has changed.
 void Engine::ScreenChanges() {
   screenChanged_ = NowMs();
   ArmLens();

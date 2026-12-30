@@ -145,6 +145,12 @@ void PrepareLens(LensCache& c, int radius, int ringW, int shadow, uint32_t ringR
   }
 }
 
+void RenderLensFrame(Image& out, const LensCache& c) {
+  if (!out.Create(c.L, c.L) || !c.frame.Valid()) return;
+  for (size_t i = 0; i < c.mask.size(); ++i)
+    out.px[i] = c.mask[i] == 0 ? c.frame.px[i] : c.mask[i] == 255 ? 0 : ScalePx(c.frame.px[i], 1.f - c.mask[i] / 255.f);
+}
+
 void RenderLens(Image& out, const LensCache& c, const Image& snap, int snapX, int snapY, int cx,
                 int cy, float zoom) {
   if (!out.Create(c.L, c.L) || !snap.Valid() || !c.frame.Valid()) return;

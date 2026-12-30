@@ -66,6 +66,8 @@ struct LensCache {
   uint32_t ring = 0;
 };
 void PrepareLens(LensCache& c, int radius, int ringW, int shadow, uint32_t ringRgb);
+// Only what is around the disc: something else shows in it.
+void RenderLensFrame(Image& out, const LensCache& c);
 void RenderLens(Image& out, const LensCache& c, const Image& snap, int snapX, int snapY, int cx,
                 int cy, float zoom);
 

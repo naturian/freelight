@@ -16,6 +16,7 @@ constexpr int kTidy = 10000;      // the memory of the windows is given back aft
 constexpr int kUnknown = 120;     // so long an effect waits for the place of the pointer
 constexpr int kArrive = 80, kScroll = 250, kGiveUp = 400;  // a click or the wheel on its way through
 constexpr int kLens = 500;        // a new picture: nobody tells us when a slide moves
+constexpr int kLive = 100;        // ... if the user wants it live. Each is a whole screen through a pipe
 constexpr int kAgain = 500, kPatience = 60000;             // the compositor starts again
 
 constexpr int kMouse = -1;        // drags the clock. Else the number of a finger
@@ -315,6 +316,8 @@ void LayerDesktop::Free(LayerWindow& w) {
 
 // -------------------------------------------------------------------------- what is shown
 void LayerDesktop::SetLook(const Settings& s) {
+  live_ = s.liveLens;
+  lens_.setInterval(live_ ? kLive : kLens);
   canvas_.SetLook(OverlayParams::From(s));
   Soon();
 }
@@ -397,7 +400,8 @@ void LayerDesktop::Snap(int place, int number) {
   const std::string& name = names_[size_t(place)];
   kwin_->TakePicture(window, name.substr(0, name.rfind('/')), [this, number, asked = NowMs()](QImage i) {
     canvas_.PictureCame(number, i);
-    lens_.setInterval(int(Clamp(8 * (NowMs() - asked), double(kLens), 4. * kLens)));  // a large screen, a slow PC
+    const double took = NowMs() - asked;  // a large screen, a slow PC
+    lens_.setInterval(int(live_ ? Clamp(3 * took, double(kLive), 1. * kLens) : Clamp(8 * took, double(kLens), 4. * kLens)));
     Soon();
   });
 }

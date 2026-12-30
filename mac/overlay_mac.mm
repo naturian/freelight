@@ -138,6 +138,9 @@ struct MacOverlay::Impl {
 
   PictureWish wish;
   id picture = nil;  // IOSurface
+  int followed = -1;      // the screen whose picture is live, or is about to be
+  double cameLive = 0;    // when it last did
+  bool inking = false;    // the ink is being put into one
   bool mayRecord = false, saidMissing = false;
   std::function<void()> needsScreenRecording;
   std::function<void(bool)> hidePointer;
@@ -279,6 +282,8 @@ struct MacOverlay::Impl {
     const NoAnimation na;
     Draw(way, {m.x, m.y}, at);
     if (effect == Effect::Magnifier && mayRecord && at >= 0 && wish.Want(at, now)) TakePicture(at);
+    if (effect == Effect::Magnifier && mayRecord && look.live && at >= 0 && at != followed && wish.Has(at)) Follow(at);
+    if (followed >= 0 && !look.live) Unfollow();
     Fades::Want want;
     want.dim = Dims(effect);
     want.lens = effect == Effect::Magnifier && wish.Has(at);
@@ -390,7 +395,7 @@ struct MacOverlay::Impl {
   }
 
   // ---- the picture for the magnifier
-  void TakePicture(int at) {
+  screenpicture::Order OrderFor(int at) {
     Screen& s = *screens[size_t(at)];
     screenpicture::Order o;
     o.screen = s.ns;
@@ -398,16 +403,58 @@ struct MacOverlay::Impl {
     o.effects = s.shown ? uint32_t(s.win.windowNumber) : 0;
     for (NSWindow* w in NSApp.windows)  // the settings: whoever tries the magnifier there wants to see them
       if (w.visible && w.canBecomeMainWindow) o.own.push_back(uint32_t(w.windowNumber));
+    return o;
+  }
+
+  void TakePicture(int at) {
+    const screenpicture::Order o = OrderFor(at);
+    const double asked = NowMs();
     const int number = wish.Number();
     const std::weak_ptr<int> still = alive;
     screenpicture::Take(o, ^(id surface) {
       if (still.expired() || !wish.Came(number, surface != nil)) return;  // too late, the effect is over
-      if (surface) picture = surface;
+      if (surface && !(followed == at && cameLive > asked)) picture = surface;  // else there is a newer one already
       Wake();
     });
   }
 
+  // The first picture is always a still: the live ones take longer to begin, and go on from there.
+  void Follow(int at) {
+    followed = at;
+    cameLive = 0;
+    const std::weak_ptr<int> still = alive;
+    screenpicture::Follow(OrderFor(at), ^(id surface) {
+      if (still.expired() || followed != at || !wish.Has(at)) return;
+      const std::vector<InkPiece> ink = screens[size_t(at)]->ink.Pieces();
+      if (ink.empty()) {
+        cameLive = NowMs();
+        picture = surface;
+        return;
+      }
+      if (inking) return;  // the next one then
+      inking = true;
+      const double came = NowMs();
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        id with = screenpicture::Compose(surface, ink);
+        dispatch_async(dispatch_get_main_queue(), ^{
+          if (still.expired()) return;
+          inking = false;
+          if (!with || followed != at || !wish.Has(at)) return;
+          cameLive = came;
+          picture = with;
+        });
+      });
+    });
+  }
+
+  void Unfollow() {
+    if (followed < 0) return;
+    followed = -1;
+    screenpicture::Unfollow();
+  }
+
   void ForgetPicture() {
+    Unfollow();
     if (wish.Idle() && !picture) return;
     wish.Forget();
     picture = nil;

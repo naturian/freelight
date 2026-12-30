@@ -68,6 +68,8 @@ struct FakeHost : QtUiHost {
   int StatusLevel() override { return !there[0] && !there[1] ? 0 : s.paused ? 2 : 1; }
   void TryEffect(Effect e) override { tried = e; }
   bool CanTry(Effect e) override { return e == Effect::Magnifier ? lens : shows; }
+  bool LensAlwaysLive() override { return live; }
+  bool live = false;
   void Escape() override { ++escapes, tried = Effect::None; }
   bool EscEnds() override { return esc; }
   void Preview(Effect e) override { shown = e; }
@@ -363,6 +365,13 @@ static void AllOptions() {
     for (uint32_t c : EffectColors(e).colors) CHECK(Get(QString::asprintf("color.%06X", c)) && ++n);
     CHECK(Has(EffectNote(e)) && Has(EffectUse(host.s, e, -1).c_str()) && Get("try") && Get("reseteffect"));
   }
+  Use(Get("fx.magnifier"));
+  CHECK(Has(Tr(L"Live picture", L"Livebild")));
+  host.live = true;  // GNOME and X11: nothing to choose
+  Use(Get("fx.laser"));
+  Use(Get("fx.magnifier"));
+  CHECK(!Has(Tr(L"Live picture", L"Livebild")));
+  host.live = false;
   Pane(PANE_POINTER);
   slider(SpeedSlider());
   names("steady", SteadyNames());

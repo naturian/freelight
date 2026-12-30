@@ -956,7 +956,8 @@ void EffectsPage(Page& p, bool single) {
   if (const ColorOption c = EffectColors(fx); c.field) p.Swatches(c, L"color");
   int i = 0;
   for (const SliderOption& o : EffectSliders(fx)) p.Slide(o, true, L"slider." + std::to_wstring(i++));
-  for (const ToggleOption& o : EffectToggles(fx)) p.Toggle(o, L"toggle");
+  for (const ToggleOption& o : EffectToggles(fx))
+    if (o.field != &Settings::liveLens || !u.host->LensAlwaysLive()) p.Toggle(o, L"toggle");
   p.Hint(EffectNote(fx));
   // What this desktop cannot do. That nothing can be shown at all is on the page General.
   const std::wstring lens = fx == Effect::Magnifier ? NoteAbout(Note::Lens) : L"";

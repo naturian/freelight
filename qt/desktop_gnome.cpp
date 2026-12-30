@@ -291,6 +291,7 @@ void GnomeDesktop::SwitchOn() {
 Abilities GnomeDesktop::Can() const {
   Abilities a;
   const bool there = state_ == State::Works;
+  a.live = true;
   a.draws = a.lens = a.sees = a.places = there;
   if (there && escFree_) a.esc = Abilities::TakesEsc;
   return a;

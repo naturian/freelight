@@ -30,6 +30,7 @@ Siehe [Danksagung](#danksagung).
   Schwarzbild, Lautstärke oder einem anderen Halte-Effekt.
 - **Sehen, was passiert**: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, sobald
   du darauf zeigst, und zeigen beim Drücken einer Taste, was darauf liegt.
+- **Lupe mit Livebild**, wenn du magst (Einstellungen → Effekte → Lupe): Videos laufen in ihr weiter.
 - **Stabilisator**: nimmt das Zittern der Hand aus den Effekten, vor allem aus der Lupe.
 - **Halten und bewegen**: „Weiter“ oder „Zurück“ halten und den Spotlight bewegen, um zu scrollen, die
   Lautstärke zu ändern oder zu schwenken (in PowerPoint bei vergrößerter Folie). Oder beim Halten schnell
@@ -108,7 +109,7 @@ Tasten und Klicks senden. Was das bedeutet, steht in [linux/README.md](linux/REA
 | Desktop | Was geht |
 |---|---|
 | **GNOME** 45 bis 51, Wayland | Alles. **Melde dich einmal ab und wieder an**, öffne Freelight und klicke bei der Erweiterung auf „Einschalten“: Nur so lässt GNOME etwas über eine Präsentation zeichnen |
-| **KDE Plasma** 5.27 und 6, Wayland | Alles, sofort. Die Lupe zeigt ein Standbild, das zweimal in der Sekunde erneuert wird, ein Video ruckelt darin also |
+| **KDE Plasma** 5.27 und 6, Wayland | Alles, sofort. Die Lupe zeigt ein Standbild, das zweimal in der Sekunde erneuert wird, mit *Livebild* bis zu zehnmal, ein Video ruckelt darin also |
 | **X11**: Xfce, Cinnamon, MATE und andere | Alles. Esc beendet Effekt und Präsentation zugleich |
 | **Sway** und ähnliche | Die Tasten und die meisten Effekte. Keine Lupe, kein Esc, und den Timer startest du von Hand |
 

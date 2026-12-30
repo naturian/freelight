@@ -18,7 +18,7 @@ VERSION=$(sed -n 's/^#define APP_VERSION L"\(.*\)"$/\1/p' src/common.h)
 [ -n "$VERSION" ] || { echo "no APP_VERSION in src/common.h"; exit 1; }
 FLAGS="-std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -mmacosx-version-min=12.0"
 for a in ${ARCHS:-arm64 x86_64}; do FLAGS="$FLAGS -arch $a"; done
-LIBS="-framework AppKit -framework ApplicationServices -framework Carbon -framework CoreVideo -framework IOKit -framework QuartzCore"
+LIBS="-framework AppKit -framework ApplicationServices -framework Carbon -framework CoreMedia -framework CoreVideo -framework IOKit -framework IOSurface -framework QuartzCore"
 LIBS="$LIBS -framework ServiceManagement"  # (ScreenCaptureKit is loaded while running, macOS 12.0 has none)
 SHARED="src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp src/demo.cpp"
 CORE="$SHARED src/hid_desc.cpp src/hid_mac.cpp src/report.cpp src/rules.cpp"

@@ -802,7 +802,7 @@ void X11Desktop::Stop() { d_.reset(); }
 Abilities X11Desktop::Can() const {
   Abilities a;
   if (!d_) return a;
-  a.draws = a.places = true;
+  a.draws = a.places = a.live = true;
   a.lens = d_->x.below;
   a.sees = d_->sees;
   a.esc = d_->x.xi >= 0 ? Abilities::SeesEsc : Abilities::NoEsc;

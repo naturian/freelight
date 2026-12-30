@@ -36,6 +36,7 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
   slide, black screen, volume, or another hold effect.
 - **See what it does**: Settings plays every action on a small screen as soon as you point at it, and
   shows what a button does when you press it.
+- **Live magnifier**, if you want it (Settings → Effects → Magnifier): videos go on in the lens.
 - **Stabilizer**: takes the tremble of the hand out of the effects, most of all the magnifier.
 - **Hold and move**: hold *Next* or *Back* and move the remote to scroll, change the volume or
   pan (in PowerPoint: while zoomed in). Or keep paging while you hold.
@@ -106,7 +107,7 @@ send keys and clicks. What that means is in [linux/README.md](linux/README.md#ac
 | Desktop | What works |
 |---|---|
 | **GNOME** 45 to 51, Wayland | Everything. **Log out and in again once**, open Freelight, and click "Switch on" for its extension: GNOME lets nothing else draw over a presentation |
-| **KDE Plasma** 5.27 and 6, Wayland | Everything, right away. The magnifier shows a still picture that is renewed twice a second, so a video jerks in it |
+| **KDE Plasma** 5.27 and 6, Wayland | Everything, right away. The magnifier shows a still picture that is renewed twice a second, or up to ten times with *Live picture*, so a video jerks in it |
 | **X11**: Xfce, Cinnamon, MATE and others | Everything. Esc ends an effect and the show together |
 | **Sway** and others like it | The buttons and most effects. No magnifier, no Esc, and the timer has to be started by hand |
 

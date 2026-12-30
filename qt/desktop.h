@@ -39,8 +39,9 @@ struct Abilities {
   bool places = false;  // PointerTo works
   enum Esc { NoEsc, SeesEsc, TakesEsc } esc = NoEsc;  // SeesEsc: always, and the show gets it, too. TakesEsc: see TakeEsc
   bool paging = false;  // the keys and clicks of others that turn a slide are told (OtherKey, OtherPointer)
+  bool live = false;    // the magnifier always shows what moves, there is nothing to choose
   bool operator==(const Abilities& o) const {
-    return draws == o.draws && lens == o.lens && sees == o.sees && places == o.places && esc == o.esc && paging == o.paging;
+    return draws == o.draws && lens == o.lens && live == o.live && sees == o.sees && places == o.places && esc == o.esc && paging == o.paging;
   }
 };
 

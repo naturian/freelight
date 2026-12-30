@@ -48,7 +48,7 @@ if(APPLE)
   add_library(freelight_mac STATIC ${FRONT})
   target_compile_options(freelight_mac PUBLIC $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
   target_link_libraries(freelight_mac PUBLIC freelight_core "-framework AppKit" "-framework ApplicationServices"
-                        "-framework Carbon" "-framework CoreVideo" "-framework QuartzCore"
+                        "-framework Carbon" "-framework CoreMedia" "-framework CoreVideo" "-framework IOSurface" "-framework QuartzCore"
                         "-framework ServiceManagement")
   set(ICON ${CMAKE_BINARY_DIR}/Freelight.icns)
   add_custom_command(OUTPUT ${ICON} DEPENDS res/freelight-512.png mac/symbol.sh VERBATIM

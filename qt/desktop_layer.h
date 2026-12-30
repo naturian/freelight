@@ -137,6 +137,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   QTimer back_;
 
   // Pictures for the magnifier
+  bool live_ = false;  // the magnifier, as far as it can be
   QTimer lens_;
   double dimmedUntil_ = 0;
   mutable FileStamp globals_;

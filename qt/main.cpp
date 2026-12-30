@@ -53,6 +53,7 @@ class App : Remotes, public QtSession, public QtUiHost {
     if (e != Effect::None && CanShow(e)) engine_.Latch(e);
   }
   bool CanTry(Effect e) override { return CanShow(e); }
+  bool LensAlwaysLive() override { return LensLive(); }
   void Preview(Effect e) override { engine_.Preview(CanShow(e) ? e : Effect::None); }
   void Escape() override { engine_.OnKey(Source::Other, VK_ESCAPE, true); }
   bool EscEnds() override { return HearsEsc(); }

@@ -1,8 +1,42 @@
 // SPDX-License-Identifier: MIT
 #import "screen_picture.h"
 
+#import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
+#import <IOSurface/IOSurface.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+
+// What macOS sends while the lens is live. It comes on a queue of its own.
+API_AVAILABLE(macos(14.0))
+@interface FLFollower : NSObject <SCStreamOutput, SCStreamDelegate>
+@property(nonatomic, strong) SCStream* stream;
+@property(nonatomic, copy) void (^frame)(id surface);  // main thread
+@property(nonatomic) BOOL ended;                       // main thread
+@end
+
+@implementation FLFollower {
+  id _shown, _before;  // these buffers are on the screen: ScreenCaptureKit must not draw into them again
+}
+- (void)stream:(SCStream*)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
+  CVPixelBufferRef px = CMSampleBufferGetImageBuffer(sample);  // none if nothing has changed
+  IOSurfaceRef surface = px ? CVPixelBufferGetIOSurface(px) : nullptr;
+  if (!surface) return;
+  id keep = (__bridge id)px;
+  id what = (__bridge id)surface;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (self.ended) return;
+    self->_before = self->_shown;
+    self->_shown = keep;
+    self.frame(what);
+  });
+}
+- (void)stream:(SCStream*)stream didStopWithError:(NSError*)e {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!self.ended) Log("magnifier: no longer live (%s %ld)", e.domain.UTF8String ?: "", long(e.code));
+    self.ended = YES;
+  });
+}
+@end
 
 namespace screenpicture {
 namespace {
@@ -95,6 +129,77 @@ CGImageRef OldPicture(CGDirectDisplayID display, uint32_t effects) {
 
 void (*standIn)(const Order&, void (^)(id)) = nullptr;
 
+namespace {
+id g_follower = nil;  // FLFollower
+int g_follows = 0;
+
+API_AVAILABLE(macos(14.0))
+void Begin(CGDirectDisplayID display, CGSize px, std::vector<uint32_t> own, bool fresh, int number, void (^frame)(id)) {
+  if (number != g_follows) return;  // over before it began
+  SCContentFilter* filter = g_content ? Filter(g_content, display, own, !fresh) : nil;
+  if (!filter) {
+    if (!fresh)
+      LookUp(^(SCShareableContent* c) {
+        if (c) Begin(display, px, own, true, number, frame);
+      });
+    return;
+  }
+  SCStreamConfiguration* how = [[Kit(@"SCStreamConfiguration") alloc] init];
+  how.width = size_t(px.width);
+  how.height = size_t(px.height);
+  how.showsCursor = NO;
+  how.captureResolution = SCCaptureResolutionBest;
+  how.pixelFormat = kCVPixelFormatType_32BGRA;
+  how.minimumFrameInterval = CMTime{1, 60, kCMTimeFlags_Valid, 0};
+  how.queueDepth = 6;
+  FLFollower* f = [[FLFollower alloc] init];
+  f.frame = frame;
+  f.stream = [(SCStream*)[Kit(@"SCStream") alloc] initWithFilter:filter configuration:how delegate:f];
+  NSError* e = nil;
+  if (![f.stream addStreamOutput:f type:SCStreamOutputTypeScreen sampleHandlerQueue:Work() error:&e]) {
+    Log("magnifier: not live (%s %ld)", e.domain.UTF8String ?: "", long(e.code));
+    return;
+  }
+  g_follower = f;
+  const double start = NowMs();
+  [f.stream startCaptureWithCompletionHandler:^(NSError* e) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (e) Log("magnifier: not live (%s %ld)", e.domain.UTF8String ?: "", long(e.code)), f.ended = YES;
+      else Log("magnifier: live after %.0f ms", NowMs() - start);
+    });
+  }];
+}
+}  // namespace
+
+bool Following() {
+  if (@available(macOS 14.0, *)) return g_follower && !((FLFollower*)g_follower).ended;
+  return false;
+}
+
+void Follow(const Order& order, void (^frame)(id)) {
+  Unfollow();
+  if (standIn || !MayRecord()) return;
+  if (@available(macOS 14.0, *)) {
+    const auto display = CGDirectDisplayID([order.screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue]);
+    const NSSize size = order.screen.frame.size;
+    const double scale = order.screen.backingScaleFactor;
+    Begin(display, CGSizeMake(std::lround(size.width * scale), std::lround(size.height * scale)), order.own, false, g_follows, frame);
+  }
+}
+
+void Unfollow() {
+  ++g_follows;
+  if (!g_follower) return;
+  if (@available(macOS 14.0, *)) {
+    FLFollower* f = g_follower;
+    f.ended = YES;
+    [f.stream stopCaptureWithCompletionHandler:^(NSError*) {
+      (void)f;  // stays until it has stopped
+    }];
+  }
+  g_follower = nil;
+}
+
 // Asking takes some milliseconds. Once allowed it stays so: macOS ends us when the user takes it back.
 bool MayRecord() {
   static bool yes = false;
@@ -177,5 +282,27 @@ id Compose(CGImageRef image, const std::vector<InkPiece>& ink) {
   id surface = c ? (__bridge id)CVPixelBufferGetIOSurface(buffer) : nil;
   CVPixelBufferRelease(buffer);
   return surface;
+}
+
+id Compose(id surface, const std::vector<InkPiece>& ink) {
+  IOSurfaceRef from = (__bridge IOSurfaceRef)surface;
+  if (!from || IOSurfaceLock(from, kIOSurfaceLockReadOnly, nullptr) != kIOReturnSuccess) return nil;
+  const size_t w = IOSurfaceGetWidth(from), h = IOSurfaceGetHeight(from), row = IOSurfaceGetBytesPerRow(from);
+  CGColorSpaceRef space = nullptr;
+  if (CFTypeRef named = IOSurfaceCopyValue(from, CFSTR("IOSurfaceColorSpace"))) {
+    if (CFGetTypeID(named) == CFStringGetTypeID()) space = CGColorSpaceCreateWithName((CFStringRef)named);
+    else space = CGColorSpaceCreateWithPropertyList(named);
+    CFRelease(named);
+  }
+  if (!space) space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGDataProviderRef data = CGDataProviderCreateWithData(nullptr, IOSurfaceGetBaseAddress(from), row * h, nullptr);
+  CGImageRef image = CGImageCreate(w, h, 8, 32, row, space, CGBitmapInfo(uint32_t(kCGImageAlphaNoneSkipFirst) | uint32_t(kCGBitmapByteOrder32Little)),
+                                   data, nullptr, false, kCGRenderingIntentDefault);
+  id made = image ? Compose(image, ink) : nil;
+  CGImageRelease(image);
+  CGDataProviderRelease(data);
+  CGColorSpaceRelease(space);
+  IOSurfaceUnlock(from, kIOSurfaceLockReadOnly, nullptr);
+  return made;
 }
 }  // namespace screenpicture

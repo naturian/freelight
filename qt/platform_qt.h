@@ -23,6 +23,7 @@ class QtPlatform : public Platform, public DesktopHost {
 
   bool CanSend() override { return Ready(); }
   bool CanShow(Effect e) override;
+  bool LensLive() const { return desktop_->Can().live; }  // without being asked to
   bool HearsEsc() override { return desktop_->Can().esc != Abilities::NoEsc; }
 
   void SendChord(uint16_t chord) override;

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// One still picture of a screen for the magnifier, without the effects of Freelight in it. It only
-// ever lives in memory, and only as long as the lens is shown. Main thread only.
+// Pictures of a screen for the magnifier, without the effects of Freelight in it. They only
+// ever live in memory, and only as long as the lens is shown. Main thread only.
 //
-// A still, not a stream, as on Windows: slides stand still most of the time, and the engine asks for a
+// Stills, not a stream, unless the user wants it live, as on Windows: slides stand still most of the time, and the engine asks for a
 // new picture whenever the slide may have changed (RefreshLens). A stream would keep the GPU and the
 // recording mark in the menu bar on all the time, and takes no less time to begin.
 #pragma once
@@ -29,9 +29,17 @@ struct Order {
 // pixels, or nil.
 void Take(const Order& order, void (^done)(id surface));
 
+// Live, from macOS 14 on: frame comes on the main thread whenever something on the screen has changed, until Unfollow or the next
+// Follow. If it does not work it never comes, and the stills go on. The ink is not in it.
+void Follow(const Order& order, void (^frame)(id surface));
+void Unfollow();
+bool Following();
+
 // For the tests, which must not look at the screen: takes the place of Take, and of the permission.
 extern void (*standIn)(const Order& order, void (^done)(id surface));
 
 // The part that needs no permission: a surface with this image and the ink on it.
 id Compose(CGImageRef image, const std::vector<InkPiece>& ink);
+// The same with a frame of Follow. Takes a while on a large screen: not on the main thread.
+id Compose(id surface, const std::vector<InkPiece>& ink);
 }  // namespace screenpicture

@@ -81,6 +81,7 @@ struct Settings {
   bool freeze = false;         // the effect stays where it is after letting go
   int pointerSpeed = 4;        // 0..9, 4 = as delivered
   int steady = 2;              // takes the tremble out of the effects: 0 off .. 3 strong
+  bool liveLens = false;       // the magnifier shows what moves, too. (GNOME and X11: it always does)
   bool batteryAlarm = true;    // vibrate when the battery runs low
   bool clearInkOnSlide = true;
   HapticMode haptics = HapticMode::HardPress;
