@@ -91,7 +91,7 @@ struct FakePlatform : Platform {
   void SendChord(uint16_t c) override {
     static const std::map<int, const char*> names = {
         {VK_RIGHT, "right"}, {VK_LEFT, "left"}, {VK_HOME, "home"}, {VK_END, "end"}, {VK_F5, "F5"},
-        {VK_VOLUME_UP, "louder"}, {VK_VOLUME_DOWN, "quieter"}, {'B', "B"}};
+        {VK_VOLUME_UP, "louder"}, {VK_VOLUME_DOWN, "quieter"}, {'B', "B"}, {VK_ESCAPE, "esc"}};
     const auto n = names.find(c & 0xFF);
     log.AddAt('k', std::string(c & CHORD_CTRL ? "Ctrl+" : "") + (c & CHORD_ALT ? "Alt+" : "") +
                        (c & CHORD_SHIFT ? "Shift+" : "") + (n == names.end() ? "?" : n->second));
@@ -566,7 +566,7 @@ void Presses() {
     d.s.centerOnSlide = true;
     d.os.running = true;
     d.Changed();
-    d.Yes("own keys are taken over", d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK, hidpp::CID_NEXT, hidpp::CID_BACK_HOLD});
+    d.Yes("own keys are taken over", d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK, hidpp::CID_NEXT, hidpp::CID_BACK_HOLD, hidpp::CID_LASER_SHORT});
     d.Press(S2, BTN_BACK);
     d.Is("own key with Ctrl and Shift", "kp", "Ctrl+Shift+F5@0");
     d.Press(S2, BTN_NEXT);
@@ -1017,8 +1017,9 @@ void SwitchedOn() {
 void ByItself() {
   printf("buttons left to the remote\n");
   Desk d;
-  d.Yes("only holding back is taken over",
-        d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD} && !d.two.cfg.divertTap);
+  d.Yes("only holding back and the action button are taken over",
+        d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD, hidpp::CID_LASER_SHORT} && !d.two.cfg.divertTap);
+  d.Yes("... which the Spotlight 1 does not have", d.one.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD});
   d.s.timerOn = true;
   d.os.running = true;
   d.Changed();
@@ -1346,7 +1347,7 @@ void SettingsSaved() {
   d.Is("factory settings are saved", "s", "saved@400");
   d.Yes("... but the same page", d.s.pointerSpeed == 4 && d.s.pane == 3 && d.s.welcomed && d.s.model == S1);
   d.Yes("... that, too", d.os.saved.pointerSpeed == 4 && d.os.saved.pane == 3 && d.os.saved.model == S1);
-  d.Yes("the remotes have them", d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD} &&
+  d.Yes("the remotes have them", d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD, hidpp::CID_LASER_SHORT} &&
                                      d.two.cfg.pointerSpeed == 4 && d.one.cfg.hapticLevel == 60);
   d.Yes("the timer has stopped", !d.e.TimerRunning());
   d.Forget();
@@ -1417,6 +1418,31 @@ void NotBuilt() {
   d.Yes("... and round again", k.light == Effect::Spotlight);
 }
 
+// The action button pressed once. The remote itself sends nothing for that, so it is always ours.
+void ActionOnce() {
+  printf("the action button, once\n");
+  Desk d;
+  d.Press(S2, BTN_ACTION_SHORT);
+  d.Is("no show: it starts one", "k", "F5@0");
+  d.os.show = d.os.running = true;
+  d.Press(S2, BTN_ACTION_SHORT);
+  d.Is("a show: it ends", "k", "esc@0");
+  d.os.running = false;
+  d.Press(S2, BTN_ACTION_SHORT);
+  d.Is("... also behind the presenter view", "k", "esc@0");
+  d.os.show = false, d.os.running = true;
+  d.Press(S2, BTN_ACTION_SHORT);
+  d.Is("slides in a browser that fills the screen: they end, too", "k", "esc@0");
+  d.s.keys[S2].act[G_ACTION] = KeyAction::Nothing;
+  d.Changed();
+  d.Press(S2, BTN_ACTION_SHORT);
+  d.Is("set to nothing: nothing", "k", "");
+  d.s.keys[S2].act[G_ACTION] = KeyAction::StartShow;
+  d.Changed();
+  d.Press(S2, BTN_ACTION_SHORT);
+  d.Is("set to start: that, also in a show", "k", "F5@0");
+}
+
 // The PC falls asleep with everything pressed: no release will arrive.
 void Asleep() {
   printf("falling asleep\n");
@@ -1461,6 +1487,7 @@ int main() {
   SettingsSaved();
   NotAllowed();
   NotBuilt();
+  ActionOnce();
   Asleep();
   printf("%s\n", g_bad ? "FAILED" : "PASSED");
   return g_bad ? 1 : 0;

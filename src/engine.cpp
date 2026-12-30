@@ -13,7 +13,7 @@ constexpr int kScrollStep = 160, kVolumeStep = 60, kPanStart = 12;
 // Does it need us to type, click or move the pointer?
 bool Sends(KeyAction a, Gesture g) {
   switch (a) {
-    case KeyAction::Default: return g == G_TAP || g == G_BACK || g == G_NEXT;  // see Engine::Start
+    case KeyAction::Default: return g == G_TAP || g == G_BACK || g == G_NEXT || g == G_ACTION;  // see Engine::Start and OnButtons
     case KeyAction::Nothing:
     case KeyAction::NextEffect:
     case KeyAction::ClearDrawing:
@@ -99,8 +99,8 @@ RemoteLink::Config Engine::PresenterConfig(Model m) const {
       wanted |= a != KeyAction::Default || b != KeyAction::Default;
       return wanted && (send || !(Sends(a, one) || Sends(b, two)));
     };
-    const auto key = [&](uint16_t cid, Gesture one, Gesture two) {
-      if (!ours(one, two)) return;
+    const auto key = [&](uint16_t cid, Gesture one, Gesture two, bool wanted = false) {
+      if (!ours(one, two, wanted)) return;
       c.divertKeys.insert(cid);
       if (IsMove(ActionOf(m, one))) c.moveKeys.insert(cid);
     };
@@ -110,7 +110,8 @@ RemoteLink::Config Engine::PresenterConfig(Model m) const {
     key(hidpp::CID_BACK_HOLD, G_BACK_HOLD, G_BACK_HOLD);
     key(hidpp::CID_NEXT, G_NEXT, G_NEXT2);
     key(hidpp::CID_NEXT_HOLD, G_NEXT_HOLD, G_NEXT_HOLD);
-    key(hidpp::CID_LASER_SHORT, G_ACTION, G_ACTION);
+    // By itself the remote sends nothing at all for a short press of the action button.
+    key(hidpp::CID_LASER_SHORT, G_ACTION, G_ACTION, m == SPOTLIGHT_2);
   }
   if (m == SPOTLIGHT_2) {
     c.laserOn = s_.physicalLaser && s_.laserKnown;
@@ -399,7 +400,11 @@ void Engine::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
   if (taps && (down & BTN_DOUBLETAP)) r.presses.Twice(PressLogic::Highlight, act(G_TAP2) != KeyAction::Default);
   // Holding, or another button: no second press will follow the last one.
   if (down & (BTN_ACTION | BTN_ACTION_SHORT | holds | BTN_SOFT | BTN_HARD)) r.presses.Flush();
-  if (down & BTN_ACTION_SHORT) Do(r, act(G_ACTION), G_ACTION);
+  if (down & BTN_ACTION_SHORT) {
+    const KeyAction a = act(G_ACTION);
+    // Whatever fills the screen is ended, too: in a browser F5 would load the slides anew.
+    Do(r, a != KeyAction::Default ? a : os_.ShowOpen() || os_.PresentationRunning() ? KeyAction::EndShow : KeyAction::StartShow, G_ACTION);
+  }
   if (down & BTN_ACTION) Do(r, act(G_ACTION2), G_ACTION2);
   if (down & holds) {
     const Gesture g = (down & BTN_BACK_HOLD) ? G_BACK_HOLD : G_NEXT_HOLD;
