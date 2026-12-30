@@ -18,6 +18,8 @@ bg() {
   echo "$! $name" >>"$N/pids"
 }
 pid() { awk -v n="$1" '$2 == n {p = $1} END {print p}' "$N/pids"; }
+# Waits until a process has ended, 8 seconds at most.
+gone() { for i in $(seq 80); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 nest_stop() {
   [ -f "$N/pids" ] || return 0
   local p

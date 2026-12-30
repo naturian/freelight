@@ -14,7 +14,8 @@
 //   What outlives our process is taken back by CleanUpDesktops.
 // - What it was told last it keeps, also while it cannot do it. When it can again, it does it from there without being asked.
 // - It may call the host at any time, even from within a call of the host: that takes effect afterwards.
-// - Nothing that is typed gets into the log, and no picture of the screen onto the disk.
+// - Nothing that is typed gets into the log, and no picture of the screen onto the disk, not even after a crash (KeepMemoryPrivate
+//   in main.cpp).
 //
 // Keys, clicks and wheel of all other devices (Source::Other in the engine): X11 shows all of them to everybody. On Wayland
 // no program sees what others are typed. There remains Esc, taken away from the show (TakeEsc), and clicks and the wheel on

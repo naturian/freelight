@@ -289,6 +289,11 @@ void GiveRemotesBack() {
   for (Presenter& r : p) r.Stop();
 }
 
+// After a crash the system may keep the memory of a program on the disk. Not ours: the magnifier has a picture of the screen in it.
+void KeepMemoryPrivate() {
+  if (FILE* f = fopen("/proc/self/coredump_filter", "w")) fputs("0", f), fclose(f);
+}
+
 // However we are told to go, it is the same way out: the remotes must get their buttons back.
 int g_signal[2] = {-1, -1};
 void QuitOnSignals(QCoreApplication& a) {
@@ -348,6 +353,7 @@ int main(int argc, char** argv) {
     QCoreApplication a(argc, argv);
     return OneInstance().Start(nullptr) == OneInstance::Told ? 0 : 1;
   }
+  KeepMemoryPrivate();
   const guard::Role role = guard::Split();
   LogInit();
   if (role == guard::Role::CleanUp || role == guard::Role::GiveUp) {

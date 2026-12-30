@@ -153,6 +153,7 @@ void TestOthers(const std::string& home) {
 // ------------------------------------------------------------------ crash and hang
 // This program again as the one that crashes. Each process says what it is.
 int BeTheOne(const std::string& how, int young) {
+  std::ofstream("/proc/self/coredump_filter") << "0";  // these crashes are no news
   const guard::Role role = guard::Split(young);
   const auto say = [](const char* t) { (void)!write(1, t, strlen(t)); };
   say(role == guard::Role::App ? "app " : role == guard::Role::Again ? "again " : role == guard::Role::CleanUp ? "cleanup " : "giveup ");

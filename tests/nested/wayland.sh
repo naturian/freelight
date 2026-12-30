@@ -37,7 +37,7 @@ yes "it ends" '[ "$(tail -1 "$L" | cut -d" " -f2-)" = "Freelight exiting" ]'
 bg app "$F" --background
 sleep 1.5
 kill -KILL "$(pid $([ "$what" = kde ] && echo kwin || echo gnome))"
-sleep 1.5
+gone "$(pid app)"
 yes "the desktop dies: we are gone, and the guard has cleaned up" '! kill -0 "$(pid app)" 2>/dev/null && grep -q "ended in the middle\|Freelight exiting" "$L"'
 [ -n "${VERBOSE:-}" ] && { cat "$L"; tail -5 "$N/log/app.log"; tail -5 "$N/log/desk.log"; }
 [ $bad = 0 ] && echo "all good"

@@ -19,7 +19,6 @@ heard() { grep -q -- "$1" "$N/log/desk.log"; }
 logged() { grep -q -- "$1" "$XDG_STATE_HOME/freelight/freelight.log"; }
 app() { pgrep -P "$(pid app)"; }  # the one behind the guard
 shot() { import -window root "$SHOTS/$1.png"; }
-gone() { for i in $(seq 40); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 
 export LANG=de_DE.UTF-8
 bg app "$F"
@@ -45,7 +44,7 @@ desk sleep 1; WAIT=2 desk sleep 0
 yes "awake again" 'logged "awake again"'
 desk active 0; yes "another user: everything is let go of" 'logged "another user has the screen"'
 desk active 1; yes "... and back" 'logged "the screen is ours again" && [ "$(grep -c "presenter: resumed" "$XDG_STATE_HOME/freelight/freelight.log")" = 2 ]'
-kill -SEGV "$(app)"; sleep 0.7
+p=$(pid app); kill -SEGV "$(app)"; gone "$p"
 yes "a crash in the first minute: cleaned up, and not started again" 'logged "ended in the middle" && ! kill -0 "$(pid app)" 2>/dev/null'
 yes "nothing of it is left on the bus" '! "$F" --quit'
 
