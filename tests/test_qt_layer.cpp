@@ -32,6 +32,7 @@
 #include "../qt/desktop_layer.h"
 #include "../qt/guard_linux.h"
 #include "../qt/notes_qt.h"
+#include "../qt/seat_qt.h"
 #include "../qt/session_qt.h"
 #include "fake-input.h"
 
@@ -147,16 +148,24 @@ struct Player {
     if (mouse) return wl_proxy_marshal(mouse, 2, At(), b, uint32_t(down)), Done();
     org_kde_kwin_fake_input_button(fake, b, down), Done();
   }
-  void Wheel(double v) {
-    if (mouse) return wl_proxy_marshal(mouse, 3, At(), 0u, wl_fixed_from_double(v)), Done();
-    org_kde_kwin_fake_input_axis(fake, 0, wl_fixed_from_double(v)), Done();
+  void Wheel(double v, bool sideways = false) {
+    if (mouse) return wl_proxy_marshal(mouse, 3, At(), uint32_t(sideways), wl_fixed_from_double(v)), Done();
+    org_kde_kwin_fake_input_axis(fake, sideways, wl_fixed_from_double(v)), Done();
+  }
+  void Finger(char what, double x, double y, uint32_t id) {  // down, move, up
+    if (!fake) return;
+    if (what == 'd') org_kde_kwin_fake_input_touch_down(fake, id, wl_fixed_from_double(x), wl_fixed_from_double(y));
+    if (what == 'm') org_kde_kwin_fake_input_touch_motion(fake, id, wl_fixed_from_double(x), wl_fixed_from_double(y));
+    if (what == 'u') org_kde_kwin_fake_input_touch_up(fake, id);
+    org_kde_kwin_fake_input_touch_frame(fake), Done();
   }
   void Key(uint32_t code, bool down) {
     if (fake) org_kde_kwin_fake_input_keyboard_key(fake, code, down), Done();
   }
 };
 
-// move X Y | rel X Y | down [B] | up [B] | click [B] | key CODE | keydown CODE | keyup CODE | wheel V | sleep MS | sweep X0 Y0 X1 Y1 MS HZ
+// move X Y | rel X Y | down [B] | up [B] | click [B] | key CODE | keydown CODE | keyup CODE | wheel V | sideways V | sleep MS |
+// sweep X0 Y0 X1 Y1 MS HZ | tap X Y [FINGER] | swipe X0 Y0 X1 Y1
 int Play() {
   Player p;
   if (!p.Ok()) return puts("no made-up input"), 1;
@@ -173,7 +182,13 @@ int Play() {
     if (w == "up" || w == "click") p.Button(button, false);
     if (w == "keydown" || w == "keyup") p.Key(uint32_t(a[0]), w == "keydown");
     if (w == "key") p.Key(uint32_t(a[0]), true), wl_display_roundtrip(p.d), Sleep(30), p.Key(uint32_t(a[0]), false);
-    if (w == "wheel") p.Wheel(a[0]);
+    if (w == "wheel" || w == "sideways") p.Wheel(a[0], w == "sideways");
+    if (w == "tap") p.Finger('d', a[0], a[1], uint32_t(a[2])), wl_display_roundtrip(p.d), Sleep(60), p.Finger('u', 0, 0, uint32_t(a[2]));
+    if (w == "swipe") {
+      p.Finger('d', a[0], a[1], 0);
+      for (int i = 1; i <= 10; ++i) Sleep(20), p.Finger('m', a[0] + (a[2] - a[0]) * i / 10, a[1] + (a[3] - a[1]) * i / 10, 0);
+      Sleep(20), p.Finger('u', 0, 0, 0);
+    }
     if (w == "sleep") Sleep(int(a[0]));
     if (w == "sweep") {
       const double begin = NowMs(), step = 1000 / a[5];
@@ -191,7 +206,7 @@ int Play() {
 
 // As in <linux/input.h>, whose names of buttons are ours as well.
 int Bridge(int count, char** nodes) {
-  enum { SYN, KEY, REL, REL_X = 0, REL_Y = 1, REL_WHEEL = 8, MOUSE = 0x110 };
+  enum { SYN, KEY, REL, REL_X = 0, REL_Y = 1, REL_HWHEEL = 6, REL_WHEEL = 8, MOUSE = 0x110 };
   struct Event {
     timeval at;
     uint16_t type, code;
@@ -213,6 +228,7 @@ int Bridge(int count, char** nodes) {
       if (e.type == REL && e.code == REL_X) dx += e.value;
       if (e.type == REL && e.code == REL_Y) dy += e.value;
       if (e.type == REL && e.code == REL_WHEEL) p.Wheel(-15. * e.value);
+      if (e.type == REL && e.code == REL_HWHEEL) p.Wheel(15. * e.value, true);
       if (e.type == KEY && e.value < 2) e.code >= MOUSE ? p.Button(e.code, e.value) : p.Key(e.code, e.value);
       if (e.type == SYN && (dx || dy)) p.By(dx, dy), dx = dy = 0;
     }
@@ -260,6 +276,8 @@ class Live : Links, public QtSession {
     mouse_ = std::make_unique<Pen>(files.dev + "/hidraw1");
     QObject::connect(QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::aboutToBlock, &here_, [this] { AfterEvents(); });
     QObject::connect(&hold_, &QTimer::timeout, &here_, [this] { mouse_->Say({2, 0, 0, 0, 0, 0, 0, 0, 0}); });  // the hand is still
+    seat_.locked = [this] { FallAsleep(); };
+    seat_.Start();
     if (guarded) guard::Watch(8, [](std::function<void()> beat) { QMetaObject::invokeMethod(QCoreApplication::instance(), beat, Qt::QueuedConnection); });
     if (LinuxSender* s = real_ ? Sender() : nullptr) SAY("nodes: %s %s", s->Mouse().Node().c_str(), s->Keyboard().Node().c_str());
     SAY("ready: %s", desktop_->Name());
@@ -411,6 +429,7 @@ class Live : Links, public QtSession {
   std::unique_ptr<QSocketNotifier> heard_;
   std::unique_ptr<Pen> mouse_;
   std::unique_ptr<Player> player_;
+  SeatWatch seat_;
   QTimer hold_;
 };
 
@@ -467,7 +486,10 @@ class Slides : public QWidget {
       case QEvent::MouseMove:
         if (m->buttons()) SAY("show: drag%s", qPrintable(at));
         break;
-      case QEvent::Wheel: SAY("show: wheel %d", static_cast<QWheelEvent*>(e)->angleDelta().y()); break;
+      case QEvent::Wheel:
+        if (const QPoint d = static_cast<QWheelEvent*>(e)->angleDelta(); d.x()) SAY("show: sideways %d", d.x());
+        else SAY("show: wheel %d", d.y());
+        break;
       case QEvent::KeyPress: SAY("show: key %x", static_cast<QKeyEvent*>(e)->key()), ++slide, update(); break;
       case QEvent::KeyRelease: SAY("show: up %x", static_cast<QKeyEvent*>(e)->key()); break;
       case QEvent::WindowActivate: SAY("show: active"); break;

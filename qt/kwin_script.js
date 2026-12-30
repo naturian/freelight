@@ -141,11 +141,26 @@ function follow(on) {
     if (on) where();
 }
 
+// ---- Esc
+// It is taken over by the app, in kglobalaccel, which would keep it for a program that is gone. If the app crashes, its guard gives it back. If
+// both are killed at once only we are left to do it.
+var alive = new QTimer();
+alive.interval = 3000;
+alive.timeout.connect(function () {
+    callDBus("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", APP, function (there) {
+        if (there || !alive.active) return;
+        alive.stop();
+        callDBus("org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", "unregister", "freelight", "end-effect");
+    });
+});
+
 // ---- what the app wants: it answers this call when there is something, or after a while with nothing
 function ask() {
     callDBus(APP, PATH, FACE, "Next", function (what) {
         String(what || "").split(" ").forEach(function (w) {
             if (w === "follow" || w === "rest") follow(w === "follow");
+            if (w === "esc") alive.start();
+            if (w === "noesc") alive.stop();
             if (w === "down") down();
             if (w === "up") up();
         });

@@ -107,6 +107,27 @@ struct LayerWire::On {
     if (axis < 2) W(d).notches_[axis] = notches;
   }
 
+  // ---- fingers
+  static void Down(void* d, wl_touch*, uint32_t, uint32_t, wl_surface* s, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    LayerWindow* w = W(d).WindowOf(s);
+    if (!w) return;
+    W(d).touched_.push_back({id, w});
+    W(d).host_.Finger(*w, id, true, wl_fixed_to_double(x), wl_fixed_to_double(y));
+  }
+  static void Slide(void* d, wl_touch*, uint32_t, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    for (const auto& [finger, w] : W(d).touched_)
+      if (finger == id) return W(d).host_.Finger(*w, id, false, wl_fixed_to_double(x), wl_fixed_to_double(y));
+  }
+  static void Up(void* d, wl_touch*, uint32_t, uint32_t, int32_t id) {
+    auto& all = W(d).touched_;
+    all.erase(std::remove_if(all.begin(), all.end(), [id](const auto& t) { return t.first == id; }), all.end());
+    W(d).host_.FingerUp(id);
+  }
+  static void Cancel(void* d, wl_touch*) {
+    W(d).touched_.clear();
+    W(d).host_.FingersGone();
+  }
+
   static void After(void* d, wl_callback* c, uint32_t) {
     LayerWire& w = W(d);
     const auto i = std::find_if(w.after_.begin(), w.after_.end(), [c](const auto& a) { return a.first == c; });
@@ -136,6 +157,20 @@ void LayerWire::On::Can(void* d, wl_seat* s, uint32_t can) {
     Destroy(w.shape_, wp_cursor_shape_device_v1_destroy);
     Destroy(w.pointer_, wl_seat_get_version(s) >= 3 ? wl_pointer_release : wl_pointer_destroy);
     if (std::exchange(w.under_, nullptr)) w.host_.Left();
+  }
+  static constexpr wl_touch_listener fingers = [] {
+    wl_touch_listener l{};
+    l.down = Down, l.up = Up, l.motion = Slide, l.cancel = Cancel, l.frame = [](void*, wl_touch*) {};
+    return l;
+  }();
+  const bool touch = can & WL_SEAT_CAPABILITY_TOUCH;
+  if (touch && !w.touch_) {
+    w.touch_ = wl_seat_get_touch(s);
+    wl_touch_add_listener(w.touch_, &fingers, d);
+  }
+  if (!touch && w.touch_) {
+    Destroy(w.touch_, wl_seat_get_version(s) >= 3 ? wl_touch_release : wl_touch_destroy);
+    Cancel(d, nullptr);
   }
 }
 
@@ -235,6 +270,8 @@ void LayerWire::Close() {
   Destroy(shape_, wp_cursor_shape_device_v1_destroy);
   Destroy(shapes_, wp_cursor_shape_manager_v1_destroy);
   Destroy(pointer_, wl_pointer_destroy);
+  Destroy(touch_, wl_touch_destroy);
+  touched_.clear();
   Destroy(seat_, wl_seat_destroy);
   Destroy(fake_, org_kde_kwin_fake_input_destroy);
   Destroy(order_, kde_output_order_v1_destroy);
@@ -349,6 +386,16 @@ void LayerWire::FakeButton(uint32_t code, bool down) {
 void LayerWire::FakeWheel(bool sideways, double value) {
   if (fake_) org_kde_kwin_fake_input_axis(fake_, sideways, wl_fixed_from_double(value)), Flush();
 }
+// With a number that no real finger has: one may still be on the screen.
+void LayerWire::FakeTap(double x, double y) {
+  if (!fake_) return;
+  constexpr uint32_t id = 1000;
+  org_kde_kwin_fake_input_touch_down(fake_, id, wl_fixed_from_double(x), wl_fixed_from_double(y));
+  org_kde_kwin_fake_input_touch_frame(fake_);
+  org_kde_kwin_fake_input_touch_up(fake_, id);
+  org_kde_kwin_fake_input_touch_frame(fake_);
+  Flush();
+}
 
 // -------------------------------------------------------------------------- windows
 struct LayerWindow::On {
@@ -435,6 +482,7 @@ void LayerWindow::Unmap() {
   for (Buffer& b : buffers_)
     if (b.busy) Drop(b);
   if (empty_.busy) Drop(empty_);
+  wire_.touched_.erase(std::remove_if(wire_.touched_.begin(), wire_.touched_.end(), [this](const auto& t) { return t.second == this; }), wire_.touched_.end());
   if (wire_.under_ == this) {
     wire_.under_ = nullptr;
     wire_.host_.Left();

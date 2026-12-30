@@ -64,6 +64,7 @@ void QtSession::EndEffect() {
 // Their releases may get lost while the PC sleeps.
 void QtSession::FallAsleep() {
   if (!running_) return;
+  desktop_->Rest();
   EndEffect();
   ReleaseMouse();
   ReleasePointerSpeed();

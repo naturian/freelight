@@ -149,22 +149,22 @@ void LinuxSender::SendDue() {
   }
 }
 
-void LinuxSender::Button(bool down) {
+void LinuxSender::Button(uint16_t button, bool down) {
   Echo e;
   (down ? e.pointer.leftDown : e.pointer.leftUp) = true;
-  Later(true, {{{EV_KEY, BTN_LEFT, down ? 1 : 0}}}, &e);
+  Later(true, {{{EV_KEY, button, down ? 1 : 0}}}, button == kLeft ? &e : nullptr);
 }
 
-void LinuxSender::MouseClick() {
-  if (held_) return;
-  Button(true);
-  Button(false);
+void LinuxSender::MouseClick(uint16_t button) {
+  if (held_ && button == kLeft) return;
+  Button(button, true);
+  Button(button, false);
 }
 
 void LinuxSender::MouseButton(bool down) {
   if (down == held_ || !CanSend()) return;
   held_ = down;
-  Button(down);
+  Button(kLeft, down);
 }
 
 // It comes back too, but the engine does nothing with the motion of others: not worth telling.
@@ -183,4 +183,9 @@ void LinuxSender::MouseWheel(int steps) {
   Echo e;
   e.pointer.wheel = true;
   Later(false, f, &e);
+}
+
+void LinuxSender::MouseWheelSideways(int steps) {
+  const int one = steps > 0 ? 1 : -1;
+  if (steps) Later(false, std::vector<InputFrame>(size_t(std::abs(steps)), {{EV_REL, REL_HWHEEL, one}, {EV_REL, REL_HWHEEL_HI_RES, one * 120}}), nullptr);
 }

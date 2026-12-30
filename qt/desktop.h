@@ -94,6 +94,9 @@ class Desktop {
   virtual bool HasInk() const = 0;           // false from ClearInk on
   virtual void Toast(const std::wstring& text) = 0;  // a second, on the screen with the pointer. Empty: ends it
   virtual void ShowClock(const ClockView& v, int screen) = 0;  // comes about once a second. Can be dragged with the mouse
+  // The screen has just been locked, or the PC goes to sleep: what is on will end now. No made-up input until there is an effect again, for
+  // that would be taken for the user, and a screen that has only just been locked would open again.
+  virtual void Rest() {}
   virtual void HideClock() = 0;
 
   // ---- pointer, clicks and Esc

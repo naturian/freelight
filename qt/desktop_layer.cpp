@@ -18,6 +18,8 @@ constexpr int kArrive = 80, kScroll = 250, kGiveUp = 400;  // a click or the whe
 constexpr int kLens = 500;        // a new picture: nobody tells us when a slide moves
 constexpr int kAgain = 500, kPatience = 60000;             // the compositor starts again
 
+constexpr int kMouse = -1;        // drags the clock. Else the number of a finger
+
 bool Dims(Effect e) { return e == Effect::Spotlight || e == Effect::Squarelight; }
 
 // "AnimationDurationFactor=0" in the group [KDE]: the user wants none.
@@ -126,7 +128,7 @@ void LayerDesktop::Lost() {
   canvas_.SetPlaces({});
   clockOn_ = -1;
   on_ = dragging_ = ours_ = more_ = dirty_ = false;
-  sent_.clear();
+  sent_.clear(), fingers_.clear();
   if (!host_) return;
   Went();
   host_->ScreensChanged();
@@ -177,6 +179,7 @@ bool LayerDesktop::Look(bool always) {
   for (size_t i = 0; i < screens_.size(); ++i) windows_.push_back(std::make_unique<LayerWindow>(wire_, *chosen[i], int(i)));
   wire_.Tidy();
   on_ = dragging_ = false;
+  fingers_.clear();
   clockOn_ = -1;
   for (size_t i = 0; i < screens_.size(); ++i)
     Log("layer: %s at %g,%g %gx%g, %d %%%s%s", chosen[i]->name.c_str(), screens_[i].x, screens_[i].y, screens_[i].w, screens_[i].h,
@@ -216,8 +219,13 @@ Abilities LayerDesktop::Can() const {
 }
 
 std::vector<Note> LayerDesktop::Notes() const {
-  if (kwin_ && kwin_->Refused()) return {notes::LensNeedsPackage()};
-  return {};
+  std::vector<Note> all;
+  if (kwin_ && kwin_->Refused()) all.push_back(notes::LensNeedsPackage());
+  if (wire_.HasTouch() && !wire_.CanFake()) {
+    if (!Can().sees) all.push_back(notes::NoWindows());  // first what matters more
+    all.push_back(notes::NoTouch());
+  }
+  return all;
 }
 
 std::vector<WindowInfo> LayerDesktop::Windows() const {
@@ -313,6 +321,7 @@ void LayerDesktop::SetLook(const Settings& s) {
 
 void LayerDesktop::SetEffect(Effect e) {
   effect_ = e;
+  if (e != Effect::None) resting_ = false;
   if (e == Effect::None) started_ = false;
   else if (Knows()) started_ = true;
   // Else it would begin where the pointer was a while ago. Our windows are there already, but show nothing: they are told where it is.
@@ -440,12 +449,13 @@ void LayerDesktop::Entered(LayerWindow& w, double x, double y) {
 
 void LayerDesktop::Moved(LayerWindow& w, double x, double y) {
   At(screens_[size_t(w.number)].x + x, screens_[size_t(w.number)].y + y);
-  if (dragging_) canvas_.DragClock(at_);
+  if (dragging_ && dragger_ == kMouse) canvas_.DragClock(at_);
 }
 
 void LayerDesktop::Left() {
   on_ = false;
-  if (std::exchange(dragging_, false)) {
+  if (dragging_ && dragger_ == kMouse) {
+    dragging_ = false;
     int x, y;
     canvas_.DropClock(&x, &y);
   }
@@ -477,8 +487,9 @@ void LayerDesktop::Input() {
 
 // Compositors look again who is below the pointer when it moves. Not over the edge, or it would creep.
 void LayerDesktop::Nudge() {
+  if (resting_) return;
   wire_.After([this] {
-    if (!host_) return;
+    if (!host_ || resting_) return;
     const int at = canvas_.PlaceAt(at_);
     const int d = at >= 0 && at_.x > screens_[size_t(at)].x + screens_[size_t(at)].w / 2 ? -1 : 1;
     if (wire_.CanFake()) wire_.FakeMove(d, 0), wire_.FakeMove(-d, 0);
@@ -519,30 +530,61 @@ void LayerDesktop::Went() {
 // Somebody at another mouse, while an effect is on. Only whole clicks: at the release it is known that it was one.
 void LayerDesktop::Button(uint32_t code, bool down) {
   if (down) {
-    if (code == BTN_LEFT && canvas_.GrabClock(at_)) dragging_ = true;
+    if (code == BTN_LEFT && !dragging_ && canvas_.GrabClock(at_)) dragging_ = true, dragger_ = kMouse;
     return;
   }
-  if (std::exchange(dragging_, false)) {
-    if (code != BTN_LEFT) return void(dragging_ = true);
-    int x = 0, y = 0;
-    if (canvas_.DropClock(&x, &y)) {
-      clock_.x = x, clock_.y = y;
-      host_->ClockMoved(x, y);
-    }
-    return Soon();
+  if (dragging_ && dragger_ == kMouse) return code == BTN_LEFT ? Drop() : void();
+  sent_.push_back({code, false, 0, {}});
+  PassOn();
+}
+
+void LayerDesktop::Drop() {
+  dragging_ = false;
+  int x = 0, y = 0;
+  if (canvas_.DropClock(&x, &y)) {
+    clock_.x = x, clock_.y = y;
+    host_->ClockMoved(x, y);
   }
-  sent_.push_back({code, false, 0});
+  Soon();
+}
+
+void LayerDesktop::PassOn() {
   ours_ = true;
   back_.start(kGiveUp);
   GiveWay();
 }
 
+// A touch screen. Only taps are passed on, as with clicks: whoever swipes gets a tap where the swipe began.
+void LayerDesktop::Finger(LayerWindow& w, int id, bool down, double x, double y) {
+  const Canvas::Point p = {screens_[size_t(w.number)].x + x, screens_[size_t(w.number)].y + y};
+  if (!down) {
+    if (dragging_ && dragger_ == id) canvas_.DragClock(p), Soon();
+    return;
+  }
+  fingers_[id] = p;
+  if (!dragging_ && canvas_.GrabClock(p)) dragging_ = true, dragger_ = id;
+}
+
+void LayerDesktop::FingerUp(int id) {
+  const auto f = fingers_.find(id);
+  if (f == fingers_.end()) return;
+  const Canvas::Point p = f->second;
+  fingers_.erase(f);
+  if (dragging_ && dragger_ == id) return Drop();
+  if (!wire_.CanFake()) return;  // there is no way to send it on, see notes::NoTouch
+  sent_.push_back({BTN_TOUCH, false, 0, p});
+  PassOn();
+}
+
+void LayerDesktop::FingersGone() {
+  fingers_.clear();
+  if (dragging_ && dragger_ != kMouse) Drop();
+}
+
 void LayerDesktop::Wheel(bool sideways, double value) {
   if (!sent_.empty() && !sent_.back().code && sent_.back().sideways == sideways) sent_.back().value += value;
-  else sent_.push_back({0, sideways, value});
-  ours_ = true;
-  back_.start(kGiveUp);
-  GiveWay();
+  else sent_.push_back({0, sideways, value, {}});
+  PassOn();
 }
 
 void LayerDesktop::SendOn() {
@@ -556,18 +598,23 @@ void LayerDesktop::SendOn() {
       r.wheel = true;
       const int notches = std::max(1, int(std::lround(std::abs(s.value) / LayerWire::kNotch)));
       if (wire_.CanFake()) wire_.FakeWheel(s.sideways, s.value);
-      else if (sender && !s.sideways) sender->MouseWheel(s.value > 0 ? -notches : notches);
+      else if (sender && s.sideways) sender->MouseWheelSideways(s.value > 0 ? notches : -notches);
+      else if (sender) sender->MouseWheel(s.value > 0 ? -notches : notches);
       if (wire_.CanFake() && !s.sideways) host_->OtherPointer(r);  // what the sender sends is told by itself
     } else if (wire_.CanFake()) {
-      wire_.FakeButton(s.code, true);
-      wire_.FakeButton(s.code, false);
-      if (s.code != BTN_LEFT) continue;
+      if (s.code == BTN_TOUCH) {
+        wire_.FakeTap(s.at.x, s.at.y);
+      } else {
+        wire_.FakeButton(s.code, true);
+        wire_.FakeButton(s.code, false);
+        if (s.code != BTN_LEFT) continue;
+      }
       r.leftDown = true;
       host_->OtherPointer(r);
       r.leftDown = false, r.leftUp = true;
       host_->OtherPointer(r);
-    } else if (sender && s.code == BTN_LEFT) {
-      sender->MouseClick();
+    } else if (sender && s.code != BTN_TOUCH) {
+      sender->MouseClick(uint16_t(s.code));
     }
   }
   back_.start(wait);

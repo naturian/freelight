@@ -23,6 +23,7 @@ struct wl_registry;
 struct wl_seat;
 struct wl_shm;
 struct wl_surface;
+struct wl_touch;
 struct wp_cursor_shape_device_v1;
 struct wp_cursor_shape_manager_v1;
 struct wp_fractional_scale_manager_v1;
@@ -52,6 +53,9 @@ class LayerWire {
     virtual void Left() = 0;
     virtual void Button(uint32_t code, bool down) = 0;  // BTN_LEFT ...
     virtual void Wheel(bool sideways, double value) = 0;  // kNotch for a notch, > 0 = down
+    virtual void Finger(LayerWindow& w, int id, bool down, double x, double y) = 0;  // has come down there, or has moved
+    virtual void FingerUp(int id) = 0;
+    virtual void FingersGone() = 0;  // the compositor took them for something else
   };
   struct Output {
     LayerWire* wire = nullptr;
@@ -93,6 +97,8 @@ class LayerWire {
   void FakeMoveTo(double x, double y);
   void FakeButton(uint32_t code, bool down);
   void FakeWheel(bool sideways, double value);
+  void FakeTap(double x, double y);
+  bool HasTouch() const { return touch_ != nullptr; }  // there is a touch screen
 
  private:
   friend class LayerWindow;
@@ -110,6 +116,8 @@ class LayerWire {
   wl_seat* seat_ = nullptr;
   uint32_t seatId_ = 0;
   wl_pointer* pointer_ = nullptr;
+  wl_touch* touch_ = nullptr;
+  std::vector<std::pair<int, LayerWindow*>> touched_;  // which window each finger is on
   zwlr_layer_shell_v1* shell_ = nullptr;
   wp_viewporter* viewporter_ = nullptr;
   wp_fractional_scale_manager_v1* fractional_ = nullptr;

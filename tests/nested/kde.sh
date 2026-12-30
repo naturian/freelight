@@ -3,7 +3,8 @@
 # clock, the magnifier, screens that change, KWin that starts again, no permission, a crash.
 #   tests/nested/kde.sh <build folder> [folder for pictures] [names of the parts to run]
 # Needs: kwin-wayland with its virtual backend, kscreen-doctor (libkf5screen-bin), sudo without a password (to read what our own made-up
-# mouse sends); for the last two parts LibreOffice Impress, and sway with grim. Part "minute" only runs when it is named.
+# mouse sends); for the last two parts LibreOffice Impress, and sway with grim. The parts "minute" and "lock" take long and only run when they
+# are named; "lock" also needs the screen locker (libkscreenlocker5).
 # Deletes nothing: every part gets new folders for its settings, in ~/linux-bau/$NEST/nest.
 set -u
 B=$(cd "$1" && pwd); T=$B/test_qt_layer
@@ -11,7 +12,7 @@ export NEST=${NEST:-kde}
 . "$(dirname "$0")/env.sh"
 SHOTS=${2:-$N/shots}; mkdir -p "$SHOTS"
 shift; [ $# -gt 0 ] && shift
-PARTS=${*:-effects clicks esc clock lens mirrored scaled restart refused crash real impress sway}
+PARTS=${*:-effects clicks touch esc clock lens mirrored scaled restart refused crash real impress sway}
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=5
 export WAYLAND_DISPLAY=freelight-${NEST//\//-} LANG=en_US.UTF-8 LANGUAGE= LC_ALL=C.UTF-8
 trap nest_stop EXIT
@@ -25,7 +26,7 @@ permit() {  # permit PROGRAM: what KWin up to 6.7 looks for
     >"$XDG_DATA_HOME/applications/test-$(basename "$1").desktop"
 }
 start_kwin() {  # start_kwin [options of kwin]. A socket left behind by a KWin that was killed is replaced by libwayland
-  bg kwin kwin_wayland --virtual --socket "$WAYLAND_DISPLAY" --no-lockscreen --no-kactivities "$@"
+  bg kwin kwin_wayland --virtual --socket "$WAYLAND_DISPLAY" ${LOCKER---no-lockscreen} --no-kactivities "$@"
   for i in $(seq 150); do gdbus introspect --session -d org.kde.KWin -o /Scripting >/dev/null 2>&1 && break; sleep 0.1; done
   sleep 0.5
 }
@@ -131,6 +132,19 @@ part_clicks() {
   say quit; sleep 0.4
 }
 
+# While an effect is on, taps land on us as well.
+part_touch() {
+  begin --width 1920 --height 1080; slides 0; live; say set centre=0
+  play "tap 600 300"; sleep 0.3; yes "without an effect a tap goes straight to the show" '[ $(times "$P 1 600 300" show0) = 1 ]'
+  say latch spotlight; play "move 200 600" "sleep 300" "tap 610 310" "sleep 400" "tap 700 400 1"; sleep 0.5
+  yes "with one, too, to where the finger was" '[ $(times "$P 1 610 310" show0) = 1 ] && [ $(times "$P 1 700 400" show0) = 1 ] && [ $(times "$P" show0) = 3 ]'
+  yes "each has an end, and counts as a click" '[ $(times "show: release" show0) = 3 ] && [ $(times "other mouse: click" live) = 2 ]'
+  yes "the spotlight stays where the mouse is" 'has "effect=spotlight.*pointer=1,200.0,600.0"'
+  play "click"; sleep 0.4; yes "and the mouse goes on" '[ $(times "$P 1 200 600" show0) = 1 ]'
+  say latch spotlight; sleep 0.5; play "tap 620 320"; sleep 0.3; yes "afterwards they go straight there again" '[ $(times "$P 1 620 320" show0) = 1 ]'
+  say quit; sleep 0.4
+}
+
 part_esc() {
   begin --width 1920 --height 1080; slides 0; live
   say latch laser; sleep 0.4; play "keydown 1" "sleep 60"; has "effect=none" && play "sleep 300" "keyup 1"; sleep 0.4
@@ -155,6 +169,8 @@ part_clock() {
   yes "and none on the second" 'near $(px clock2 960 125) $(px c0b 960 125) 0'
   play "move 960 30" "sleep 100" "down" "sweep 960 30 500 600 300 60" "up"; sleep 0.4; shot clock-moved
   yes "it can be dragged" 'heard "clock moved" live && [ "$(rgb clock-moved 960 125)" = "$(rgb c0 960 125)" ] && [ "$(rgb clock-moved 500 695)" = 1a1a1d ]'
+  play "swipe 500 600 960 200"; sleep 0.4; shot clock-swiped
+  yes "with a finger as well" '[ $(times "clock moved" live) = 2 ] && [ "$(rgb clock-swiped 500 695)" = "$(rgb c0 500 695)" ] && [ "$(rgb clock-swiped 960 295)" = 1a1a1d ]'
   n=$(times "show: key" show1); play "key 109"; sleep 0.2
   yes "and the show keeps the keyboard" '[ $(times "show: key" show1) = $((n + 1)) ]'
   play "move 2500 520" "click"; sleep 0.2; yes "everything else goes through" '[ $(times "$P" show1) = 1 ]'
@@ -227,7 +243,9 @@ part_refused() {
   yes "the spotlight begins where the pointer is" '[ $(px refused 420 460) -gt 180 ] && [ $(px refused 1550 960) -lt 80 ]'
   play "move 700 500" "sleep 100" "click"; sleep 0.5
   yes "a click of another mouse gets through" '[ $(times "$P 1 700 500" show0) = 1 ] && [ $(times "show: release" show0) = 1 ]'
+  play "click 273"; sleep 0.5; yes "with the right button, too" '[ $(times "$P 2 700 500" show0) = 1 ] && [ $(times "show: release 2" show0) = 1 ]'
   play "wheel 10"; sleep 0.6; yes "and the wheel" '[ $(times "show: wheel -180" show0) = 1 ]'
+  play "sideways 10"; sleep 0.6; yes "also sideways" '[ $(times "show: sideways -180" show0) = 1 ]'
   say set tap=click; say press tap; sleep 0.5; yes "and one of the remote" '[ $(times "$P 1 700 500" show0) = 2 ]'
   yes "the spotlight is still there and ours is the pointer" 'has "effect=spotlight.*pointer=1,700.0,500.0"'
   play "key 1"; sleep 0.4; say latch magnifier; sleep 0.3; yes "the magnifier does nothing" '! has "effect=magnifier"'
@@ -243,7 +261,14 @@ part_crash() {
   yes "it was started again and works" '[ $(times ready: live) = 2 ] && has "sees=1"'
   say latch laser; sleep 0.4; say hang; sleep 14; play "key 1"; sleep 0.3
   yes "after a hang as well" '[ $(times "guard: again" live) = 2 ] && [ $(times "$ESC" show0) = $((n + 2)) ]'
-  say quit; sleep 0.5
+  say set centre=0; say set light=draw; play "move 300 330"; say light 1; play "sweep 300 330 900 330 300 125"; say light 0; sleep 0.8
+  yes "only a drawing" 'has "effect=none ink=1"'
+  say hang; sleep 14; play "key 1"; sleep 0.3; shot hung
+  yes "... a hang then, too" '[ $(times "guard: again" live) = 3 ] && [ $(times "$ESC" show0) = $((n + 3)) ] && [ "$(rgb hung 600 330)" != ff3b30 ]'
+  # The guard as well: then only the script inside KWin is left.
+  say latch laser; sleep 1; local p; p=$(pid live); kill -KILL "$p" $(pgrep -P "$p"); sleep 0.5
+  play "key 1"; sleep 6.5; play "key 1"; sleep 0.3
+  yes "both killed: Esc is free a moment later" '[ $(times "$ESC" show0) -ge $((n + 4)) ]'
 }
 
 # The program itself, as it is installed.
@@ -268,6 +293,19 @@ part_minute() {
   kill -KILL "$(pid kwin)"; sleep 1.5; start_kwin --width 1920 --height 1080; sleep 2
   yes "the program is there again after a new start of KWin" '[ $(grep -c "desktop: kde" "$XDG_STATE_HOME/freelight/freelight.log") = 2 ] && [ -n "$(pgrep -P "$(pid app)")" ]'
   "$B/freelight" --quit; sleep 0.5
+}
+
+# KDE locks by itself after a while, and for some seconds any motion opens it again. Ours is none.
+part_lock() {
+  nest_stop; nest_start
+  XDG_CONFIG_HOME=$(mktemp -d "$N/config-XXXXXX"); XDG_STATE_HOME=$(mktemp -d "$N/state-XXXXXX")
+  printf '[Daemon]\nAutolock=true\nTimeout=1\nLockGrace=5\n' >"$XDG_CONFIG_HOME/kscreenlockerrc"
+  QT_QUICK_BACKEND=software LOCKER= start_kwin --width 1280 --height 720
+  locked() { gdbus call --session -d org.freedesktop.ScreenSaver -o /ScreenSaver -m org.freedesktop.ScreenSaver.GetActive 2>/dev/null | grep -q true; }
+  live; say set centre=0; play "move 600 300"; say latch spotlight; sleep 1
+  yes "a spotlight that stays" 'has "effect=spotlight" && ! locked'
+  for i in $(seq 200); do locked && break; [ $i -gt 100 ] && has "effect=none" && break; sleep 0.5; done; sleep 3
+  yes "the screen locks: the effect ends, and it stays locked" 'has "effect=none" && locked'
 }
 
 # LibreOffice Impress with its presenter console: the slides on one screen, notes and next slide on the other, which has the keyboard.
@@ -305,7 +343,10 @@ part_sway() {
   bg sway env -u WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c "$N/sway.conf"
   for i in $(seq 50); do WAYLAND_DISPLAY=$(ls "$XDG_RUNTIME_DIR" | grep -E '^wayland-[0-9]+$' | head -1); [ -n "$WAYLAND_DISPLAY" ] && break; sleep 0.1; done
   local of=$XDG_CURRENT_DESKTOP; XDG_CURRENT_DESKTOP=sway
-  slides 0; bridge
+  slides 0
+  XDG_CURRENT_DESKTOP=Budgie:GNOME live
+  yes "a desktop with a layer shell that also calls itself GNOME" 'heard "ready: kde" live && has "draws=1"'
+  say quit; sleep 0.6; bridge
   gshot() { grim "$SHOTS/$1.png"; }
   yes "sway: effects, and what is missing is said" 'has "draws=1 lens=0 sees=0 places=0 esc=0" && grep -q "note: Freelight cannot tell here" "$L"'
   say set centre=0; play "move 700 500"; gshot s-0; say latch spotlight; play "sweep 700 500 900 400 200 125"; sleep 0.4; gshot s-spot
@@ -314,6 +355,7 @@ part_sway() {
   say set tap=click; say press tap; sleep 0.6
   yes "sway: a click of the remote gets through" '[ $(times "$P 1 900 400" show0) = 1 ]'
   play "move 600 500" "sleep 100" "click"; sleep 0.5; yes "sway: a click of another mouse, too" '[ $(times "$P 1 600 500" show0) = 1 ]'
+  play "click 273"; sleep 0.5; yes "sway: ... with the right button" '[ $(times "$P 2 600 500" show0) = 1 ]'
   say latch spotlight; sleep 0.6; gshot s-1; n=$(times "$P" show0)
   play "click"; sleep 0.2
   yes "sway: gone afterwards, and clicks go straight there" '[ $(times "$P" show0) = $((n + 1)) ]'

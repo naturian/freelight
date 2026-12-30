@@ -89,7 +89,7 @@ Link::Link(Host& host) : host_(host) {
   deaf_.setSingleShot(true);
   deaf_.setInterval(1000);
   connect(&deaf_, &QTimer::timeout, this, [this] {
-    if (!Here() || asks_ || loading_ || (saidFollow_ == follow_ && words_.isEmpty())) return;
+    if (!Here() || asks_ || loading_ || !HasNews()) return;
     Log("kwin: the script does not listen any more, loading it again");
     LoadScript(3);
   });
@@ -171,7 +171,7 @@ void Link::Gone() {
   Log("kwin: it is gone");
   ++life_;
   owner_.clear();
-  sees_ = loading_ = asks_ = saidFollow_ = escFails_ = false;
+  sees_ = loading_ = asks_ = saidFollow_ = saidEsc_ = escOurs_ = escFails_ = false;
   words_.clear();
   EscUp();
   windows_.clear();
@@ -196,7 +196,7 @@ void Link::Call(const QString& service, const QString& path, const QString& face
 // One may still be there, of a Freelight that has crashed. KWin takes it away a moment after it was told to.
 void Link::LoadScript(int left) {
   loading_ = true;
-  asks_ = saidFollow_ = false;
+  asks_ = saidFollow_ = saidEsc_ = false;
   words_.clear();
   if (!script_) {
     QFile text(":/kwin_script.js");
@@ -276,13 +276,14 @@ bool Link::handleMessage(const QDBusMessage& m, const QDBusConnection&) {
 }
 
 void Link::Say() {
-  if (!Here() || (saidFollow_ == follow_ && words_.isEmpty())) return;
+  if (!Here() || !HasNews()) return;
   if (!asks_) {
     if (!deaf_.isActive()) deaf_.start();
     return;
   }
   asks_ = false;
   if (std::exchange(saidFollow_, follow_) != follow_) words_ << (follow_ ? "follow" : "rest");
+  if (std::exchange(saidEsc_, escOurs_) != escOurs_) words_ << (escOurs_ ? "esc" : "noesc");
   patience_.stop();
   Bus().send(asking_.createReply(std::exchange(words_, QStringList()).join(' ')));
 }
@@ -311,6 +312,8 @@ void Link::TakeEsc(bool take, std::function<void()> done) {
     return done();
   }
   const QStringList id = {kEscOwner, kEscAction, "Freelight", QString::fromWCharArray(Tr(L"End the effect", L"Effekt beenden"))};
+  escOurs_ = true;
+  Say();
   Call(kAccel, "/kglobalaccel", kAccelFace, "doRegister", {id}, nullptr);
   const uint now = 2, notAsStored = 4;  // SetPresent, NoAutoloading
   Call(kAccel, "/kglobalaccel", kAccelFace, "setShortcut",
@@ -327,6 +330,8 @@ void Link::TakeEsc(bool take, std::function<void()> done) {
 }
 
 void Link::FreeEsc(std::function<void()> done) {
+  escOurs_ = false;
+  Say();
   Call(kAccel, "/kglobalaccel", kAccelFace, "unregister", {kEscOwner, kEscAction}, [done](const QDBusMessage&) { done(); });
 }
 

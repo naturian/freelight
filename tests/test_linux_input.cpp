@@ -286,6 +286,9 @@ void TestSending() {
   s.MouseClick();
   s.MouseWheel(1);  // waits for the click
   CHECK(back() == " down up wheel" && mouse.Hear() == "k272+ | k272- | r8:1 r11:120 | ");
+  s.MouseClick(BTN_RIGHT);  // for somebody else: the engine is not told
+  s.MouseWheelSideways(-2);
+  CHECK(back().empty() && mouse.Hear() == "k273+ | k273- | r6:-1 r12:-120 | r6:-1 r12:-120 | ");
   s.MouseButton(true);
   s.MouseButton(true);
   s.MouseMove(30, -4);

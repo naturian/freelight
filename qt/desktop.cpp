@@ -15,21 +15,22 @@ bool Set(const char* name) {
   return v && *v;
 }
 
-bool Gnome() {
+bool GnomeShell() {
   QDBusConnectionInterface* bus = QDBusConnection::sessionBus().interface();
-  if (bus && bus->isServiceRegistered("org.gnome.Shell")) return true;
-  const char* names = getenv("XDG_CURRENT_DESKTOP");  // "ubuntu:GNOME". The shell itself may come a moment later
-  return names && strstr(names, "GNOME");
+  return bus && bus->isServiceRegistered("org.gnome.Shell");
 }
 }  // namespace
 
 std::unique_ptr<Desktop> StartDesktop(DesktopHost& host) {
   const char* only = getenv("FREELIGHT_DESKTOP");
   const auto want = [only](const char* name, bool here) { return only && *only ? !strcmp(only, name) : here; };
-  const bool wayland = Set("WAYLAND_DISPLAY") || Set("WAYLAND_SOCKET"), gnome = wayland && Gnome();
+  const bool wayland = Set("WAYLAND_DISPLAY") || Set("WAYLAND_SOCKET"), shell = wayland && GnomeShell();
+  const char* names = getenv("XDG_CURRENT_DESKTOP");  // "ubuntu:GNOME"
   std::vector<std::unique_ptr<Desktop>> all;
-  if (want("gnome", gnome)) all.push_back(std::make_unique<GnomeDesktop>());
-  if (want("kde", wayland && !gnome)) all.push_back(std::make_unique<LayerDesktop>());
+  if (want("kde", wayland && !shell)) all.push_back(std::make_unique<LayerDesktop>());
+  // GNOME Shell may come a moment later than we. But Budgie and Phosh call themselves GNOME as well, and have a layer shell instead: so
+  // that is tried first. (GNOME Shell has none.)
+  if (want("gnome", shell || (wayland && names && strstr(names, "GNOME")))) all.push_back(std::make_unique<GnomeDesktop>());
   // Not on Wayland: a window through Xwayland does not follow the pointer over a Wayland program.
   if (want("x11", !wayland && Set("DISPLAY"))) all.push_back(std::make_unique<X11Desktop>());
   for (auto& d : all) {

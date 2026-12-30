@@ -37,10 +37,12 @@ class LinuxSender {
   void Dispatch();
 
   void Chord(uint16_t chord, ShowApp front);  // Other for an own key of the user
-  void MouseClick();
+  void MouseClick(uint16_t button = kLeft);  // another one is for somebody else's mouse that we pass on: only the left one is told
   void MouseButton(bool down);
   void MouseMove(int dx, int dy);  // the desktop's own acceleration applies, as for any mouse
   void MouseWheel(int steps);      // > 0 = up
+  void MouseWheelSideways(int steps);  // > 0 = right. For others, too, and not told
+  static constexpr uint16_t kLeft = 0x110;  // BTN_LEFT
 
   const VirtualDevice& Keyboard() const { return keyboard_; }  // for the tests
   const VirtualDevice& Mouse() const { return mouse_; }
@@ -59,7 +61,7 @@ class LinuxSender {
   };
   bool Post(VirtualDevice& to, const std::vector<InputFrame>& frames);
   void Came(const Echo& e);
-  void Button(bool down);
+  void Button(uint16_t button, bool down);
   void Later(bool button, const std::vector<InputFrame>& frames, const Echo* echo);
   void SendDue();
   void Arm();

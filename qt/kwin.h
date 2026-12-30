@@ -78,6 +78,7 @@ class Link : public QDBusVirtualObject {
   void LoadScript(int left);
   void RunScript(int id, int way);
   void AskAboutPictures();
+  bool HasNews() const { return saidFollow_ != follow_ || saidEsc_ != escOurs_ || !words_.isEmpty(); }
   void Say();  // to the script, if it asks and does not know it yet
   void EscUp();
   void FreeEsc(std::function<void()> done);
@@ -101,6 +102,7 @@ class Link : public QDBusVirtualObject {
   enum { Unknown, Yes, No, Refusal } pictures_ = Unknown;
   bool accel_ = false, escFails_ = false, stopped_ = false;
   bool escDown_ = false, freeEsc_ = false;
+  bool escOurs_ = false, saidEsc_ = false;  // the script gives it back should we all be killed
   std::vector<std::function<void()>> freed_;  // they wait for freeEsc_
   QTimer escStuck_;
 };

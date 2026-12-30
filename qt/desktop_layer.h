@@ -5,7 +5,8 @@
 //
 // While an effect is on, our windows take the pointer, on every screen: only so it is known where it is, and only so it can be
 // hidden. Clicks then land on us. They go on to what is below by giving up the pointer: the windows let everything through, the pointer is
-// moved by one and back (compositors only look again when it moves), and once it has left us, the click is sent.
+// moved by one and back (compositors only look again when it moves), and once it has left us, the click is sent. The same with a finger on a
+// touch screen: what it taps gets the tap, at the same place.
 // While there is only ink, a message or the clock, everything goes through anyway, but for the clock itself, which can be dragged.
 #pragma once
 #include <QtCore/QSocketNotifier>
@@ -42,6 +43,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   void Toast(const std::wstring& text) override;
   void ShowClock(const ClockView& v, int screen) override;
   void HideClock() override;
+  void Rest() override { resting_ = true; }
 
   void PointerTo(int screen) override;
   void LetThrough(std::function<void()> go) override;
@@ -59,6 +61,9 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   void Left() override;
   void Button(uint32_t code, bool down) override;
   void Wheel(bool sideways, double value) override;
+  void Finger(LayerWindow& w, int id, bool down, double x, double y) override;
+  void FingerUp(int id) override;
+  void FingersGone() override;
   // kwin::Link::Host
   void KWinChanged() override;
   void WindowsChanged() override;
@@ -84,6 +89,8 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   void GiveWay();
   void Went();
   void SendOn();
+  void PassOn();
+  void Drop();
   void Snap(int place, int number);
 
   DesktopHost* host_ = nullptr;
@@ -112,15 +119,19 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   bool told_ = false;     // the script of KWin tells whenever it moves
   double atSince_ = -1e9; // when we last heard of it
   bool dragging_ = false; // the clock
+  std::map<int, Canvas::Point> fingers_;  // where they came down
+  int dragger_ = -1;      // the finger that drags the clock, or the mouse
+  bool resting_ = false;
   bool pointerShown_ = true;
 
   // Clicks on their way through
   bool theirs_ = false, ours_ = false;  // for the platform; for somebody at another mouse
   std::vector<std::function<void()>> go_;
   struct Sent {
-    uint32_t code = 0;  // 0: the wheel
+    uint32_t code = 0;  // 0: the wheel; BTN_TOUCH: a tap
     bool sideways = false;
     double value = 0;
+    Canvas::Point at;
   };
   std::vector<Sent> sent_;
   QTimer back_;
