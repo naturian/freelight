@@ -117,11 +117,11 @@ jobs:
       - name: KWin and GNOME Shell
         run: |
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends qt6-wayland \
-            kwin-wayland kwin-wayland-backend-virtual libkf5screen-bin qtwayland5 gnome-shell libcap2-bin
+            kwin-wayland kwin-wayland-backend-virtual libkf5screen-bin qtwayland5 gnome-shell gir1.2-gtk-4.0 libcap2-bin
           setcap -r /usr/bin/kwin_wayland
 
       - name: Effects on KDE
-        run: bash tests/nested/kde.sh build pictures effects clicks esc clock lens mirrored scaled restart crash real
+        run: bash tests/nested/kde.sh build pictures effects clicks touch esc clock lens mirrored scaled restart crash real
 
       - name: Effects on GNOME
         if: success() || failure()

@@ -84,9 +84,10 @@ folder and open it. It lives in the menu bar. macOS asks for up to three permiss
 
 ## Install on Linux
 
-Download the package from [Releases](../../releases). (There is no release yet: until then it is with
-every build under [Actions](../../actions), or make it with `linux/package.sh`.) Then, in the folder
-where it is:
+Download the package from [Releases](../../releases). (There is no release yet. Until then sign in to
+GitHub, open the latest green run of *build* under [Actions](../../actions), download `package-deb` or
+`package-rpm` at its bottom and unpack the .zip. Or make the package with `linux/package.sh`.) Then, in
+the folder where it is:
 
 | System | Command |
 |---|---|
@@ -99,7 +100,7 @@ send keys and clicks. What that means is in [linux/README.md](linux/README.md#ac
 | Desktop | What works |
 |---|---|
 | **GNOME** 45 to 51, Wayland | Everything. **Log out and in again once**, open Freelight, and click "Switch on" for its extension: GNOME lets nothing else draw over a presentation |
-| **KDE Plasma** 5.27 and 6, Wayland | Everything, right away |
+| **KDE Plasma** 5.27 and 6, Wayland | Everything, right away. The magnifier shows a still picture that is renewed twice a second, so a video jerks in it |
 | **X11**: Xfce, Cinnamon, MATE and others | Everything. Esc ends an effect and the show together |
 | **Sway** and others like it | The buttons and most effects. No magnifier, no Esc, and the timer has to be started by hand |
 
@@ -133,8 +134,10 @@ and **Settings → General → Factory settings** brings the defaults back.
 ## Troubleshooting
 
 - **A button does not react:** *Settings → Buttons* shows live which button arrives. If one is
-  missing, *Settings → Help → Open diagnostics* tests every button and can look for a setup that
-  makes the hard press work.
+  missing: on Windows *Settings → Help → Open diagnostics* tests every button and can look for a setup
+  that makes the hard press work. On a Mac and on Linux *Settings → Help → Show the log* has what
+  Freelight hears of the remote. On Linux, quit Freelight and type `freelight-probe` in a terminal: it
+  names every button you press.
 - **"Looking for your Spotlight…":** press any button to wake the remote. Make sure its receiver
   is plugged in, or that it is paired in the Bluetooth settings of your system.
 - **Effects flicker or appear twice:** Logi Options+, Logitech Presentation or Limelight is still running.

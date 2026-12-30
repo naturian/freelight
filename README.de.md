@@ -84,9 +84,10 @@ fehlt, steht unter **Einstellungen → Allgemein**:
 
 ## Unter Linux installieren
 
-Lade das Paket unter [Releases](../../releases) herunter. (Noch gibt es keine Veröffentlichung. Bis dahin
-liegt es bei jedem Lauf unter [Actions](../../actions), oder du baust es mit `linux/package.sh`.) Dann in dem
-Ordner, in dem es liegt:
+Lade das Paket unter [Releases](../../releases) herunter. (Noch gibt es keine Veröffentlichung. Bis dahin melde
+dich bei GitHub an, öffne unter [Actions](../../actions) den neuesten grünen Lauf von *build*, lade ganz unten
+`package-deb` oder `package-rpm` herunter und entpacke die .zip-Datei. Oder bau das Paket mit
+`linux/package.sh`.) Dann in dem Ordner, in dem es liegt:
 
 | System | Befehl |
 |---|---|
@@ -100,7 +101,7 @@ Tasten und Klicks senden. Was das bedeutet, steht in [linux/README.md](linux/REA
 | Desktop | Was geht |
 |---|---|
 | **GNOME** 45 bis 51, Wayland | Alles. **Melde dich einmal ab und wieder an**, öffne Freelight und klicke bei der Erweiterung auf „Einschalten“: Nur so lässt GNOME etwas über eine Präsentation zeichnen |
-| **KDE Plasma** 5.27 und 6, Wayland | Alles, sofort |
+| **KDE Plasma** 5.27 und 6, Wayland | Alles, sofort. Die Lupe zeigt ein Standbild, das zweimal in der Sekunde erneuert wird, ein Video ruckelt darin also |
 | **X11**: Xfce, Cinnamon, MATE und andere | Alles. Esc beendet Effekt und Präsentation zugleich |
 | **Sway** und ähnliche | Die Tasten und die meisten Effekte. Keine Lupe, kein Esc, und den Timer startest du von Hand |
 
@@ -134,7 +135,9 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 ## Wenn etwas nicht klappt
 
 - **Eine Taste reagiert nicht:** *Einstellungen → Tasten* zeigt live, welche Taste ankommt. Fehlt
-  eine, prüft *Hilfe → Diagnose öffnen* jede Taste einzeln.
+  eine, prüft unter Windows *Hilfe → Diagnose öffnen* jede Taste einzeln. Auf dem Mac und unter Linux steht
+  unter *Hilfe → Protokoll zeigen*, was Freelight vom Spotlight hört. Unter Linux kannst du Freelight auch
+  beenden und im Terminal `freelight-probe` eingeben: Es nennt jede Taste, die du drückst.
 - **„Suche deinen Spotlight …“:** Eine Taste drücken, um das Gerät zu wecken. Der Empfänger muss
   stecken oder das Gerät in den Bluetooth-Einstellungen gekoppelt sein.
 - **Effekte flackern oder erscheinen doppelt:** Logi Options+, Logitech Presentation oder Limelight

@@ -235,8 +235,9 @@ inline std::wstring EffectUse(const Settings& s, Effect fx, int only) {
 }
 
 // Everything the buttons of one remote do, for the Help page. text: how an action is written.
+// esc: false where Freelight does not hear of it.
 inline std::vector<std::pair<std::wstring, std::wstring>> ButtonList(const KeyPrefs& keys, bool one,
-                                                                     std::wstring (*text)(const KeyPrefs&, Gesture)) {
+                                                                     std::wstring (*text)(const KeyPrefs&, Gesture), bool esc = true) {
   std::vector<std::pair<std::wstring, std::wstring>> out;
   auto shows = [](Effect e) -> std::wstring { return e == Effect::None ? Tr(L"Nothing", L"Nichts") : EffectName(e); };
   out.push_back({one ? Tr(L"Hold highlight", L"Highlight halten") : Tr(L"Hold highlight lightly", L"Highlight leicht halten"),
@@ -250,8 +251,9 @@ inline std::vector<std::pair<std::wstring, std::wstring>> ButtonList(const KeyPr
   if (!one)
     out.push_back({Tr(L"Action, held", L"Action halten"),
                    Tr(L"Real laser. Never point it at eyes.", L"Echter Laser. Nie auf Augen richten.")});
-  out.push_back({Tr(L"Esc on the keyboard", L"Esc auf der Tastatur"),
-                 Tr(L"Ends the effect, clears the drawing", L"Beendet den Effekt, löscht die Zeichnung")});
+  if (esc)
+    out.push_back({Tr(L"Esc on the keyboard", L"Esc auf der Tastatur"),
+                   Tr(L"Ends the effect, clears the drawing", L"Beendet den Effekt, löscht die Zeichnung")});
   return out;
 }
 

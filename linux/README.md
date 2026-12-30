@@ -10,7 +10,7 @@ all effects, message, timer with its clock, tray and settings. `freelight-probe`
 | Desktop | What works | Seen in |
 |---|---|---|
 | X11, any window manager | everything. Esc ends an effect and also reaches the show | openbox, picom, xcompmgr, xfwm4, marco, muffin, kwin, all without a screen |
-| KDE Plasma on Wayland | everything. The magnifier shows a still picture, renewed twice a second and after each page; it needs the `.desktop` file, which the package has | Plasma 6.8 with real remotes, KWin 5.27 without a screen. 6.0 to 6.7: only the source was read |
+| KDE Plasma on Wayland | everything. The magnifier shows a still picture, renewed twice a second and after each page; it needs the `.desktop` file, which the package has. While an effect is on, a swipe on a touch screen becomes a tap, and a stylus does nothing from Plasma 6.3 on (read) | Plasma 6.8 with real remotes, KWin 5.27 without a screen. 6.0 to 6.7: only the source was read |
 | GNOME on Wayland | everything, with the Freelight extension (`gnome-extension/`), which the package has | GNOME 50 with real remotes; 46, 48, 50 and 51 without a screen. 45, 47 and 49: only the source was read |
 | Sway and others with a layer shell | effects but no magnifier; no Esc; it does not know whether a show is running, so start the timer by hand | sway 1.9 |
 
@@ -107,7 +107,7 @@ can run at the same time. The ones with a star make devices in `/dev/uinput` and
 | `settings.sh` | the settings window with real keys |
 | `x11.sh ... none\|picom\|xcompmgr\|xfwm4\|xfwm4-off\|marco\|muffin\|kwin` | all effects on X11 |
 | `x11_devices.sh` * | who has pressed what, screens that come and go, what it costs |
-| `kde.sh` * | all effects in KWin, and in sway; without `refused` and `sway` it needs no devices |
+| `kde.sh` * | all effects in KWin, and in sway; without `refused` and `sway` it needs no devices. `kde.sh ... minute` and `lock` only run when they are named: they wait for a minute and longer |
 | `gnome.sh`, `gnome_more.sh` | the extension in GNOME Shell, other scales, what the user is told |
 | `talk.sh ... x11\|kde\|gnome` * | a small talk with LibreOffice Impress on two screens, with the whole program and a played remote (`tests/played_remote.cpp`), the settings window, and a crash |
 

@@ -942,7 +942,7 @@ void HelpPage(Page& p) {
   const bool one = g_ui->model == SPOTLIGHT_1;
   p.Section(one ? Tr(L"With the Spotlight 1", L"Mit dem Spotlight 1") : Tr(L"With the Spotlight 2", L"Mit dem Spotlight 2"));
   p.Begin();
-  for (const auto& line : ButtonList(g_ui->host->Prefs().keys[g_ui->model], one, LinuxActionText)) p.Info(line.first, line.second, 250);
+  for (const auto& line : ButtonList(g_ui->host->Prefs().keys[g_ui->model], one, LinuxActionText, g_ui->host->EscEnds())) p.Info(line.first, line.second, 250);
   p.End();
   p.Begin();
   p.Row(Tr(L"A button does not react?", L"Eine Taste reagiert nicht?"),

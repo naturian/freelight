@@ -384,6 +384,13 @@ static void AllOptions() {
     Pane(PANE_HELP);
     RefreshSettingsWindow();
     for (const auto& l : ButtonList(host.s.keys[m ? SPOTLIGHT_2 : SPOTLIGHT_1], !m, LinuxActionText)) CHECK(Has(l.first.c_str()) && Has(l.second.c_str()));
+    CHECK(Has(L"Esc auf der Tastatur"));
+    host.esc = false;
+    RefreshSettingsWindow();
+    Pane(PANE_GENERAL), Pane(PANE_HELP);
+    CHECK(!Has(L"Esc auf der Tastatur") && Has(L"Highlight"));
+    host.esc = true;
+    Pane(PANE_GENERAL), Pane(PANE_HELP);
     CHECK(Get("log") && Has(L"naturian") && Has(L"github.com/naturian/freelight") && Has(L"Limelight von raganapa"));
   }
   Spin();

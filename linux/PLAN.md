@@ -22,18 +22,19 @@ It says for each of these whether it works here, and that may change while it ru
 
 | | X11 | KDE Plasma, Wayland | GNOME, Wayland |
 |---|---|---|---|
-| Chosen if | no `WAYLAND_DISPLAY` | the compositor has `zwlr_layer_shell_v1`; script, screenshot, Esc and middle only if `org.kde.KWin` is on the bus | GNOME Shell is on the bus |
+| Chosen if | no `WAYLAND_DISPLAY` | the compositor has `zwlr_layer_shell_v1`; script, screenshot, Esc and middle only if `org.kde.KWin` is on the bus | GNOME Shell is on the bus, or the desktop calls itself GNOME and has no layer shell (Budgie and Phosh have one) |
 | Window | override-redirect, click-through, one per place (see "Mirrored screens"), our own Xlib connection | layer surface on "overlay", one per place, our own connection with `libwayland-client` | none: our GNOME Shell extension draws, told over D-Bus |
 | Spotlight, squarelight, dot, pen, message | ARGB window. Without a compositor an opaque one with a live copy of what is below | shared memory; only what changed, at most once per frame callback | actors above everything, the hole and the ink drawn with cairo |
 | Magnifier | live: XComposite pictures of the windows below, without us | pictures from KWin without us, see "KDE, lens" | live: a clone of the whole shell, round by a shader |
 | Pointer | `XQueryPointer` once a frame, woken by raw motion | our window takes it | the shell's cursor tracker |
 | Hidden pointer | `XFixesHideCursor` | no cursor on our window | cursor tracker |
 | Clicks during an effect | go through | land on us and are sent on, see below | go through |
+| Taps on a touch screen | go through (not tried) | the same as clicks | go through (not tried) |
 | The show | window list, by events | small KWin script, by events | the extension, by events |
 | Into the middle | `XWarpPointer` | KWin's fake input, absolute | the extension; the app says which screen |
-| Esc | seen (XInput2 raw events); the show gets it, too | taken by a global shortcut (`org.kde.kglobalaccel`), the show does not get it | taken by the extension, the same |
+| Esc | seen (XInput2 raw events); the show gets it, too | taken by a global shortcut (`org.kde.kglobalaccel`), the show does not get it | taken by a key binding of the extension, the same |
 | Other keyboards and mice paging | seen | clicks and wheel, only during an effect | not seen |
-| Crash | the X server cleans up | the window goes; the guard gives Esc back | the extension sees the app leave the bus and clears everything |
+| Crash | the X server cleans up | the window goes; the guard gives Esc back, and if that is gone as well, the KWin script | the extension sees the app leave the bus and clears everything |
 | The other side goes | the X server ends: so do we | KWin starts again: build everything anew | the extension leaves the bus, see "GNOME, extension" |
 
 - **Look:** `src/look.h` and `src/overlay_look.h`, so that every system shows the same pixels. X11 and KDE get them from `qt/canvas.*`,
@@ -81,7 +82,13 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
   ends the effect and the show.
   What we send ourselves is taken as well: give Esc back before sending one ("End the show" on a button), and wait for that.
 - **KDE, clicks:** empty the input region, move the pointer by one and back (KWin only looks again when it moves), wait for
-  "leave", click, take the pointer back. While we drag, the region stays empty. A drag with another mouse does not get through.
+  "leave", click, take the pointer back. While we drag, the region stays empty. A drag with another mouse does not get through. Where there is no fake
+  input (Sway), the same goes through `/dev/uinput`: all buttons, and the wheel in both directions.
+- **KDE, touch:** a tap lands on us, too, and is sent on with fake input, at the same place. A swipe becomes a tap where it began. The clock can be dragged
+  with a finger. Without fake input a tap is lost while an effect is on, and the settings say so if there is a touch screen. **A stylus** is lost as well: fake
+  input has none. (KWin 5.27 and up to 6.2 turn it into a mouse for a window like ours, which works; from 6.3 on they do not. Read, not tried.)
+- **KDE, locked screen:** for the first seconds any motion of the mouse opens a lock that came by itself. So once the screen is locked, the pointer is not moved by one
+  any more until the next effect.
 - **KDE, keyboard:** in Plasma 5 a click on our clock takes the keyboard away from the show; the script gives it back at once.
 - **KDE, start:** KWin's screenshot service comes a moment after KWin itself, so wait for it.
 - **KDE, window:** needs `fractional-scale-v1` and `viewporter`, else everything is blurred at 125 or 150 %. While it has the pointer
@@ -96,11 +103,16 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
   full-screen window one picture of the screen before our window opens. Again after every change and twice a second. A live picture might come
   from `zkde_screencast_unstable_v1`, which up to 6.7 needs the same permission: to be tried on a real Plasma.
 - **KDE after a crash:** Esc would stay dead for every program (seen). The guard is a small parent process that lets Esc go,
-  starts Freelight again and gives up in the first minute, like `mac/guard_mac.*`. At the start: unload an old script, let Esc go.
-- **X11:** raise again when something lands above us, but not without end and never over a screen locker. Rebuild when a compositor
+  starts Freelight again and gives up in the first minute, like `mac/guard_mac.*`. At the start: unload an old script, let Esc go. If both are killed,
+  the script inside KWin notices within seconds that Freelight has left the bus, and lets Esc go. The guard also ends an app that hangs, whenever Esc
+  may be taken: during an effect, and as long as there is ink.
+- **The end of a session:** desktop, app and guard are told to go at the same moment, and an app whose desktop has gone looks like a crash. So the guard remembers that
+  it was told, and that the app was ending by itself, and does not start it again.
+- **X11:** raise again when something lands above us, but not without end and never over a screen locker. That is a window with the name of one, or one that nobody
+  knows and that covers all screens with no known program above it. An animated wallpaper lies below the programs. Rebuild when a compositor
   comes or goes. `BadWindow` and `BadDamage` are normal. Frames from the Present extension, not from a timer.
 - **Timers** of the engine: `Qt::PreciseTimer`, see `src/platform.h`.
-- **When the compositor or the X server goes,** Qt just ends the program (seen: `_exit(255)` and `exit(1)`). So this counts as a crash: the guard
+- **When the compositor or the X server goes,** Qt just ends the program (seen: `_exit(255)` and `exit(1)`). So this counts as a crash, unless we were told to go: the guard
   waits for a new KWin, or gives the remotes their buttons back.
 - **The extension decides nothing** and tells only what the rules need, for any program of the user may ask it. What differs
   between the versions of GNOME is in one object. A mistake in it hits the whole desktop: small, and tested.
@@ -108,10 +120,14 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
   switched off or updated (read). It comes back knowing nothing: no effect, and sizes as built in (seen). So the app watches its name on
   the bus. Gone: end the effect, `CanShow` false, `ApplySettings`. There: send look, clock, message and effect again, `ApplySettings`. That is also
   how it goes at login, when the app is first. Test: switch it off and on during an effect.
+- **GNOME, Esc:** a key binding, not `grab_accelerator`. Whoever gives an accelerator back while GNOME tells of the key makes it write into memory that is
+  gone (seen in 48 to 51), and while a virtual machine or a remote desktop in front has switched off the shortcuts, an accelerator does not count at all.
+  A binding needs a setting with its keys: this one is in memory only, and changes nothing of the user's. It is made when the app comes and only switched on and off then.
 - **GNOME, late frames:** a frame counts for at most 50 ms of a fade, so a slow PC fades in a few steps and not in slow motion (`src/fades.h`, the
   same in `effects.js`). The very first magnifier may take a second where there is no graphics card: its shader has to be made.
-- **GNOME, versions:** the D-Bus interface has a `Version`. After an update GNOME runs the old code until the next login, so
-  the app has to get along with the version before, and says what to do.
+- **GNOME, versions:** after an update GNOME runs the old code until the next login. So `Hello` answers with a sum of the files it was loaded from, and
+  the app has been built with that of its own. If they differ, it says what to do, and has to get along with the version before until then.
+- **GNOME, another program is faster:** the extension serves one at a time. If it does not answer us, the settings say so, and we go on asking every ten seconds.
 - **Locked screen, sleep, screens that change:** end the effect (`Engine::AllReleased`), as on the Mac.
 - **Another user takes over the screen** without the first one logging out: `uaccess` decides who may open the files, not who keeps them. Our
   open hidraw and uinput go on working, so the first Freelight would still hear the remote and type into the session of the second
@@ -130,15 +146,17 @@ the middle of a talk. An effect that cannot be shown says so with `CanShow`: its
 | GNOME on Wayland, no extension | "GNOME only lets its own extensions draw over a presentation. Install the Freelight extension, then log out and in again once. Until then the buttons work, but start the timer by hand." / „GNOME lässt nur eigene Erweiterungen über eine Präsentation zeichnen. Installiere die Freelight-Erweiterung und melde dich danach einmal ab und wieder an. Bis dahin gehen die Tasten, aber starte den Timer von Hand.“ |
 | ... installed, but this GNOME does not know it yet | "Log out and in again once, then Freelight can show its effects." / „Melde dich einmal ab und wieder an, dann kann Freelight seine Effekte zeigen.“ |
 | ... older than the app | "Freelight was updated. Please log out and in again once." / „Freelight wurde aktualisiert. Bitte melde dich einmal ab und wieder an.“ |
+| ... does not answer | "The Freelight extension does not answer, perhaps because another program is using it. Freelight goes on trying." / „Die Freelight-Erweiterung antwortet nicht, vielleicht weil ein anderes Programm sie benutzt. Freelight versucht es weiter.“ |
 | ... too old or too new for it | "The extension does not know this version of GNOME yet. The buttons work, the effects do not. Start the timer by hand." / „Die Erweiterung kennt diese GNOME-Version noch nicht. Die Tasten gehen, die Effekte nicht. Starte den Timer von Hand.“ |
 | KDE says `NoAuthorized` | "The magnifier needs Freelight to be installed as a package." / „Für die Lupe muss Freelight als Paket installiert sein.“ |
+| a touch screen, but no fake input (Sway) | "While an effect is on, tapping on the touch screen does nothing here." / „Während ein Effekt an ist, bewirkt Tippen auf dem Touchscreen hier nichts.“ |
 | Wayland, drawing | "Paging on the keyboard or with another mouse does not clear the drawing here." / „Beim Blättern auf der Tastatur oder mit einer anderen Maus bleibt die Zeichnung hier stehen.“ |
 | effects, but windows cannot be seen (Sway, Hyprland, COSMIC) | "Freelight cannot tell here whether a presentation is running. Start the timer by hand." / „Freelight erkennt hier nicht, ob eine Präsentation läuft. Starte den Timer von Hand.“ |
 | no way to draw | "Freelight cannot show effects on this desktop. The buttons work. Start the timer by hand." / „Auf diesem Desktop kann Freelight keine Effekte zeigen. Die Tasten gehen. Starte den Timer von Hand.“ |
 
 Where the timer has to be started by hand, the page "Timer" says so as well, in place of "As soon as a presentation is running".
 
-"Esc to stop" in `Engine::Latch` is true on all three. Where Esc cannot be had (labwc), it is left out: `Platform::HearsEsc()`.
+"Esc to stop" in `Engine::Latch` is true on all three. Where Esc cannot be had (labwc), it is left out, also on the page "Help": `Platform::HearsEsc()`.
 
 **Not planned:** GNOME on Wayland without the extension. A window through Xwayland lies above the show, but its circle does not move
 over a Wayland program (seen); an ordinary window takes the keyboard away from the show (seen). Also not planned: a rule that opens all
@@ -241,6 +259,8 @@ With Impress's presenter console both screens are full, so there is no clock of 
   the start in our containers, with their virtual screen and without a graphics card; why was not looked into.
 - Real screen lockers, sleep and a second user while an effect is on (only with a played logind).
 - The clock on the screen of a laptop next to a presenter console.
+- A real touch screen, and a stylus. Logging out and shutting down on a real GNOME and Plasma. Real virtual machines and remote desktops in front while Esc is taken.
+- Budgie and Phosh: only which way to draw is chosen, played in sway.
 - PowerPoint in the browser, Google Slides and Okular: only their shortcuts are known.
 - labwc, Hyprland, COSMIC; the real Breeze style in the settings window; a screen reader.
 - The CI jobs at GitHub. The steps of `linux-app`, `package` and `test-package` ran in fresh systems here, as root and with the rights Docker gives.
