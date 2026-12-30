@@ -6,10 +6,14 @@ KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53e", TAG+="uaccess"
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B506.*", TAG+="uaccess"
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:046D:B503.*", TAG+="uaccess"
+# Right after the pairing BlueZ may not know the numbers yet (src/hid_id.h): then by the name.
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:0000:0000.*", IMPORT{parent}="HID_NAME"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ENV{HID_NAME}=="Spotlight 2|SPOTLIGHT", TAG+="uaccess"
 # The mouse of the remotes and nothing else of them, to change its speed while the highlight button is held.
 KERNEL=="event*", SUBSYSTEM=="input", ENV{ID_INPUT_MOUSE}=="1", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", TAG+="uaccess"
 KERNEL=="event*", SUBSYSTEM=="input", ENV{ID_INPUT_MOUSE}=="1", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c53e", TAG+="uaccess"
 KERNEL=="event*", SUBSYSTEM=="input", ENV{ID_INPUT_MOUSE}=="1", KERNELS=="0005:046D:B506.*", TAG+="uaccess"
 KERNEL=="event*", SUBSYSTEM=="input", ENV{ID_INPUT_MOUSE}=="1", KERNELS=="0005:046D:B503.*", TAG+="uaccess"
+KERNEL=="event*", SUBSYSTEM=="input", ENV{ID_INPUT_MOUSE}=="1", ATTRS{id/bustype}=="0005", ATTRS{id/vendor}=="0000", ATTRS{id/product}=="0000", ATTRS{name}=="Spotlight 2|Spotlight 2 *|SPOTLIGHT|SPOTLIGHT *", TAG+="uaccess"
 # Sending keys and clicks. What that means is in linux/README.md.
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

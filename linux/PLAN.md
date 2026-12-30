@@ -4,7 +4,7 @@ Windows and macOS are done. They share the core (`src/hidpp`, `presenter`, `sett
 (`src/engine.*`) with what the buttons do. It asks a `Platform` (`src/platform.h`) for everything else. Linux gets a third one.
 
 **Done:** all steps below: the remotes and the input side in `linux/`, the app in `qt/` with its settings window, all effects on X11, KDE
-and GNOME, and the packages. **Missing:** a real computer, Bluetooth and more, see "Not tried yet".
+and GNOME, and the packages. **Missing:** a real computer and more, see "Not tried yet".
 
 **Tried with both real remotes** on their USB receivers (30 December 2026), in virtual machines with a real desktop: Ubuntu 26.04.1 with GNOME 50.1 and
 Fedora 45 with Plasma 6.8.1. Paging, spotlight, laser dot, magnifier, pen, pointer speed and settings window work, without an error in the log.
@@ -223,7 +223,7 @@ and Fedora have nothing else, and it is where we know least.
 5. **Done. Settings window:** `settings_qt.*`. Independent of 3 and 4.
 6. **Done. X11:** `desktop_x11.*`, `other_x11.*`. Independent of 3 to 5.
 7. **Done. Packages** and CI, README. **Real desktops with real remotes:** GNOME 50 and Plasma 6.8 done, in virtual machines. Left: a real computer,
-   Bluetooth, X11. Only then a release.
+   X11. Only then a release.
 
 | File | What |
 |---|---|
@@ -254,7 +254,10 @@ With Impress's presenter console both screens are full, so there is no clock of 
 ### Not tried yet
 
 - A real computer with a graphics card. So: how smooth it is, tearing without a compositor.
-- Bluetooth on Linux. Both remotes work over Bluetooth on Windows 11 and macOS 27.
+- Bluetooth on a computer's own adapter. Both remotes were tried over Bluetooth in the two virtual machines, with a USB adapter (AIC8800) passed on.
+  The connection of the Spotlight 2 timed out now and then there; Freelight found it again each time.
+- The first minutes after the pairing with Fedora, with a real remote and the package that has `src/hid_id.h`. BlueZ 5.88 first gave the kernel 0
+  for both numbers of both remotes, and the right ones only when they connected again; played with uhid since.
 - X11 with a real remote. Plasma 6.0 to 6.7, GNOME 45, 47 and 49: only read. `kde.sh` does not run with Plasma 6: KWin 6.6 and 6.8 crash at
   the start in our containers, with their virtual screen and without a graphics card; why was not looked into.
 - Real screen lockers, sleep and a second user while an effect is on (only with a played logind).

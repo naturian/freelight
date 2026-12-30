@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "speed_linux.h"
 
+#include "../src/hid_id.h"
 #include "../src/report.h"
 #include "uinput_device.h"
 
@@ -117,10 +118,13 @@ void PointerSpeed::Impl::Take(int level) {
   while (dirent* e = readdir(dir)) {
     if (strncmp(e->d_name, "event", 5) != 0) continue;
     const std::string device = std::string("/sys/class/input/") + e->d_name + "/device/";
-    if (SourceOf(uint16_t(Number(device + "id/vendor")), uint16_t(Number(device + "id/product"))) == Source::Other) continue;
-    if (!MovesPointer(device)) continue;
     std::string name;
-    if (!onlyThis.empty() && (!std::getline(std::ifstream(device + "name"), name) || name != onlyThis)) continue;
+    std::getline(std::ifstream(device + "name"), name);
+    HidId id{Number(device + "id/bustype"), Number(device + "id/vendor"), Number(device + "id/product")};
+    NumbersFromName(id, name);
+    if (SourceOf(uint16_t(id.vid), uint16_t(id.pid)) == Source::Other) continue;
+    if (!MovesPointer(device)) continue;
+    if (!onlyThis.empty() && name != onlyThis) continue;
     Mouse m;
     m.name = dev + "/" + e->d_name;
     m.fd = open(m.name.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);

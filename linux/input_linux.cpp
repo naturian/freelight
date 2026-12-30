@@ -11,20 +11,14 @@
 #include <fstream>
 #include <iterator>
 
+#include "../src/hid_id.h"
+
 namespace {
 bool IsNode(const char* name) { return strncmp(name, "hidraw", 6) == 0; }
 
 std::string ReadFile(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
   return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-}
-
-// "HID_ID=0003:0000046D:0000C548": the bus and the two numbers, for USB and Bluetooth alike.
-Source SourceOfNode(const std::string& uevent, unsigned* vid, unsigned* pid) {
-  unsigned bus = 0;
-  const size_t at = uevent.find("HID_ID=");
-  if (at == std::string::npos || sscanf(uevent.c_str() + at, "HID_ID=%x:%x:%x", &bus, vid, pid) != 3) return Source::Other;
-  return SourceOf(uint16_t(*vid), uint16_t(*pid));
 }
 
 constexpr uint64_t kWatch = 0;  // the ids of the devices begin at 1
@@ -86,10 +80,11 @@ void LinuxInput::Check() {
   }
   for (const std::string& name : there) {
     if (open.count(name)) continue;
-    unsigned vid = 0, pid = 0;
+    HidId id;
     auto d = std::make_shared<Device>();
     d->name = name;
-    d->source = SourceOfNode(ReadFile(sys_ + "/" + name + "/device/uevent"), &vid, &pid);
+    if (!ReadHidId(ReadFile(sys_ + "/" + name + "/device/uevent"), &id)) continue;
+    d->source = SourceOf(uint16_t(id.vid), uint16_t(id.pid));
     if (d->source == Source::Other) continue;
     const std::string desc = ReadFile(sys_ + "/" + name + "/device/report_descriptor");
     d->decoder = ReportDecoder(reinterpret_cast<const uint8_t*>(desc.data()), desc.size());
@@ -112,7 +107,7 @@ void LinuxInput::Check() {
       close(d->fd);
       continue;
     }
-    Log("input: listening to %s, %04X:%04X, which has%s%s", name.c_str(), vid, pid, d->decoder.HasMouse() ? " a mouse" : "",
+    Log("input: listening to %s, %04X:%04X, which has%s%s", name.c_str(), id.vid, id.pid, d->decoder.HasMouse() ? " a mouse" : "",
         d->decoder.HasKeys() ? " a keyboard" : "");
     devices_[lastId_] = d;
   }

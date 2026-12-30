@@ -158,6 +158,22 @@ void TestHidraw() {
   in.Dispatch();
   CHECK(in.Hears(Source::Spotlight2));
 
+  // Just paired: BlueZ does not know the numbers yet, so the name has to do. Only on Bluetooth, and only without numbers.
+  const auto called = [&](const char* id, const char* name) {
+    f.Unplug("hidraw4");
+    Ready(in.Fd(), 1000);
+    in.Dispatch();
+    in.Dispatch();
+    f.Plug("hidraw4", id, BothInOne().c_str(), 0600, name);
+    Ready(in.Fd(), 1000);
+    in.Dispatch();
+    return in.Hears(Source::Spotlight1) ? 1 : in.Hears(Source::Spotlight2) ? 2 : 0;
+  };
+  CHECK(called("0005:00000000:00000000", "SPOTLIGHT") == 1 && called("0005:00000000:00000000", "Spotlight 2") == 2);
+  CHECK(called("0005:00000000:00000000", "Spotlight 20") == 0 && called("0005:00000000:00000000", "My SPOTLIGHT") == 0);
+  CHECK(called("0003:00000000:00000000", "SPOTLIGHT") == 0 && called("0005:00001234:00000001", "SPOTLIGHT") == 0);
+  CHECK(called("0005:0000046D:0000B506", "Spotlight 2") == 2);
+
   // Not allowed yet; a moment later udev has run.
   if (geteuid() == 0) {
     printf("  --    root may do everything: the missing permission is not tested\n");

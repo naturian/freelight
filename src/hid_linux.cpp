@@ -13,6 +13,8 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
+#include "hid_id.h"
+
 namespace {
 int Fd(HANDLE h) { return int(reinterpret_cast<intptr_t>(h)); }
 HANDLE ToHandle(int fd) { return reinterpret_cast<HANDLE>(intptr_t(fd)); }
@@ -25,14 +27,6 @@ std::string ReadAll(const std::string& file) {
   for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) s.append(buf, size_t(n));
   close(fd);
   return s;
-}
-
-std::string Field(const std::string& uevent, const char* name) {
-  const std::string key = std::string(name) + "=";
-  size_t at = uevent.compare(0, key.size(), key) == 0 ? 0 : uevent.find("\n" + key);
-  if (at == std::string::npos) return {};
-  at = uevent.find('=', at) + 1;
-  return uevent.substr(at, uevent.find('\n', at) - at);
 }
 }  // namespace
 
@@ -62,9 +56,8 @@ std::vector<HidInfo> EnumerateHid(uint16_t vid, bool readStrings) {
   for (const std::string& name : Nodes()) {
     const std::string sys = "/sys/class/hidraw/" + name + "/device/";
     const std::string uevent = ReadAll(sys + "uevent");
-    unsigned bus = 0, v = 0, p = 0;
-    if (sscanf(Field(uevent, "HID_ID").c_str(), "%x:%x:%x", &bus, &v, &p) != 3) continue;
-    if (vid && v != vid) continue;
+    HidId id;
+    if (!ReadHidId(uevent, &id) || (vid && id.vid != vid)) continue;
     const std::string desc = ReadAll(sys + "report_descriptor");
     int col = 0;
     for (HidInfo& h : ParseReportDescriptor(reinterpret_cast<const uint8_t*>(desc.data()), desc.size())) {
@@ -72,9 +65,9 @@ std::vector<HidInfo> EnumerateHid(uint16_t vid, bool readStrings) {
       char path[64];
       snprintf(path, sizeof path, "/dev/%s&col%02x", name.c_str(), ++col);
       h.path = Widen(path);
-      h.vid = uint16_t(v);
-      h.pid = uint16_t(p);
-      if (readStrings) h.product = Widen(Field(uevent, "HID_NAME"));
+      h.vid = uint16_t(id.vid);
+      h.pid = uint16_t(id.pid);
+      if (readStrings) h.product = Widen(UeventField(uevent, "HID_NAME"));
       out.push_back(h);
     }
   }

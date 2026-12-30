@@ -28,11 +28,11 @@ struct Files {
     if (system(("rm -rf '" + root + "'").c_str())) perror("rm");
   }
   // As the kernel does it: first what is known about it, then the file.
-  void Plug(const std::string& name, const char* id, const char* descriptor, mode_t mode = 0600) {
+  void Plug(const std::string& name, const char* id, const char* descriptor, mode_t mode = 0600, const char* called = "Test") {
     const std::string d = sys + "/" + name;
     mkdir(d.c_str(), 0700);
     mkdir((d + "/device").c_str(), 0700);
-    std::ofstream(d + "/device/uevent") << "DRIVER=hid-generic\nHID_ID=" << id << "\nHID_NAME=Test\n";
+    std::ofstream(d + "/device/uevent") << "DRIVER=hid-generic\nHID_ID=" << id << "\nHID_NAME=" << called << "\n";
     std::vector<uint8_t> bytes;
     for (unsigned v; sscanf(descriptor, "%2x", &v) == 1; descriptor += 2) bytes.push_back(uint8_t(v));
     std::ofstream(d + "/device/report_descriptor", std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));

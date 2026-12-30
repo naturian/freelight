@@ -154,7 +154,7 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 |---|---|---|
 | **Windows 11** | Spotlight 1 und 2 am USB-Empfänger, mit PowerPoint: Effekte, Tasten, Halten und Bewegen, eigene Tasten, Zeigertempo, Vibration, Durchatmen, Uhr auf dem eigenen Bildschirm. Beide auch über Bluetooth | Akku-Alarm, die blinkende Uhr am Vortragsende |
 | **macOS 27** | Spotlight 2 am USB-Empfänger, mit PowerPoint: alle Tasten, Spotlight, Lupe, ausgeblendeter Mauszeiger, Zeigertempo. Spotlight 1, und beide über Bluetooth | Stift, Uhr mit zwei Bildschirmen, Start beim Anmelden, ältere macOS-Versionen |
-| **Linux** | Spotlight 1 und 2 am USB-Empfänger, in virtuellen Maschinen mit Ubuntu 26.04 (GNOME 50) und Fedora 45 (Plasma 6.8): Blättern, Spotlight, Laserpunkt, Lupe, Stift, Zeigertempo, Einstellungen | Bluetooth, wie flüssig es auf einem echten Rechner läuft, X11, Uhr mit zwei Bildschirmen, andere Versionen von GNOME (46, 48 und 51 ohne Bildschirm) und Plasma (5.27 ohne Bildschirm) |
+| **Linux** | Spotlight 1 und 2 am USB-Empfänger und über Bluetooth, in virtuellen Maschinen mit Ubuntu 26.04 (GNOME 50) und Fedora 45 (Plasma 6.8): Blättern, Spotlight, Laserpunkt, Lupe, Stift, Zeigertempo, Einstellungen | Wie flüssig es auf einem echten Rechner läuft, X11, Uhr mit zwei Bildschirmen, andere Versionen von GNOME (46, 48 und 51 ohne Bildschirm) und Plasma (5.27 ohne Bildschirm) |
 
 Technische Einzelheiten und die Bauanleitung stehen in der [englischen Fassung](README.md).
 
