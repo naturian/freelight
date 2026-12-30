@@ -144,6 +144,12 @@ see copy "$N/before2"
 say light 1; shot two
 yes "only the one with the pointer is dimmed" '[ $(grey 1100 200) -lt 80 ] && [ -z "$(see differ "$N/before2" | awk "\$2 < 960")" ]'
 say light 0
+# On the first screen there is nothing but a wallpaper that the window manager does not know. That is no screen lock.
+# (Not over both: with a wallpaper as big as the desktop, xfwm4 drew nothing any more here, and muffin seems to put it on top.)
+other wall xwinwrap 960x1080+0+0 wall
+say light 1; shot wall
+yes "... also with an animated wallpaper on the other one" '[ $(grey 1100 200) -lt 80 ] && [ $(grep -c "taken for a screen lock" "$XDG_STATE_HOME/freelight/freelight.log") = 1 ]'
+say light 0; kill $(pid wall); sleep 0.6
 say clock 1; sleep 0.5; shot clock
 read -r n x0 y0 x1 y1 <<<"$(see differ "$N/before2")"
 yes "the clock is on the laptop" '[ $n -gt 5000 ] && [ $x1 -lt 960 ]'

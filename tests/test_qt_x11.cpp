@@ -20,7 +20,8 @@
 // It prints what it hears of the keys and clicks of others.
 //
 // And the others: a window with a pattern that says which keys and clicks reach it.
-//   --show CLASS WxH+X+Y [full] [moving] [locker]   locker: as screen lockers do it, without the window manager and always on top
+//   --show CLASS WxH+X+Y [full] [moving] [locker|wall]   locker: as screen lockers do it, without the window manager and always on top.
+//                    wall: without it, too, but below everything
 //
 // And devices, for an X server that reads real ones: a keyboard and a mouse of somebody, and those of a receiver of Logitech.
 //   --devices         prints where they are. Commands: key|rkey CODE, click|rclick, wheel|rwheel N, move|rmove DX DY. r: of the receiver
@@ -325,12 +326,13 @@ int RunOther(int argc, char** argv) {
   int w = 800, h = 600, x = 0, y = 0;
   if (argc > 3) sscanf(argv[3], "%dx%d+%d+%d", &w, &h, &x, &y);
   Other o;
-  if (all.contains("locker")) o.setWindowFlags(Qt::X11BypassWindowManagerHint | Qt::FramelessWindowHint);
+  if (all.contains("locker") || all.contains("wall")) o.setWindowFlags(Qt::X11BypassWindowManagerHint | Qt::FramelessWindowHint);
   o.setGeometry(x, y, w, h);
   QTimer t;
   if (all.contains("moving")) QObject::connect(&t, &QTimer::timeout, &o, [&o] { ++o.n, o.update(QRect(100, 100, 700, 60)); }), t.start(33);
   if (all.contains("locker")) QObject::connect(&t, &QTimer::timeout, &o, [&o] { o.raise(); }), t.start(50);
   all.contains("full") ? o.showFullScreen() : o.show();
+  if (all.contains("wall")) o.lower();
   SAY("there");
   return a.exec();
 }

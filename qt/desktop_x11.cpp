@@ -357,15 +357,16 @@ struct X11Desktop::Impl {
     for (const Place& p : places)
       if (p.shown) on.push_back(p.at);
     XID covers = 0;
-    bool locker = false;
+    std::string who;
+    bool locker = false, everywhere = !places.empty();
     const std::vector<Top> all = x.Tops();
     for (const Place& p : places) {
-      bool program = false;
-      for (auto t = all.rbegin(); t != all.rend() && !covers; ++t) {
+      bool program = false, covered = false;
+      for (auto t = all.rbegin(); t != all.rend() && !locker && !covered; ++t) {
         if (!t->shown || t->input || x.Ours(t->w)) continue;
         const bool known = windows.Known(t->w);
         if (!t->at.contains(p.at)) {
-          program |= known && t->at.intersects(p.at);
+          program |= known;  // on whatever screen: nothing lies above a screen lock
           continue;
         }
         // The first that fills this place: a program, a wallpaper below programs, or something that nobody knows.
@@ -373,10 +374,13 @@ struct X11Desktop::Impl {
         const std::string app = x.ClassOf(x.Ask(t->w, "WM_CLASS", 64));
         locker = x11::LooksLikeLocker(app);
         if (t->depth == 32 && !locker) continue;  // one can see through it: somebody else draws on the screen, too
-        covers = t->w;
-        if (cover != covers) Log("x11: %s fills the screen above everything", app.empty() ? "a window without a name" : app.c_str());
+        covered = true;
+        if (locker || !covers) covers = t->w, who = app;
       }
+      everywhere &= covered;
     }
+    if (!locker && !everywhere) covers = 0;  // a screen lock covers all of them
+    if (covers && cover != covers) Log("x11: %s fills the screen above everything", who.empty() ? "a window without a name" : who.c_str());
     for (const Top& t : all) {
       if (x.Ours(t.w)) {
         for (const Place& p : places) seen |= p.w == t.w && p.shown;
