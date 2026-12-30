@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "overlay.h"
+#include "steady.h"
 
 #include <dxgi.h>
 
@@ -28,6 +29,7 @@ OverlayParams OverlayParams::From(const Settings& s) {
   p.penWidth = s.penWidth;
   p.laserColor = s.laserColor;
   p.penColor = s.penColor;
+  p.steady = s.steady;
   return p;
 }
 
@@ -269,7 +271,10 @@ struct Overlay::Impl {
   VBlank vb;
   double lastFrame = 0, lastRestack = 0;
   bool restackNeeded = false;
-  POINT cur{0, 0};
+  POINT cur{0, 0};  // where the effects are: the pointer, without the tremble
+  Steady steady;
+  bool wasOn = false;
+  POINT lastPen{0, 0};  // the pointer itself, when the pen was last down
   int curMon = 0;
   double lastBusy = 0;
 
@@ -736,8 +741,7 @@ struct Overlay::Impl {
     return out;
   }
 
-  void AddInkPoint(POINT p) {
-    const std::pair<float, float> q{float(p.x), float(p.y)};
+  void AddInkPoint(std::pair<float, float> q) {
     if (!stroke.empty()) {
       const auto& last = stroke.back();
       if (std::fabs(last.first - q.first) < 0.5f && std::fabs(last.second - q.second) < 0.5f) return;
@@ -828,7 +832,8 @@ struct Overlay::Impl {
 
   // ------------------------------------------------------------ frame
   bool Busy(double now) const {
-    if (effect != Effect::None || hasPendingToast || displayChanged) return true;
+    // wasOn: let go while the last frame was drawn, so nothing fades out yet.
+    if (effect != Effect::None || wasOn || hasPendingToast || displayChanged) return true;
     if (toastUntil > now || inkClearing) return true;
     auto moving = [](const Layer& L) { return L.alpha != L.target; };
     for (auto& d : dims)
@@ -858,7 +863,25 @@ struct Overlay::Impl {
     if (mons.empty()) RefreshMonitors();
 
     POINT p;
-    if (GetCursorPos(&p)) cur = p;
+    if (!GetCursorPos(&p)) p = cur;
+    const bool on = effect != Effect::None;
+    const RECT& screen = mons[size_t(MonitorIndexAt(p))].rc;
+    steady.Set(P.steady, effect == Effect::Magnifier ? Steady::Lens : effect == Effect::Draw ? Steady::Pen : Steady::Point,
+               (screen.bottom - screen.top) / 1080.0);
+    std::vector<std::pair<float, float>> drawn;  // by the pen, since the last frame
+    if (on && !wasOn) {
+      steady.Reset(p.x, p.y);
+    } else {
+      std::vector<POINT> way;
+      if (effect == Effect::Draw && penWasDown) way = MoveHistory(p);
+      way.push_back(p);
+      for (POINT q : way) {
+        steady.Next(q.x, q.y, dt / double(way.size()));
+        drawn.push_back({float(steady.X()), float(steady.Y())});
+      }
+    }
+    wasOn = on;
+    cur = POINT{steady.PixelX(), steady.PixelY()};
     curMon = MonitorIndexAt(cur);
 
     const bool wantDim = effect == Effect::Spotlight || effect == Effect::Squarelight;
@@ -896,14 +919,17 @@ struct Overlay::Impl {
     if (penDown && inkClearing) FinishInkClear();
     if (penDown && !penWasDown) {
       stroke.clear();
-      AddInkPoint(cur);
-      SeedHistory(cur);
+      AddInkPoint({float(steady.X()), float(steady.Y())});
+      SeedHistory(p);
     } else if (penDown) {
-      for (POINT q : MoveHistory(cur)) AddInkPoint(q);
-      AddInkPoint(cur);
+      for (const auto& q : drawn) AddInkPoint(q);
     } else if (penWasDown) {
+      // The line trails a little behind the hand: end it where that really was.
+      const float px = float(lastPen.x), py = float(lastPen.y);
+      if (!stroke.empty() && std::hypot(px - stroke.back().first, py - stroke.back().second) > 4) AddInkPoint({px, py});
       EndStroke();
     }
+    if (penDown) lastPen = p;
     penWasDown = penDown;
     for (auto& k : inks)
       if (k) k->target = (k->hasInk && !inkClearing) ? 1.f : 0.f;

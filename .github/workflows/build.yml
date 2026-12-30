@@ -64,6 +64,9 @@ jobs:
       - name: Presses, talk timer, breathing exercise
         run: .\test_nav.exe
 
+      - name: Stabilizer
+        run: .\test_steady.exe
+
       - name: Settings window
         run: |
           mkdir pictures | Out-Null

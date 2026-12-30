@@ -18,6 +18,7 @@
 #include "settings.h"
 #include "talk.h"
 #include "timerwin.h"
+#include "demo.h"
 #include "ui.h"
 
 namespace Gdiplus {
@@ -222,7 +223,6 @@ struct Remote {
   Presenter p;
   PressLogic presses;
   LPARAM buttons = 0;
-  LPARAM seen = 0;         // buttons seen since start (for the live test in Settings)
   double lastButtonChange = -1e9;
   double motionUntil = 0;  // the pointer is moving: the highlight button is held
   double motionBurstStart = 0;
@@ -251,11 +251,19 @@ struct Remote {
   // Set by a press: holding the highlight button shows this instead of the usual effect.
   Effect holdFx = Effect::None;
   Effect usual = Effect::None;  // the usual effect, to notice when it is changed in Settings
+  // For Settings, which shows what a press does.
+  int holdTold = -1;            // demo::kLight or kHard: told that this is held
+  double lastPress = 0;         // when a press that may wait for a second one came in
 
   // The light press, when it is left to the remote: it is held while the remote moves the
   // pointer (its gyro reports constantly while the button is down).
   bool MotionLight() const { return p.LightFromMotion() && NowMs() < motionUntil; }
   bool Held() const { return (buttons & (BTN_SOFT | BTN_HARD)) || MotionLight(); }
+  // Letting go of a hard press passes through the light press for a moment.
+  // Left to the remote, the light press only counts once motion arrives after that.
+  bool StillHard(double now) const {
+    return now < holdHardUntil || (!(buttons & BTN_SOFT) && motionUntil - 250 < hardUp + kLettingGo);
+  }
 };
 
 class App : public UiHost {
@@ -280,7 +288,6 @@ class App : public UiHost {
     const Remote& r = r_[m];
     return r.buttons | (r.MotionLight() ? BTN_SOFT : 0) | (NowMs() < r.navUntil ? r.navLit : 0);
   }
-  LPARAM RemoteSeen(Model m) override { return r_[m].seen; }
   bool RemoteConnected(Model m) override { return r_[m].p.Connected(); }
   std::wstring TimerLine() override;
   bool TimerRunning() override { return talk_.Running(); }
@@ -312,6 +319,9 @@ class App : public UiHost {
   void OnHoldEnd(Remote& r);
   void OnPresses(Remote& r, LPARAM mask, LPARAM old);
   void ShowNav(Remote& r, LPARAM bits);
+  void Tell(const Remote& r, Gesture g, KeyAction a);
+  void TellHolds();
+  Effect HoldAfter(const Remote& r, KeyAction a) const;
   void Do(Remote& r, KeyAction a, Gesture g);
   void OnMove(Remote& r, int dx, int dy);
   void EndMove(Remote& r);
@@ -455,6 +465,8 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
         a = g == G_TAP ? KeyAction::MouseClick : g == G_BACK ? KeyAction::PreviousSlide
             : g == G_NEXT ? KeyAction::NextSlide : KeyAction::Nothing;
       }
+      Tell(r, g, s_.keys[r.model].act[g]);
+      if (r.lastPress < r.heldSince) r.holdTold = -1;  // it only waited for a second one: show the hold again
       Do(r, a, g);
     };
   }
@@ -700,11 +712,7 @@ Effect App::Desired() const {
     if (r.buttons & BTN_HARD) {
       e = HardEffect(r);
     } else if ((r.buttons & BTN_SOFT) || r.MotionLight()) {
-      // Letting go of a hard press passes through the light press for a moment.
-      // Left to the remote, the light press only counts once motion arrives after that.
-      if (now < r.holdHardUntil || (!(r.buttons & BTN_SOFT) && r.motionUntil - 250 < r.hardUp + kLettingGo))
-        e = HardEffect(r);
-      else e = LightEffect(r);
+      e = r.StillHard(now) ? HardEffect(r) : LightEffect(r);
     } else if (now < r.motionUntil) {
       e = LightEffect(r);  // HID++ not working: motion means pressed
     } else {
@@ -742,8 +750,52 @@ void App::ArmLens() {
     }
 }
 
+// What holding the highlight button shows once this action was run, if that is what it changes.
+Effect App::HoldAfter(const Remote& r, KeyAction a) const {
+  const Effect light = s_.keys[r.model].light, fx = HoldEffect(a);
+  if (fx != Effect::None) return r.holdFx == fx || light == fx ? light : fx;
+  if (a != KeyAction::NextEffect) return Effect::None;
+  static const Effect order[] = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser, Effect::Draw};
+  int i = 0;
+  for (int k = 0; k < 5; ++k)
+    if (order[k] == (r.holdFx != Effect::None ? r.holdFx : light)) i = k;
+  return order[(i + 1) % 5];
+}
+
+// Settings shows what this press does. To be called before it is done: some actions change what the next one does.
+void App::Tell(const Remote& r, Gesture g, KeyAction a) {
+  if (s_.paused) return;
+  demo::What w;
+  w.model = r.model;
+  w.press = g;
+  w.action = a;
+  if (a == KeyAction::Custom) w.chord = s_.keys[r.model].chord[g];
+  w.after = HoldEffect(a) != Effect::None || a == KeyAction::NextEffect;
+  if (w.after) w.effect = HoldAfter(r, a);
+  SettingsWindowPressed(w);
+}
+
+// The same for the highlight button while it is held, also when a hard press eases into a light one.
+void App::TellHolds() {
+  const double now = NowMs();
+  for (Remote& r : r_) {
+    int is = -1;
+    if (r.buttons & BTN_HARD) is = demo::kHard;
+    else if (r.Held()) is = r.StillHard(now) ? r.holdTold : demo::kLight;
+    if (is == r.holdTold) continue;
+    r.holdTold = is;
+    if (is < 0 || s_.paused) continue;
+    demo::What w;
+    w.model = r.model;
+    w.press = is;
+    w.effect = is == demo::kHard ? HardEffect(r) : LightEffect(r);
+    SettingsWindowPressed(w);
+  }
+}
+
 void App::UpdateEffect() {
   MotionEnded();
+  TellHolds();
   if (AnyHeld() && !s_.paused) pointerspeed::Hold(s_.pointerSpeed);
   else pointerspeed::Release();
   const Effect e = Desired();
@@ -819,6 +871,7 @@ void App::OnHold(Remote& r) {
     Buzz(3, kWaveSharp, &r);
   }
   latched_ = Effect::None;  // the remote takes over from Settings
+  r.holdTold = -1;
   if (s_.haptics == HapticMode::EveryPress) Haptic(r, kWaveSubtle);
 }
 
@@ -842,7 +895,6 @@ void App::OnHoldEnd(Remote& r) {
 void App::OnButtons(Remote& r, LPARAM mask) {
   const LPARAM old = r.buttons, down = mask & ~old, up = old & ~mask;
   r.buttons = mask;
-  r.seen |= mask;
   RepaintSettingsWindow();
   r.lastButtonChange = NowMs();
   const bool motionMode = r.p.LightFromMotion();
@@ -868,6 +920,7 @@ void App::OnButtons(Remote& r, LPARAM mask) {
   if (down & BTN_HARD) {
     r.holdHardUntil = 0;
     latched_ = Effect::None;
+    r.holdTold = -1;
     Haptic(r, kWaveSharp);
   } else if ((down & BTN_SOFT) && !(old & highlight)) {
     OnHold(r);
@@ -885,6 +938,7 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
     r.presses.Drop();
     return;
   }
+  if (down & (BTN_TAP | BTN_DOUBLETAP | BTN_BACK | BTN_NEXT)) r.lastPress = NowMs();
   if (down & ~LPARAM(BTN_SOFT | BTN_HARD)) ShowNav(r, down & ~LPARAM(BTN_SOFT | BTN_HARD));
   double wait = 0;
   auto press = [&](PressLogic::Button b, Gesture one, Gesture two, KeyAction slide) {
@@ -909,13 +963,18 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
   if (down & (BTN_ACTION | BTN_ACTION_SHORT | holds | BTN_SOFT | BTN_HARD)) r.presses.Flush();
   if (down & BTN_ACTION_SHORT) {
     const KeyAction a = k.act[G_ACTION];
+    Tell(r, G_ACTION, a);
     // Whatever fills the screen is ended, too: in a browser F5 would load the slides anew.
     Do(r, a != KeyAction::Default ? a : PresentationRunning() ? KeyAction::EndShow : KeyAction::StartShow, G_ACTION);
   }
-  if (down & BTN_ACTION) Do(r, k.act[G_ACTION2], G_ACTION2);
+  if (down & BTN_ACTION) {
+    Tell(r, G_ACTION2, k.act[G_ACTION2]);
+    Do(r, k.act[G_ACTION2], G_ACTION2);
+  }
   if (down & holds) {
     const Gesture g = (down & BTN_BACK_HOLD) ? G_BACK_HOLD : G_NEXT_HOLD;
     const KeyAction a = k.act[g];
+    Tell(r, g, a);
     const bool pages = a == KeyAction::PageBack || a == KeyAction::PageForward;
     r.repeat = pages || a == KeyAction::VolumeUp || a == KeyAction::VolumeDown ? a : KeyAction::Default;
     r.repeats = 0;
@@ -990,7 +1049,6 @@ void App::ShowNav(Remote& r, LPARAM bits) {
   }
   r.navLit = bits;
   r.navUntil = NowMs() + 250;
-  r.seen |= bits;
   RepaintSettingsWindow();
   SetTimer(hwnd_, TIMER_NAV_LIT, 260, nullptr);
 }
@@ -1235,9 +1293,9 @@ void App::Do(Remote& r, KeyAction a, Gesture g) {
   // stays on by itself would just stand still. Instead, choose what holding shows.
   const Effect fx = HoldEffect(a);
   if (fx != Effect::None) {
-    const Effect light = s_.keys[r.model].light;
-    r.holdFx = r.holdFx == fx || light == fx ? Effect::None : fx;
-    overlay_.Toast(EffectName(r.holdFx != Effect::None ? r.holdFx : light));
+    const Effect light = s_.keys[r.model].light, next = HoldAfter(r, a);
+    r.holdFx = next == light ? Effect::None : next;
+    overlay_.Toast(EffectName(next));
     UpdateEffect();
     return;
   }
@@ -1270,14 +1328,9 @@ void App::Do(Remote& r, KeyAction a, Gesture g) {
       if (NowMs() - breathEnd_ > 900) ToggleBreath();  // else this very press has just ended it
       break;
     case KeyAction::NextEffect: {
-      static const Effect order[] = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
-                                     Effect::Laser, Effect::Draw};
       Effect& light = s_.keys[r.model].light;
-      int i = 0;
-      for (int k = 0; k < 5; ++k)
-        if (order[k] == (r.holdFx != Effect::None ? r.holdFx : light)) i = k;
+      light = HoldAfter(r, a);
       r.holdFx = Effect::None;
-      light = order[(i + 1) % 5];
       overlay_.Toast(EffectName(light));
       PrefsChanged();
       break;
@@ -1324,7 +1377,6 @@ void App::OnRemoteMotion(Remote& r) {
     r.motionUntil = now + 250;
     SetTimer(hwnd_, TIMER_MOTION, 40, nullptr);
     if (!wasHeld) {
-      r.seen |= BTN_SOFT;
       if (!(r.buttons & BTN_HARD)) OnHold(r);
       r.p.Activity();  // the remote is awake: a good moment to check its setup
       RepaintSettingsWindow();
@@ -1386,7 +1438,7 @@ void App::OnRawInput(HRAWINPUT h) {
     if (m.usButtonFlags & RI_MOUSE_LEFT_BUTTON_UP) maybeNextSlide();
     if (!r) return;
     if ((m.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) && sure)
-      ShowNav(*r, BTN_TAP);  // its own click
+      ShowNav(*r, BTN_TAP), Tell(*r, G_TAP, KeyAction::Default);  // its own click
     const bool moved = m.lLastX || m.lLastY;
     // With the light press left to the remote, every motion report counts (even one that
     // did not move: the gyro is on, so the button is held), and so does motion through a
@@ -1405,8 +1457,8 @@ void App::OnRawInput(HRAWINPUT h) {
         Log("app: Spotlight %d sent key %02X", r->model == SPOTLIGHT_1 ? 1 : 2, kb.VKey);
       }
       const bool turns = kb.VKey == VK_LEFT || kb.VKey == VK_PRIOR || kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT;
-      if (sure && (kb.VKey == VK_LEFT || kb.VKey == VK_PRIOR)) ShowNav(*r, BTN_BACK);
-      if (sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT)) ShowNav(*r, BTN_NEXT);
+      if (sure && (kb.VKey == VK_LEFT || kb.VKey == VK_PRIOR)) ShowNav(*r, BTN_BACK), Tell(*r, G_BACK, KeyAction::Default);
+      if (sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT)) ShowNav(*r, BTN_NEXT), Tell(*r, G_NEXT, KeyAction::Default);
       // Whoever sent it: the slides move on, and that is what the timer waits for.
       if (!sure && (kb.VKey == VK_RIGHT || kb.VKey == VK_NEXT) && PresentationRunning()) OnSlideButton(true);
       if (turns && (sure || SlideShow())) SlideTurned();
