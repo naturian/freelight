@@ -122,7 +122,7 @@ Einstellungen.
 Freelight enthält keinerlei Netzwerkfunktionen. Das System meldet ihm Tastendrücke und Klicks aller Geräte,
 denn eine Zeichnung muss verschwinden, wenn du die Folie mit der Tastatur wechselst, und Esc beendet einen
 Effekt. Was auf anderen Geräten getippt wird, blockiert, speichert und protokolliert Freelight nicht. Das
-Bild für die Lupe bleibt im Arbeitsspeicher.
+Bild für die Lupe bleibt im Arbeitsspeicher. Alles Weitere steht in der [Datenschutzerklärung](PRIVACY.md#datenschutzerklärung-von-freelight).
 
 ## Was die Tasten tun
 
@@ -152,7 +152,8 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
   läuft noch.
 - **Der Mauszeiger ist weg:** Freelight neu starten, dann ist er wieder da.
 - **Protokoll und Einstellungen:** unter Windows `%LOCALAPPDATA%\Freelight\freelight.log` und
-  `%APPDATA%\Freelight\settings.ini`, auf dem Mac `~/Library/Logs/Freelight/freelight.log` und
+  `%APPDATA%\Freelight\settings.ini` (aus dem Microsoft Store: in
+  `%LOCALAPPDATA%\Packages`, im Ordner von Freelight, unter `LocalCache`), auf dem Mac `~/Library/Logs/Freelight/freelight.log` und
   `~/Library/Application Support/Freelight/settings.ini`, unter Linux `~/.local/state/freelight/freelight.log`
   und `~/.config/freelight/settings.ini`.
 

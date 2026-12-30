@@ -32,7 +32,7 @@ foreach ($lang in 'en', 'de') {
     Start-Sleep -Milliseconds 700
     $picture = New-Object Drawing.Bitmap $screen.Width, $screen.Height
     $g = [Drawing.Graphics]::FromImage($picture)
-    $g.CopyFromScreen(0, 0, 0, 0, $picture.Size, [Drawing.CopyPixelOperation]'SourceCopy, CaptureBlt')
+    $g.CopyFromScreen(0, 0, 0, 0, $picture.Size)
     $picture.Save("$Out\$effect.$lang.png")
     $g.Dispose(); $picture.Dispose()
     Start-Process $Exe -ArgumentList '--quit' -Wait
