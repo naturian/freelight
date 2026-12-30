@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "../src/fades.h"
+#include "../src/hand.h"
 #include "../src/overlay_look.h"
 #include "../src/platform.h"
 
@@ -28,9 +29,7 @@ class Canvas {
       return x == o.x && y == o.y && w == o.w && h == o.h && size == o.size && unit == o.unit && area == o.area;
     }
   };
-  struct Point {
-    double x = 0, y = 0;  // on the map
-  };
+  using Point = Hand::Point;  // on the map
 
   // Other places: everything starts from the beginning, the ink is gone. The same ones: nothing happens.
   void SetPlaces(const std::vector<Place>& places);
@@ -43,6 +42,8 @@ class Canvas {
   void HideCursor(bool hide) { hide_ = hide; }
   void Toast(const std::wstring& text, double now, Point pointer);
   void ClearInk() { fades_.ClearInk(); }
+  // For the ink alone, once more: draws nothing else, but otherwise does the same as the first one, so the line is the same.
+  void SetInkOnly() { inkOnly_ = live_ = true; }
   bool HasInk() const { return fades_.HasInk() && !fades_.Clearing(); }
   void ShowClock(const ClockView& v, int place);
   void HideClock();
@@ -54,6 +55,9 @@ class Canvas {
   // now: on any clock, in ms. stalled: the screen does not tick any more, go straight to the end of every fade. False: nothing
   // moves any more, and no further frame is needed until something changes.
   bool Frame(double now, Point pointer, bool stalled = false);
+  // The effect has not come to rest yet, though the pointer may have: it needs further frames, even if this one has changed no pixel.
+  bool Settling() const { return hand_.Settling(); }
+  Point At() const { return hand_.At(); }  // where the effect is: the pointer without the tremble
 
   // After a frame.
   bool Shown(size_t place) const { return fades_.Shown(place) || clock_.on == int(place); }
@@ -103,8 +107,9 @@ class Canvas {
   };
   static constexpr int kTile = 256;
 
+  Point Within(size_t place, Point p) const;
   QPoint Pixel(size_t place, Point p) const;
-  void Draw(Point p, int at);
+  void Draw(const std::vector<Point>& way, Point p, int at);
   void InkLine(PenStroke::Point a, PenStroke::Point b);
   void DropSheets();
   const Img& Hole(size_t place) const;
@@ -116,9 +121,10 @@ class Canvas {
   std::vector<Place> places_;
   OverlayParams look_;
   Effect effect_ = Effect::None;
-  bool live_ = false, hide_ = false, hidden_ = false;
+  bool live_ = false, inkOnly_ = false, hide_ = false, hidden_ = false;
   bool rect_ = false, pen_ = false;  // remembered shapes while they fade out
   Fades fades_;
+  Hand hand_;
   std::vector<QPoint> holeAt_;  // a place that the pointer has left fades out as it was
   QPoint lensAt_, dotAt_;
   std::vector<Seen> seen_;
@@ -129,6 +135,7 @@ class Canvas {
   PenStroke stroke_;
   bool penDown_ = false;
   std::vector<Point> trail_;
+  Point penAt_, penInk_;  // when it was last down: the pointer, and the end of the line
 
   PictureWish wish_;
   bool ask_ = false;

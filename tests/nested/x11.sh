@@ -111,6 +111,18 @@ draw; s=$(state); yes "drawn again" '[[ "$s" == *ink=1* ]]'
 xdotool key Right; sleep 0.5; xdotool mousemove 960 540; sleep 0.3
 s=$(state); yes "paging with another keyboard wipes it" '[[ "$s" == *ink=0* ]] && [ "$(see differ "$N/before" | cut -d" " -f1)" = 0 ]'
 
+# ---- a hand that trembles
+differs() { see differ "$N/there" | cut -d" " -f1; }
+say look steady=3
+xdotool mousemove 709 420; say latch laser; sleep 1.5; see copy "$N/there"; say latch laser  # without the message
+xdotool mousemove 700 420; say latch laser; sleep 1.5; xdotool mousemove 709 420; sleep 0.1; n=$(differs); sleep 2.5
+yes "a small step: it takes its time, and gets there without anybody moving anything" '[ $n -gt 0 ] && [ $(differs) = 0 ]'
+for i in $(seq 40); do xdotool mousemove $((708 + RANDOM % 3)) 420; sleep 0.01; done
+yes "... and there it rests, though the pointer does not" '[ $(differs) = 0 ]'
+say look steady=0; xdotool mousemove 712 420; sleep 0.4; n=$(differs); xdotool mousemove 709 420; sleep 0.4  # nobody tells us of these
+yes "off: where the pointer is" '[ $n -gt 0 ] && [ $(differs) = 0 ]'
+say latch laser; say look steady=2; xdotool mousemove 960 540
+
 # ---- above others
 say first spotlight; say light 1
 other small other 600x400+200+200

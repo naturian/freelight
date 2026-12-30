@@ -30,6 +30,7 @@ void Canvas::SetPlaces(const std::vector<Place>& places) {
   places_ = places;
   const size_t n = places.size();
   fades_.Reset(n);
+  hand_ = Hand();
   holeAt_.assign(n, QPoint());
   seen_.assign(n, Seen());
   damage_.assign(n, QRegion());
@@ -58,10 +59,14 @@ int Canvas::PlaceAt(Point p) const {
   return best;
 }
 
-QPoint Canvas::Pixel(size_t place, Point p) const {
+Canvas::Point Canvas::Within(size_t place, Point p) const {
   const Place& s = places_[place];
-  return {int(std::floor((p.x - s.x) * s.size.width() / std::max(s.w, 1.) + 0.5)),
-          int(std::floor((p.y - s.y) * s.size.height() / std::max(s.h, 1.) + 0.5))};
+  return {(p.x - s.x) * s.size.width() / std::max(s.w, 1.), (p.y - s.y) * s.size.height() / std::max(s.h, 1.)};
+}
+
+QPoint Canvas::Pixel(size_t place, Point p) const {
+  const Point q = Within(place, p);
+  return {int(std::floor(q.x + 0.5)), int(std::floor(q.y + 0.5))};
 }
 
 void Canvas::SetLook(const OverlayParams& look) {
@@ -114,20 +119,23 @@ const Canvas::Img& Canvas::Rim(size_t place) const {
 // -------------------------------------------------------------------------- frames
 bool Canvas::Frame(double now, Point p, bool stalled) {
   if (places_.empty()) return hidden_ = false;
-  const int at = PlaceAt(p);
-  Draw(p, at);
+  const std::vector<Point> way = hand_.Frame(now, effect_, look_.steady, places_[size_t(PlaceAt(p))].h, std::exchange(trail_, {}), p);
+  const int at = PlaceAt(hand_.At());
+  Draw(way, p, at);
   if (effect_ == Effect::Magnifier && !live_ && wish_.Want(at, now)) ask_ = true, asked_ = at;
   Fades::Want want;
   want.dim = Dims(effect_);
   want.lens = effect_ == Effect::Magnifier && (live_ || wish_.Has(at));
   want.dot = effect_ == Effect::Laser || effect_ == Effect::Draw;
+  if (inkOnly_) want = Fades::Want();
   if (want.dim) rect_ = effect_ == Effect::Squarelight;
   if (want.dot) pen_ = effect_ == Effect::Draw;
   hidden_ = hide_ && effect_ != Effect::None && (effect_ != Effect::Magnifier || want.lens);
 
   // The magnifier goes on looking also while nothing moves: the pointer may go to a place that has a picture.
   const bool more = fades_.Frame(now, want, at, stalled) || effect_ == Effect::Magnifier;
-  const QPoint px = Pixel(size_t(at), p);
+  const Point on = hand_.Pixel(at, [this, at](Point q) { return Within(size_t(at), q); });
+  const QPoint px(int(on.x), int(on.y));
   if (want.lens) lensAt_ = px;
   if (want.dot) dotAt_ = px;
   if (fades_.Dim(size_t(at)) > 0.f && want.dim) holeAt_[size_t(at)] = px;
@@ -191,20 +199,21 @@ void Canvas::DropSheets() {
   all_ = true;
 }
 
-void Canvas::Draw(Point p, int at) {
+void Canvas::Draw(const std::vector<Point>& way, Point p, int at) {
   const bool down = effect_ == Effect::Draw && at >= 0;
   const auto line = [this](PenStroke::Point a, PenStroke::Point b) { InkLine(a, b); };
   const double scale = at >= 0 ? places_[size_t(at)].size.width() / std::max(places_[size_t(at)].w, 1.) : 1;
   if (down && fades_.Clearing()) fades_.DropInk(), DropSheets();  // no time to fade
-  if (down && penDown_)
-    for (const Point& q : trail_) stroke_.Add({q.x, q.y}, scale, line);
-  trail_.clear();
-  if (down) stroke_.Add({p.x, p.y}, scale, line);
+  if (down)
+    for (const Point& q : way) stroke_.Add({q.x, q.y}, scale, line);
   if (!down && penDown_) {
     // Esc ends the pen and clears the drawing at once: the end of the stroke would bring it back.
+    // Else the line, which trails a little behind the hand, ends where that really was.
     if (fades_.Clearing()) stroke_ = PenStroke();
-    else stroke_.End(line);
+    else if (std::hypot(penAt_.x - penInk_.x, penAt_.y - penInk_.y) * scale > 4) stroke_.Add({penAt_.x, penAt_.y}, scale, line);
+    stroke_.End(line);
   }
+  if (down) penAt_ = p, penInk_ = way.back();
   penDown_ = down;
 }
 
