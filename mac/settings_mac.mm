@@ -45,7 +45,7 @@ NSImage* Symbol(NSString* name, CGFloat size) {
   return [i imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightRegular]];
 }
 NSString* PaneSymbol(int p) {
-  NSString* const names[PANE_COUNT] = {@"av.remote", @"flashlight.on.fill", @"cursorarrow", @"timer", @"gearshape", @"questionmark.circle"};
+  NSString* const names[PANE_COUNT] = {@"av.remote", @"camera.metering.center.weighted", @"cursorarrow", @"timer", @"gearshape", @"questionmark.circle"};
   return names[p];
 }
 

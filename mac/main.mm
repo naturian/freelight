@@ -375,8 +375,8 @@ void App::CheckOtherApp(bool first) {
 void App::UpdateItem() {
   if (!item_) return;
   const bool missing = !may_.input || !may_.send || (WantsMagnifier(this) && !may_.screen);
-  NSImage* icon = [NSImage imageWithSystemSymbolName:missing ? @"exclamationmark.triangle" : @"flashlight.on.fill"
-                            accessibilityDescription:@"Freelight"];
+  NSImage* icon = missing ? [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle" accessibilityDescription:@"Freelight"]
+                          : MenuBarIcon();
   [icon setTemplate:YES];
   item_.button.image = icon;
   if (!icon) item_.button.title = @"F";
