@@ -606,7 +606,8 @@ Presenter::Config App::PresenterConfig(Model m) const {
     if (set(G_BACK_HOLD)) c.divertKeys.insert(hidpp::CID_BACK_HOLD);
     if (set(G_NEXT) || set(G_NEXT2)) c.divertKeys.insert(hidpp::CID_NEXT);
     if (set(G_NEXT_HOLD)) c.divertKeys.insert(hidpp::CID_NEXT_HOLD);
-    if (set(G_ACTION)) c.divertKeys.insert(hidpp::CID_LASER_SHORT);
+    // By itself the remote sends nothing at all for a short press of the action button.
+    if (m == SPOTLIGHT_2) c.divertKeys.insert(hidpp::CID_LASER_SHORT);
     if (IsMove(k.act[G_BACK_HOLD])) c.moveKeys.insert(hidpp::CID_BACK_HOLD);
     if (IsMove(k.act[G_NEXT_HOLD])) c.moveKeys.insert(hidpp::CID_NEXT_HOLD);
   }
@@ -906,7 +907,11 @@ void App::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
   if (taps && (down & BTN_DOUBLETAP)) r.presses.Twice(PressLogic::Highlight, k.act[G_TAP2] != KeyAction::Default);
   // Holding, or another button: no second press will follow the last one.
   if (down & (BTN_ACTION | BTN_ACTION_SHORT | holds | BTN_SOFT | BTN_HARD)) r.presses.Flush();
-  if (down & BTN_ACTION_SHORT) Do(r, k.act[G_ACTION], G_ACTION);
+  if (down & BTN_ACTION_SHORT) {
+    const KeyAction a = k.act[G_ACTION];
+    // Whatever fills the screen is ended, too: in a browser F5 would load the slides anew.
+    Do(r, a != KeyAction::Default ? a : PresentationRunning() ? KeyAction::EndShow : KeyAction::StartShow, G_ACTION);
+  }
   if (down & BTN_ACTION) Do(r, k.act[G_ACTION2], G_ACTION2);
   if (down & holds) {
     const Gesture g = (down & BTN_BACK_HOLD) ? G_BACK_HOLD : G_NEXT_HOLD;

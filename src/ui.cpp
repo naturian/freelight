@@ -1047,9 +1047,7 @@ void DrawRemote(Graphics& g, const Widget& w, const Font& fHead, const Font& fSm
                            {Tr(L"Back", L"Zurück"), BTN_BACK | BTN_BACK_HOLD},
                            {Tr(L"Next", L"Weiter"), BTN_NEXT | BTN_NEXT_HOLD}};
   if (one) rows.erase(rows.begin() + 1);  // no pressure sensor
-  const KeyPrefs& kp = u.host->Prefs().keys[SPOTLIGHT_2];
-  if (!one && (kp.act[G_ACTION] != KeyAction::Default || kp.act[G_ACTION2] != KeyAction::Default))
-    rows.push_back({L"Action", BTN_ACTION | BTN_ACTION_SHORT});
+  if (!one) rows.push_back({L"Action", BTN_ACTION | BTN_ACTION_SHORT});
   for (size_t i = 0; i < rows.size(); ++i) {
     const float y = ly + 22.f * float(i);
     const bool lit = i == 0 ? soft : (now & rows[i].bits) != 0;
