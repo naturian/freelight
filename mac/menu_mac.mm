@@ -115,3 +115,24 @@ void FillMenu(NSMenu* m, MacUiHost* h) {
   Line(m);
   Add(m, Tr(L"Quit Freelight", L"Freelight beenden"), [h] { h->Quit(); }, false, @"q");
 }
+
+// The shape of tools/make_icons.py. The arrow is cut out, so that it shows on a light and a dark menu bar.
+NSImage* MenuBarIcon() {
+  NSImage* icon = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect r) {
+    [NSColor.blackColor setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(r, 1, 1)] fill];
+    const CGFloat s = 16, cx = 1 + s * .53, cy = 9, dx = s * .115, dy = s * .2;
+    NSBezierPath* arrow = [NSBezierPath bezierPath];
+    [arrow moveToPoint:NSMakePoint(cx - dx, cy + dy)];
+    [arrow lineToPoint:NSMakePoint(cx + dx, cy)];
+    [arrow lineToPoint:NSMakePoint(cx - dx, cy - dy)];
+    arrow.lineWidth = s * .14;
+    arrow.lineCapStyle = NSLineCapStyleRound;
+    arrow.lineJoinStyle = NSLineJoinStyleRound;
+    NSGraphicsContext.currentContext.compositingOperation = NSCompositingOperationClear;
+    [arrow stroke];
+    return YES;
+  }];
+  icon.accessibilityDescription = @"Freelight";
+  return icon;
+}
