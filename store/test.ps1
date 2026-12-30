@@ -15,8 +15,8 @@ function Check([string]$what, [bool]$ok) {
 
 $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Freelight Test' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
   -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
-Export-Certificate $cert "$Report\test.cer" | Out-Null
-Import-Certificate "$Report\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Export-Certificate -Cert $cert -FilePath "$Report\test.cer" | Out-Null
+Import-Certificate -FilePath "$Report\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $sign = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
 & $sign.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $msix
 if ($LASTEXITCODE) { throw 'signtool failed.' }

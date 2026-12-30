@@ -40,7 +40,7 @@ try {
   if ($LASTEXITCODE) { throw 'makepri failed.' }
 
   New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
-  & "$bin\makeappx.exe" pack /d "$root\package" /p $Out /o
+  & "$bin\makeappx.exe" pack /d "$root\package" /p $Out /o | Select-Object -Last 1
   if ($LASTEXITCODE) { throw 'makeappx failed.' }
 } finally {
   Remove-Item -Recurse -Force $root
