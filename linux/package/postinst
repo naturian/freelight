@@ -1,0 +1,12 @@
+#!/bin/sh
+# After installing: a remote that is plugged in works at once, without starting the computer again.
+# Nothing in here may make the installation fail. A container has no udev, and a kernel may have uinput built in.
+set -e
+{
+  udevadm control --reload || :
+  modprobe uinput || :
+  udevadm trigger --subsystem-match=hidraw || :
+  udevadm trigger --subsystem-match=input --sysname-match='event*' || :
+  udevadm trigger --subsystem-match=misc --sysname-match=uinput || :
+} >/dev/null 2>&1
+exit 0

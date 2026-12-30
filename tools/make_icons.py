@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates res/freelight.ico (app) and res/tray.ico (notification area).
+"""Generates res/freelight.ico (app), res/tray.ico (notification area) and res/icons/ (the menus of Linux).
 
 Run from the repository root:  python3 tools/make_icons.py
 """
@@ -56,6 +56,9 @@ def main():
              [app_icon(n) for n in (256, 128, 64, 48, 40, 32, 24, 20, 16)])
     save_ico(os.path.join(RES, "tray.ico"), [tray_icon(n) for n in (64, 48, 40, 32, 24, 20, 16)])
     app_icon(512).save(os.path.join(RES, "freelight-512.png"))
+    os.makedirs(os.path.join(RES, "icons"), exist_ok=True)
+    for n in (16, 22, 24, 32, 48, 64, 128, 256):
+        app_icon(n).save(os.path.join(RES, "icons", f"freelight-{n}.png"), optimize=True)
     print("icons written to", RES)
 
 

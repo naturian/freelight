@@ -13,13 +13,14 @@ const XML = '<node><interface name="test.Helper"><method name="Do"><arg type="s"
 
 export default class {
   enable() {
-    const seat = Clutter.get_default_backend().get_default_seat();
+    const context = global.stage.get_context?.();  // from GNOME 47 on; the other way ends with 50
+    const seat = (context ? context.get_backend() : Clutter.get_default_backend()).get_default_seat();
     const mouse = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
     const keys = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     const now = () => GLib.get_monotonic_time();
     const wait = ms => new Promise(done => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => (done(), false)));
     const layer = () => global.stage.get_children().find(a => a.name === 'freelight');
-    const tracker = Meta.CursorTracker.get_for_display(global.display);
+    const tracker = global.backend.get_cursor_tracker?.() ?? Meta.CursorTracker.get_for_display(global.display);
     const t = {
       wait, layer, tracker, seat,
       move: (x, y) => mouse.notify_absolute_motion(now(), x, y),
@@ -50,7 +51,9 @@ export default class {
       const real = object[name];
       object[name] = (...args) => (t.taken[key] += more(...args), real.apply(object, args));
     };
-    import(`file://${GLib.get_user_data_dir()}/gnome-shell/extensions/freelight@naturian.github.io/compat.js`).then(({compat}) => {
+    const at = [GLib.get_user_data_dir(), '/usr/share'].map(d => `${d}/gnome-shell/extensions/freelight@naturian.github.io/compat.js`)
+      .find(f => GLib.file_test(f, GLib.FileTest.EXISTS));  // our own copy, or that of the package
+    at && import(`file://${at}`).then(({compat}) => {
       count(compat, 'letPast', 'past', yes => (yes ? -1 : 1));
       count(compat, 'hidePointer', 'focus', (_t, hide) => (hide ? 1 : -1));
     }).catch(() => {});

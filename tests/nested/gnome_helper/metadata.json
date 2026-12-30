@@ -1,1 +1,1 @@
-{"uuid": "helper@freelight.test", "name": "Freelight test helper", "description": "Only for a nested shell: it runs any code it is sent.", "shell-version": ["46"], "session-modes": ["user", "unlock-dialog"]}
+{"uuid": "helper@freelight.test", "name": "Freelight test helper", "description": "Only for a nested shell: it runs any code it is sent.", "shell-version": ["45", "46", "47", "48", "49", "50", "51"], "session-modes": ["user", "unlock-dialog"]}

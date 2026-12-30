@@ -13,7 +13,7 @@ shell_files() {
   cp -r "$HERE/gnome_helper" "$EXT/helper@freelight.test"
   mkdir "$EXT/other@freelight.test"  # somebody else's, started before ours
   echo 'export default class { enable() {} disable() {} }' >"$EXT/other@freelight.test/extension.js"
-  echo '{"uuid": "other@freelight.test", "name": "Other", "description": "Somebody else", "shell-version": ["46"]}' >"$EXT/other@freelight.test/metadata.json"
+  echo '{"uuid": "other@freelight.test", "name": "Other", "description": "Somebody else", "shell-version": ["45", "46", "47", "48", "49", "50", "51"]}' >"$EXT/other@freelight.test/metadata.json"
   [ -n "${WITHOUT:-}" ] || cp -r "$HERE/../../linux/gnome-extension" "$EXT/$UUID"
 }
 shell_start() {

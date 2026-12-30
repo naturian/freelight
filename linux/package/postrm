@@ -1,0 +1,15 @@
+#!/bin/sh
+# After removing (not between two versions): what the rule has allowed ends.
+# Like postinst, for both kinds of package: dpkg says "remove", rpm says 0.
+set -e
+case "$1" in
+  remove | 0)
+    {
+      udevadm control --reload || :
+      udevadm trigger --subsystem-match=hidraw || :
+      udevadm trigger --subsystem-match=input --sysname-match='event*' || :
+      udevadm trigger --subsystem-match=misc --sysname-match=uinput || :
+    } >/dev/null 2>&1
+    ;;
+esac
+exit 0

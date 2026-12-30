@@ -11,6 +11,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 find_package(Threads REQUIRED)
+file(STRINGS src/common.h version REGEX "^#define APP_VERSION L")
+string(REGEX REPLACE ".*L\"(.*)\".*" "\\1" FREELIGHT_VERSION "${version}")
 
 # Everything without a window: talking to the remotes, settings, press and timer logic.
 set(CORE src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp)
@@ -25,7 +27,7 @@ target_link_libraries(freelight_core PUBLIC Threads::Threads)
 
 add_executable(freelight-probe linux/probe.cpp)
 target_link_libraries(freelight-probe freelight_core)
-if(NOT APPLE)
+if(NOT APPLE AND NOT FREELIGHT_PACKAGE)  # alone it has to run anywhere
   target_link_options(freelight-probe PRIVATE -static-libstdc++ -static-libgcc)
 endif()
 install(TARGETS freelight-probe DESTINATION bin)
@@ -39,8 +41,6 @@ if(APPLE)
   enable_language(OBJCXX)
   set(CMAKE_OBJCXX_STANDARD 17)
   set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
-  file(STRINGS src/common.h version REGEX "^#define APP_VERSION L")
-  string(REGEX REPLACE ".*L\"(.*)\".*" "\\1" FREELIGHT_VERSION "${version}")
   configure_file(mac/Info.plist ${CMAKE_BINARY_DIR}/Info.plist @ONLY)
   # Everything but main.mm in a library, so that the tests get the same code.
   file(GLOB FRONT CONFIGURE_DEPENDS mac/*.cpp mac/*.mm)
@@ -112,7 +112,9 @@ if(NOT APPLE)
     list(FILTER FRONT EXCLUDE REGEX "/main[.]cpp$")
     add_library(freelight_qt STATIC ${FRONT})
     target_link_libraries(freelight_qt PUBLIC freelight_linux Qt6::Widgets Qt6::DBus)
-    target_compile_definitions(freelight_qt PRIVATE FREELIGHT_SOURCE="${CMAKE_SOURCE_DIR}")  # finds the udev rule before it is installed
+    if(NOT FREELIGHT_PACKAGE)
+      target_compile_definitions(freelight_qt PRIVATE FREELIGHT_SOURCE="${CMAKE_SOURCE_DIR}")  # finds the udev rule before it is installed
+    endif()
     foreach(part layer x11)
       include(qt/desktop_${part}.cmake)
     endforeach()
@@ -122,8 +124,7 @@ if(NOT APPLE)
     add_executable(freelight_played tests/played_remote.cpp tests/mock_hid.cpp)
     target_link_libraries(freelight_played freelight_qt)
     install(TARGETS freelight DESTINATION bin)
-    install(FILES linux/freelight.desktop DESTINATION share/applications)
-    install(FILES res/freelight-512.png DESTINATION share/icons/hicolor/512x512/apps RENAME freelight.png)
+    include(cmake/packages.cmake)  # what else is installed, and the packages
     # None of them needs a screen, a remote or a desktop.
     file(GLOB QT_TESTS CONFIGURE_DEPENDS tests/test_qt_*.cpp)
     foreach(file ${QT_TESTS})

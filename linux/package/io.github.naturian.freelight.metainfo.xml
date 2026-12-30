@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.naturian.freelight</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Freelight</name>
+  <summary>Spotlight, magnifier, laser dot and pen for the Logitech Spotlight</summary>
+  <summary xml:lang="de">Lichtkreis, Lupe, Laserpunkt und Stift für den Logitech Spotlight</summary>
+  <developer id="io.github.naturian">
+    <name>naturian</name>
+  </developer>
+  <description>
+    <p>Freelight is a small companion for the presenter remotes Logitech Spotlight and Spotlight 2. It talks to the remote directly and never goes online.</p>
+    <p xml:lang="de">Freelight ist ein kleiner Begleiter für die Presenter Logitech Spotlight und Spotlight 2. Es spricht direkt mit dem Gerät und geht nie ins Netz.</p>
+    <ul>
+      <li>Spotlight, squarelight, magnifier, laser dot and pen while you hold the highlight button</li>
+      <li xml:lang="de">Lichtkreis, Rechteck, Lupe, Laserpunkt und Stift, solange du die Highlight-Taste hältst</li>
+      <li>An action of your choice for every button, pressed once, twice or held</li>
+      <li xml:lang="de">Jede Taste frei belegbar: kurz, doppelt und lang gedrückt</li>
+      <li>A timer for your talk that lets the remote vibrate before the end</li>
+      <li xml:lang="de">Ein Vortragstimer, der den Presenter vor dem Ende vibrieren lässt</li>
+    </ul>
+    <p>On GNOME the effects need the Freelight extension. It comes with the package: log out and in again once, then switch it on in the settings of Freelight.</p>
+    <p xml:lang="de">Unter GNOME brauchen die Effekte die Freelight-Erweiterung. Sie ist im Paket: Melde dich einmal ab und wieder an und schalte sie dann in den Einstellungen von Freelight ein.</p>
+    <p>Not affiliated with or endorsed by Logitech.</p>
+    <p xml:lang="de">Freelight gehört nicht zu Logitech und wird nicht von Logitech unterstützt.</p>
+  </description>
+  <launchable type="desktop-id">freelight.desktop</launchable>
+  <icon type="stock">freelight</icon>
+  <categories>
+    <category>Office</category>
+    <category>Presentation</category>
+  </categories>
+  <url type="homepage">https://github.com/naturian/freelight</url>
+  <url type="bugtracker">https://github.com/naturian/freelight/issues</url>
+  <!-- The remotes themselves and the receiver of the first one. A Bolt receiver may belong to any mouse. -->
+  <provides>
+    <modalias>usb:v046DpC53Ed*</modalias>
+    <modalias>hid:b0005g*v0000046Dp0000B503</modalias>
+    <modalias>hid:b0005g*v0000046Dp0000B506</modalias>
+    <binary>freelight</binary>
+    <binary>freelight-probe</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

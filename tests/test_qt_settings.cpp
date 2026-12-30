@@ -317,8 +317,8 @@ static void AllOptions() {
   };
   const auto toggle = [&](const ToggleOption& o) {
     ++n;
-    Switch* found = nullptr;
-    for (Switch* s : Page()->findChildren<Switch*>())
+    QCheckBox* found = nullptr;  // newer Qt does not look for a class without Q_OBJECT
+    for (QCheckBox* s : Page()->findChildren<QCheckBox*>())
       if (s->accessibleName() == Qs(o.label)) found = s;
     CHECK(found && Has(o.label) && Has(o.sub) && found->isChecked() == host.s.*o.field);
   };

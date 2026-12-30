@@ -1,0 +1,38 @@
+.TH FREELIGHT 1 "" "Freelight @FREELIGHT_VERSION@" "User Commands"
+.SH NAME
+freelight, freelight\-probe \- spotlight, magnifier, laser dot and pen for the Logitech Spotlight remotes
+.SH SYNOPSIS
+.B freelight
+.RB [ \-\-background | \-\-quit | \-\-demo=\fIEFFECT\fR ]
+.br
+.B freelight\-probe
+.SH DESCRIPTION
+.B freelight
+stays in the tray and does what the buttons of the remote are set to. Started again, it shows its settings.
+.PP
+.B freelight\-probe
+says which remotes are found and what their buttons send. Ctrl+C ends it and gives all buttons back to the remote.
+.SH OPTIONS
+.TP
+.B \-\-background
+start without the settings window, as at login
+.TP
+.B \-\-quit
+end the one that is running
+.TP
+.BI \-\-demo= EFFECT
+show an effect for five seconds, without a remote:
+.BR spotlight ", " squarelight ", " magnifier ", " laser " or " draw
+.SH FILES
+.TP
+.I ~/.config/freelight/settings.ini
+the settings
+.TP
+.I ~/.local/state/freelight/freelight.log
+the log. It never contains what you type
+.TP
+.I /usr/lib/udev/rules.d/70\-freelight.rules
+lets the person at the computer use the remotes, and lets every program of that person send keys and clicks through
+.I /dev/uinput
+.SH SEE ALSO
+https://github.com/naturian/freelight
