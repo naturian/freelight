@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: MIT
+#include "canvas.h"
+
+#include "signs.h"
+
+namespace {
+bool Dims(Effect e) { return e == Effect::Spotlight || e == Effect::Squarelight; }
+
+QRect Around(QPoint c, int w, int h) { return QRect(c.x() - w / 2, c.y() - h / 2, w, h); }
+
+// Lays a picture whose upper left corner is at `at` over this part.
+void Lay(const uint32_t* px, int w, int h, QPoint at, float opacity, const QRect& part, uint32_t* out, int stride) {
+  const QRect r = QRect(at, QSize(w, h)) & part;
+  if (r.isEmpty() || opacity <= 0.f) return;
+  for (int y = r.top(); y <= r.bottom(); ++y) {
+    const uint32_t* from = px + size_t(y - at.y()) * size_t(w) + (r.left() - at.x());
+    uint32_t* to = out + ptrdiff_t(y - part.top()) * stride + (r.left() - part.left());
+    for (int x = 0; x < r.width(); ++x)
+      if (from[x]) to[x] = Over(ScalePx(from[x], opacity), to[x]);
+  }
+}
+void Lay(const QImage& i, QPoint at, float opacity, const QRect& part, uint32_t* out, int stride) {
+  Lay(reinterpret_cast<const uint32_t*>(i.constBits()), int(i.bytesPerLine() / 4), i.height(), at, opacity, part, out, stride);
+}
+}  // namespace
+
+// -------------------------------------------------------------------------- places
+void Canvas::SetPlaces(const std::vector<Place>& places) {
+  if (places == places_) return;
+  places_ = places;
+  const size_t n = places.size();
+  fades_.Reset(n);
+  holeAt_.assign(n, QPoint());
+  seen_.assign(n, Seen());
+  damage_.assign(n, QRegion());
+  inked_.assign(n, QRegion());
+  DropSheets();
+  all_ = true;
+  stroke_ = PenStroke();
+  penDown_ = false;
+  trail_.clear();
+  wish_.Forget();
+  ask_ = false;
+  picture_ = QImage();
+  HideClock();
+}
+
+int Canvas::PlaceAt(Point p) const {
+  int best = -1;
+  double nearest = 0;
+  for (size_t i = 0; i < places_.size(); ++i) {
+    const Place& s = places_[i];
+    const double dx = p.x - Clamp(p.x, s.x, s.x + s.w), dy = p.y - Clamp(p.y, s.y, s.y + s.h);
+    if (p.x >= s.x && p.x < s.x + s.w && p.y >= s.y && p.y < s.y + s.h) return int(i);
+    const double d = dx * dx + dy * dy;
+    if (best < 0 || d < nearest) best = int(i), nearest = d;
+  }
+  return best;
+}
+
+QPoint Canvas::Pixel(size_t place, Point p) const {
+  const Place& s = places_[place];
+  return {int(std::floor((p.x - s.x) * s.size.width() / std::max(s.w, 1.) + 0.5)),
+          int(std::floor((p.y - s.y) * s.size.height() / std::max(s.h, 1.) + 0.5))};
+}
+
+void Canvas::SetLook(const OverlayParams& look) {
+  if (look == look_) return;
+  look_ = look;
+  hole_.kind = dot_.kind = frame_.kind = -1;
+  all_ = true;
+}
+
+// -------------------------------------------------------------------------- pictures, drawn once
+const Canvas::Img& Canvas::Hole(size_t place) const {
+  const double unit = places_[place].unit;
+  if (hole_.kind != int(rect_) || hole_.unit != unit) {
+    const HoleShape h = HoleFor(look_, rect_, float(unit));
+    Img& i = hole_.img;
+    i.w = HoleTileW(h), i.h = HoleTileH(h);
+    i.px.resize(size_t(i.w) * size_t(i.h));
+    DrawHoleTile(i.px.data(), h, uint32_t(DimAlpha(look_)) << 24);
+    hole_.kind = rect_, hole_.unit = unit;
+  }
+  return hole_.img;
+}
+
+const Canvas::Img& Canvas::Dot(size_t place) const {
+  const double unit = places_[place].unit;
+  if (dot_.kind != int(pen_) || dot_.unit != unit) {
+    const DotShape s = DotFor(look_, pen_, float(unit));
+    Img& i = dot_.img;
+    i.w = i.h = s.Side();
+    i.px.resize(size_t(i.w) * size_t(i.h));
+    DrawDot(i.px.data(), s);
+    dot_.kind = pen_, dot_.unit = unit;
+  }
+  return dot_.img;
+}
+
+const Canvas::Img& Canvas::Rim(size_t place) const {
+  const double unit = places_[place].unit;
+  if (frame_.kind != 0 || frame_.unit != unit) {
+    const LensShape s = LensFor(look_, float(unit));
+    Img& i = frame_.img;
+    i.w = i.h = s.Side();
+    i.px.resize(size_t(i.w) * size_t(i.h));
+    DrawLensFrame(i.px.data(), s);
+    frame_.kind = 0, frame_.unit = unit;
+  }
+  return frame_.img;
+}
+
+// -------------------------------------------------------------------------- frames
+bool Canvas::Frame(double now, Point p, bool stalled) {
+  if (places_.empty()) return hidden_ = false;
+  const int at = PlaceAt(p);
+  Draw(p, at);
+  if (effect_ == Effect::Magnifier && !live_ && wish_.Want(at, now)) ask_ = true, asked_ = at;
+  Fades::Want want;
+  want.dim = Dims(effect_);
+  want.lens = effect_ == Effect::Magnifier && (live_ || wish_.Has(at));
+  want.dot = effect_ == Effect::Laser || effect_ == Effect::Draw;
+  if (want.dim) rect_ = effect_ == Effect::Squarelight;
+  if (want.dot) pen_ = effect_ == Effect::Draw;
+  hidden_ = hide_ && effect_ != Effect::None && (effect_ != Effect::Magnifier || want.lens);
+
+  // The magnifier goes on looking also while nothing moves: the pointer may go to a place that has a picture.
+  const bool more = fades_.Frame(now, want, at, stalled) || effect_ == Effect::Magnifier;
+  const QPoint px = Pixel(size_t(at), p);
+  if (want.lens) lensAt_ = px;
+  if (want.dot) dotAt_ = px;
+  if (fades_.Dim(size_t(at)) > 0.f && want.dim) holeAt_[size_t(at)] = px;
+  if (!fades_.HasInk()) DropSheets();
+  if (effect_ != Effect::Magnifier && fades_.Lens() <= 0.f && (!wish_.Idle() || !picture_.isNull())) {
+    wish_.Forget();
+    ask_ = false;
+    picture_ = QImage();
+  }
+
+  for (size_t i = 0; i < places_.size(); ++i) {
+    const Seen is = Look(i), was = std::exchange(seen_[i], is);
+    const QRect whole(QPoint(), places_[i].size);
+    QRegion& d = damage_[i] = QRegion();
+    const auto part = [&d](const QRect& a, const QRect& b, bool changed) {
+      if (changed || a != b) d += a, d += b;
+    };
+    if (all_ || is.dim != was.dim || is.ink != was.ink) {
+      d = whole;
+      inked_[i] = QRegion();
+      continue;
+    }
+    part(was.hole, is.hole, false);
+    part(was.lensAt, is.lensAt, is.lens != was.lens || is.lensNumber != was.lensNumber);
+    part(was.dotAt, is.dotAt, is.dot != was.dot || is.dotKind != was.dotKind);
+    part(was.toastAt, is.toastAt, is.toast != was.toast || is.toastNumber != was.toastNumber);
+    part(was.clockAt, is.clockAt, is.clockNumber != was.clockNumber);
+    d += std::exchange(inked_[i], QRegion());
+    d &= whole;
+  }
+  all_ = false;
+  return more;
+}
+
+Canvas::Seen Canvas::Look(size_t i) const {
+  Seen s;
+  const int n = int(i);
+  s.dim = Smooth01(fades_.Dim(i));
+  if (s.dim > 0.f) s.hole = Around(holeAt_[i], Hole(i).w, Hole(i).h);
+  if (fades_.LensOn() == n && (s.lens = Smooth01(fades_.Lens())) > 0.f) s.lensAt = Around(lensAt_, Rim(i).w, Rim(i).h), s.lensNumber = lensNumber_;
+  if (fades_.DotOn() == n && (s.dot = Smooth01(fades_.Dot())) > 0.f) s.dotAt = Around(dotAt_, Dot(i).w, Dot(i).h), s.dotKind = pen_;
+  if (fades_.ToastOn() == n && (s.toast = Smooth01(fades_.Toast())) > 0.f) s.toastAt = toastAt_, s.toastNumber = toastNumber_;
+  s.ink = fades_.HasInk() ? Smooth01(fades_.Ink()) : 1.f;  // appears at once
+  if (clock_.on == n) s.clockAt = clock_.at, s.clockNumber = clock_.number;
+  return s;
+}
+
+// -------------------------------------------------------------------------- ink
+void Canvas::DropSheets() {
+  bool any = false;
+  for (const Sheet& s : sheets_)
+    for (const auto& t : s.tiles) any |= bool(t);
+  if (!any && sheets_.size() == places_.size()) return;
+  sheets_.clear();
+  for (const Place& p : places_) {
+    Sheet s;
+    s.across = (p.size.width() + kTile - 1) / kTile;
+    s.tiles.resize(size_t(s.across) * size_t((p.size.height() + kTile - 1) / kTile));
+    sheets_.push_back(std::move(s));
+  }
+  all_ = true;
+}
+
+void Canvas::Draw(Point p, int at) {
+  const bool down = effect_ == Effect::Draw && at >= 0;
+  const auto line = [this](PenStroke::Point a, PenStroke::Point b) { InkLine(a, b); };
+  const double scale = at >= 0 ? places_[size_t(at)].size.width() / std::max(places_[size_t(at)].w, 1.) : 1;
+  if (down && fades_.Clearing()) fades_.DropInk(), DropSheets();  // no time to fade
+  if (down && penDown_)
+    for (const Point& q : trail_) stroke_.Add({q.x, q.y}, scale, line);
+  trail_.clear();
+  if (down) stroke_.Add({p.x, p.y}, scale, line);
+  if (!down && penDown_) {
+    // Esc ends the pen and clears the drawing at once: the end of the stroke would bring it back.
+    if (fades_.Clearing()) stroke_ = PenStroke();
+    else stroke_.End(line);
+  }
+  penDown_ = down;
+}
+
+void Canvas::InkLine(PenStroke::Point a, PenStroke::Point b) {
+  for (size_t i = 0; i < places_.size(); ++i) {
+    const Place& s = places_[i];
+    const double sx = s.size.width() / std::max(s.w, 1.), sy = s.size.height() / std::max(s.h, 1.);
+    const float x0 = float((a.x - s.x) * sx), y0 = float((a.y - s.y) * sy), x1 = float((b.x - s.x) * sx), y1 = float((b.y - s.y) * sy);
+    const float half = float(look_.penWidth * s.unit * 0.5), pad = half + 1.5f;
+    const QRect r = QRect(QPoint(int(std::floor(std::min(x0, x1) - pad)), int(std::floor(std::min(y0, y1) - pad))),
+                          QPoint(int(std::ceil(std::max(x0, x1) + pad)), int(std::ceil(std::max(y0, y1) + pad)))) &
+                    QRect(QPoint(), s.size);
+    if (r.isEmpty()) continue;
+    Sheet& sheet = sheets_[i];
+    bool any = false;
+    for (int ty = r.top() / kTile; ty <= r.bottom() / kTile; ++ty)
+      for (int tx = r.left() / kTile; tx <= r.right() / kTile; ++tx) {
+        auto& t = sheet.tiles[size_t(ty) * size_t(sheet.across) + size_t(tx)];
+        if (!t) t = std::make_unique<Img>(Img{kTile, kTile, std::vector<uint32_t>(size_t(kTile) * kTile)});
+        const float ox = float(tx * kTile), oy = float(ty * kTile);
+        any |= DrawInk(t->px.data(), kTile, kTile, x0 - ox, y0 - oy, x1 - ox, y1 - oy, half, look_.penColor);
+      }
+    if (!any) continue;
+    inked_[i] += r;
+    fades_.Inked(i);
+  }
+}
+
+// -------------------------------------------------------------------------- message and clock
+void Canvas::Toast(const std::wstring& text, double now, Point p) {
+  const int at = PlaceAt(p);
+  if (text.empty() || at < 0) return fades_.EndToast();
+  const Place& s = places_[size_t(at)];
+  toast_ = signs::Toast(text, s.size, s.unit);
+  toastAt_ = signs::ToastPlace(toast_.size(), s.size, s.unit);
+  ++toastNumber_;
+  fades_.ShowToast(at, now + signs::kToastMs);
+}
+
+void Canvas::ShowClock(const ClockView& v, int place) {
+  if (place < 0 || size_t(place) >= places_.size()) return HideClock();
+  const ClockView& o = clock_.view;
+  const bool same = clock_.on == place;
+  if (same && v.text == o.text && v.look == o.look && v.big == o.big && v.x == o.x && v.y == o.y) return;
+  if (!same) clock_.moving = false;
+  const QRect before = clock_.at;
+  clock_.on = place;
+  clock_.view = v;
+  const Place& s = places_[size_t(place)];
+  clock_.area = s.area.isEmpty() ? QRect(QPoint(), s.size) : s.area;
+  QRect r = signs::ClockPlace(clock_.area, v, s.unit);
+  if (clock_.moving) {  // it stays under the hand, whatever it shows
+    r.moveTopLeft(before.topLeft());
+    r = signs::KeepInside(r, clock_.area);
+  }
+  clock_.at = r;
+  clock_.image = signs::Clock(r.size(), v.text, v.look);
+  ++clock_.number;
+}
+
+void Canvas::HideClock() { clock_.on = -1, clock_.moving = false, clock_.image = QImage(); }
+
+bool Canvas::GrabClock(Point p) {
+  if (clock_.on < 0) return false;
+  const QPoint q = Pixel(size_t(clock_.on), p);
+  if (!clock_.at.contains(q)) return false;
+  clock_.moving = true;
+  clock_.grabbed = q;
+  clock_.before = clock_.at;
+  return true;
+}
+
+void Canvas::DragClock(Point p) {
+  if (!clock_.moving) return;
+  clock_.at.moveTopLeft(clock_.before.topLeft() + Pixel(size_t(clock_.on), p) - clock_.grabbed);
+  clock_.at = signs::KeepInside(clock_.at, clock_.area);  // not onto the audience's screen
+}
+
+bool Canvas::DropClock(int* x, int* y) {
+  if (!clock_.moving) return false;
+  clock_.moving = false;
+  if (clock_.at.topLeft() == clock_.before.topLeft()) return false;  // only clicked: rounding would let it creep
+  signs::ClockNumbers(clock_.area, clock_.at, x, y);
+  clock_.view.x = *x, clock_.view.y = *y;
+  return true;
+}
+
+// -------------------------------------------------------------------------- magnifier
+bool Canvas::WantsPicture(int* place, int* number) {
+  if (!std::exchange(ask_, false)) return false;
+  *place = asked_, *number = wish_.Number();
+  return true;
+}
+
+void Canvas::PictureCame(int number, const QImage& picture) {
+  const bool ok = !picture.isNull() && asked_ >= 0 && size_t(asked_) < places_.size();
+  if (!wish_.Came(number, ok) || !ok) return;  // too late, the effect is over
+  const QSize size = places_[size_t(asked_)].size;
+  picture_ = (picture.size() == size ? picture : picture.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation))
+                 .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+  // The ink belongs to the slide.
+  const Sheet& s = sheets_[size_t(asked_)];
+  const QRect whole(QPoint(), size);
+  for (size_t i = 0; i < s.tiles.size(); ++i)
+    if (s.tiles[i])
+      Lay(s.tiles[i]->px.data(), kTile, kTile, QPoint(int(i) % s.across * kTile, int(i) / s.across * kTile), 1.f, whole,
+          reinterpret_cast<uint32_t*>(picture_.bits()), int(picture_.bytesPerLine() / 4));
+  ++lensNumber_;
+}
+
+bool Canvas::LensAt(size_t place, LensView* v) const {
+  if (fades_.LensOn() != int(place) || fades_.Lens() <= 0.f) return false;
+  *v = {double(lensAt_.x()), double(lensAt_.y()), LensFor(look_, float(places_[place].unit)), std::max(look_.zoomTenths / 10., 1.),
+        Smooth01(fades_.Lens())};
+  return true;
+}
+
+// The arithmetic of RenderLens in src/raster.cpp: between the pixels of the picture, and its edge goes on beyond the screen.
+void Canvas::PaintLens(size_t place, const QRect& part, uint32_t* out, int stride) const {
+  LensView v;
+  if (!LensAt(place, &v)) return;
+  const Img& f = Rim(place);
+  const QRect at = Around(lensAt_, f.w, f.h), r = at & part;
+  if (live_ || picture_.isNull()) return Lay(f.px.data(), f.w, f.h, at.topLeft(), v.opacity, part, out, stride);
+  const int sw = picture_.width(), sh = picture_.height(), step = int(picture_.bytesPerLine() / 4);
+  const uint32_t* px = reinterpret_cast<const uint32_t*>(picture_.constBits());
+  const float inv = float(1 / v.zoom), ctr = float(f.w) * 0.5f, R = float(v.shape.radius);
+  for (int y = r.top(); y <= r.bottom(); ++y) {
+    const float dy = float(y - at.top()) + 0.5f - ctr, sy = float(v.y) + dy * inv - 0.5f;
+    const int vy = int(std::floor(sy));
+    const uint32_t fy = uint32_t((sy - float(vy)) * 256.f);
+    const uint32_t *r0 = px + ptrdiff_t(Clamp(vy, 0, sh - 1)) * step, *r1 = px + ptrdiff_t(Clamp(vy + 1, 0, sh - 1)) * step;
+    for (int x = r.left(); x <= r.right(); ++x) {
+      uint32_t p = f.px[size_t(y - at.top()) * size_t(f.w) + size_t(x - at.left())];
+      const float dx = float(x - at.left()) + 0.5f - ctr;
+      const float d2 = dx * dx + dy * dy;
+      if (d2 < (R + 0.5f) * (R + 0.5f)) {
+        const float sx = float(v.x) + dx * inv - 0.5f;
+        const int vx = int(std::floor(sx));
+        const uint32_t fx = uint32_t((sx - float(vx)) * 256.f);
+        const int xa = Clamp(vx, 0, sw - 1), xb = Clamp(vx + 1, 0, sw - 1);
+        uint32_t c = 0xFF000000;
+        for (int sh8 = 0; sh8 < 24; sh8 += 8) {
+          const auto ch = [sh8](uint32_t q) { return (q >> sh8) & 255; };
+          const uint32_t top = ch(r0[xa]) * (256 - fx) + ch(r0[xb]) * fx, bottom = ch(r1[xa]) * (256 - fx) + ch(r1[xb]) * fx;
+          c |= ((top * (256 - fy) + bottom * fy) >> 16) << sh8;
+        }
+        const float cover = d2 < (R - 0.5f) * (R - 0.5f) ? 1.f : Clamp(R + 0.5f - std::sqrt(d2), 0.f, 1.f);
+        p = cover >= 1.f ? c : Over(ScalePx(c, cover), p);
+      }
+      if (!p) continue;
+      uint32_t& o = out[ptrdiff_t(y - part.top()) * stride + (x - part.left())];
+      o = Over(ScalePx(p, v.opacity), o);
+    }
+  }
+}
+
+// -------------------------------------------------------------------------- pixels
+void Canvas::Paint(size_t place, const QRect& part, uint32_t* out, int stride) const {
+  if (place >= places_.size() || part.isEmpty()) return;
+  const Seen s = Look(place);
+  const uint32_t dim = ScalePx(uint32_t(DimAlpha(look_)) << 24, s.dim);
+  for (int y = 0; y < part.height(); ++y) std::fill_n(out + ptrdiff_t(y) * stride, part.width(), dim);
+  if (const QRect r = s.hole & part; !r.isEmpty()) {
+    const Img& h = Hole(place);
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+      const uint32_t* from = h.px.data() + size_t(y - s.hole.top()) * size_t(h.w) + (r.left() - s.hole.left());
+      uint32_t* to = out + ptrdiff_t(y - part.top()) * stride + (r.left() - part.left());
+      for (int x = 0; x < r.width(); ++x) to[x] = ScalePx(from[x], s.dim);
+    }
+  }
+  if (fades_.HasInk()) {
+    const Sheet& ink = sheets_[place];
+    for (int ty = part.top() / kTile; ty <= part.bottom() / kTile; ++ty)
+      for (int tx = part.left() / kTile; tx <= part.right() / kTile; ++tx) {
+        const size_t i = size_t(ty) * size_t(ink.across) + size_t(tx);
+        if (tx < ink.across && i < ink.tiles.size() && ink.tiles[i])
+          Lay(ink.tiles[i]->px.data(), kTile, kTile, QPoint(tx * kTile, ty * kTile), s.ink, part, out, stride);
+      }
+  }
+  PaintLens(place, part, out, stride);
+  if (s.dot > 0.f) Lay(Dot(place).px.data(), Dot(place).w, Dot(place).h, s.dotAt.topLeft(), s.dot, part, out, stride);
+  if (s.toast > 0.f) Lay(toast_, s.toastAt.topLeft(), s.toast, part, out, stride);
+  if (!s.clockAt.isEmpty()) Lay(clock_.image, s.clockAt.topLeft(), 1.f, part, out, stride);
+}
