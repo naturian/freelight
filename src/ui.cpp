@@ -2268,11 +2268,15 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_SETTINGCHANGE:
     case WM_THEMECHANGED:
-    case WM_DWMCOLORIZATIONCOLORCHANGED:
-      CloseMenu();  // it would keep its old colours
+    case WM_DWMCOLORIZATIONCOLORCHANGED: {
+      const bool dark = u->th.dark;
+      const uint32_t accent = u->th.accent.GetValue();
       ApplyTheme();
+      // An open menu would keep its old colours. Most of these messages are about something else, though.
+      if (dark != u->th.dark || accent != u->th.accent.GetValue()) CloseMenu();
       InvalidateRect(hwnd, nullptr, FALSE);
       return 0;
+    }
     case WM_MOUSEWHEEL: {
       const float delta = float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
       ScrollTo(u->scrollTarget - delta * 72.f);
@@ -2392,7 +2396,9 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       DemoTick();
       break;
     case WM_KILLFOCUS:
+#ifndef FREELIGHT_UI_PREVIEW  // several of its runs at once take the focus from each other
       CloseMenu();
+#endif
       DemoTick();
       if (u->capture >= 0) {
         u->capture = -1;
@@ -2616,6 +2622,7 @@ HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark) {
                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
   ApplyTheme();
   ShowPane(pane);
+  u.showFocus = focus;
   if (focus) {
     MoveFocus(1);
     MoveFocus(1);

@@ -374,6 +374,8 @@ static void CALLBACK MenuStep(HWND, UINT, UINT_PTR id, DWORD) {
   g_menuSteps[g_menuStep++](menu);
 }
 static void WithMenu(HWND h, int x, int y, std::vector<std::function<void(HWND)>> steps) {
+  // What Windows still has to say about the window must not close the menu.
+  for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m);
   g_menuOwner = h;
   g_menuSteps = std::move(steps);
   g_menuStep = 0;
@@ -390,8 +392,10 @@ static void TestMenu(FakeHost& host, const std::wstring& dir) {
   auto key = [](WPARAM vk) { PostMessageW(g_menuOwner, WM_KEYDOWN, vk, 0); };
   auto tick = [] { SendMessageW(g_menuOwner, WM_TIMER, 2, 0); };
   auto shows = [&](int press, KeyAction a) {
+    auto is = [&] { return UiPreviewShown().press == press && UiPreviewShown().action == a; };
     tick();
-    CHECK(UiPreviewShown().press == press && UiPreviewShown().action == a);
+    for (int i = 0; i < 40 && !is(); ++i) Sleep(25), tick();  // opening the menu may take a while on a busy PC
+    CHECK(is());
   };
   for (int dark = 0; dark < 2; ++dark) {
     s = Settings();
@@ -725,8 +729,17 @@ int wmain(int argc, wchar_t** argv) {
   UiPreviewKey(0);
   host.s = Settings();
   shot(L"9-englisch", 0, Effect::Spotlight, 96, true, false);
-  shot(L"docs-settings", 0, Effect::Spotlight, 144, false, false);
-  shot(L"docs-settings.de", 0, Effect::Spotlight, 144, false, true);
+  if (part(L"pictures"))
+    for (bool de : {false, true}) {  // with the demo of the spotlight
+      g_german = de;
+      HWND h = UiPreviewSetup(0, Effect::Spotlight, 144, false, false);
+      demo::What w;
+      w.press = demo::kLight;
+      w.effect = Effect::Spotlight;
+      UiPreviewDemo(w, 1700);
+      Save(h, dir + (de ? L"\\docs-settings.de.png" : L"\\docs-settings.png"));
+      UiPreviewDemo(demo::What(), 0);
+    }
   host.breath = 6200;
   shot(L"docs-talk", 3, Effect::Spotlight, 144, false, false);
   shot(L"docs-talk.de", 3, Effect::Spotlight, 144, false, true);

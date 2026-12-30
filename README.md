@@ -26,6 +26,9 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
   laser dot and Draw. On the Spotlight 2, a light and a hard press each have their own.
 - **Every button is yours**: give each short, double and long press an action, such as first
   slide, black screen, volume, or another hold effect.
+- **See what it does**: Settings plays every action on a small screen as soon as you point at it, and
+  shows what a button does when you press it.
+- **Stabilizer**: takes the tremble of the hand out of the effects, most of all the magnifier.
 - **Hold and move**: hold *Next* or *Back* and move the remote to scroll, change the volume or
   pan (in PowerPoint: while zoomed in). Or keep paging while you hold.
 - **Own keys**: put a key on a button, also with Ctrl, Alt or Shift (not Esc or the Windows key).
@@ -75,7 +78,7 @@ and **Settings → General → Factory settings** brings the defaults back.
 
 ## Troubleshooting
 
-- **A button does not react:** *Settings → Buttons* shows live which button arrives. If one is
+- **A button does not react:** *Settings → Buttons* shows every button that arrives, and what it does. If one is
   missing, *Settings → Help → Open diagnostics* tests every button and can look for a setup that
   makes the hard press work.
 - **"Looking for your Spotlight…":** press any button to wake the remote. Make sure its receiver
@@ -108,6 +111,7 @@ GitHub Actions builds every push, runs the tests on Windows and attaches the fil
 |---|---|
 | `test_presenter.exe [bluetooth\|receiver\|quirky\|slow\|one]` | The HID++ code against a simulated remote |
 | `test_nav.exe` | Single and double presses, talk timer, breathing exercise |
+| `test_steady.exe` | The stabilizer, with a made-up trembling hand |
 | `ui_preview.exe <folder>` | Drives the settings window and saves pictures of it |
 | `test_diag.exe` | The hard press finder. Writes the real settings file. |
 
@@ -122,6 +126,8 @@ GitHub Actions builds every push, runs the tests on Windows and attaches the fil
 | `src/overlay.cpp`, `src/raster.cpp` | Drawing the effects |
 | `src/timerwin.cpp` | The clock on the presenter's own screen |
 | `src/ui.cpp` | The settings window |
+| `src/demo.cpp` | What it plays for every button, as simple shapes |
+| `src/steady.h` | The stabilizer |
 | `src/diag.cpp` | `Freelight.exe --diagnostics` |
 
 What we learned about the remotes (Logitech documents none of it):
