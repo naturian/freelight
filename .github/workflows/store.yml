@@ -1,23 +1,13 @@
 name: store
 
 # The package for the Microsoft Store: builds it, installs it on Windows and tries it.
-# For the Store itself: Actions -> store -> Run workflow, with the three values from Partner Center
-# (Product management -> View app identity details). The package is then the artifact "store-package".
+# The one to upload to Partner Center is the artifact "store-package". It is not signed: the Store does that.
 
 on:
   push:
     branches: [microsoft-store]
   workflow_dispatch:
     inputs:
-      name:
-        description: "Package/Identity/Name"
-        default: ""
-      publisher:
-        description: "Package/Identity/Publisher (CN=...)"
-        default: ""
-      publisher_display_name:
-        description: "Package/Properties/PublisherDisplayName"
-        default: ""
       version:
         description: "Version, three numbers"
         default: "1.0.0"
@@ -84,18 +74,17 @@ jobs:
           name: store-test
           path: store-test/
 
+      # The identity is from Partner Center -> Product identity. It is public in every installed package.
       - name: Package for the Store
-        if: inputs.name != ''
         shell: powershell
         env:
-          NAME: ${{ inputs.name }}
-          PUBLISHER: ${{ inputs.publisher }}
-          DISPLAY: ${{ inputs.publisher_display_name }}
-          VERSION: ${{ inputs.version }}
-        run: store\build.ps1 -Name $env:NAME -Publisher $env:PUBLISHER -PublisherDisplayName $env:DISPLAY -Version $env:VERSION -Exe exe\dist\Freelight.exe -Out store-package\Freelight.msix
+          VERSION: ${{ inputs.version || '1.0.0' }}
+        run: >
+          store\build.ps1 -Name FeierabendSoftware.Freelight -Publisher 'CN=73929EF0-0F14-4F63-B445-49C7BB64CE8F'
+          -PublisherDisplayName 'Feierabend Software' -Version $env:VERSION
+          -Exe exe\dist\Freelight.exe -Out store-package\Freelight.msix
 
       - uses: actions/upload-artifact@v4
-        if: inputs.name != ''
         with:
           name: store-package
           path: store-package/

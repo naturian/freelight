@@ -3,7 +3,7 @@
 *[Deutsche Fassung unten](#datenschutzerklärung-von-freelight)*
 
 As of 30 December 2026. This applies to Freelight for Windows, macOS and Linux, from the Microsoft Store and from
-GitHub. It is made by [naturian](https://github.com/naturian).
+GitHub. It is made by [naturian](https://github.com/naturian), in the Microsoft Store under the name Feierabend Software.
 
 **Freelight does not collect or send any personal data.** It has no network code: no account, no telemetry,
 no advertising, no updates of its own. Nobody receives anything, neither the author nor third parties.
@@ -36,7 +36,7 @@ If something changes, the new text is here, and the
 # Datenschutzerklärung von Freelight
 
 Stand: 30. Dezember 2026. Sie gilt für Freelight unter Windows, macOS und Linux, aus dem Microsoft Store und von GitHub.
-Freelight ist von [naturian](https://github.com/naturian).
+Freelight ist von [naturian](https://github.com/naturian), im Microsoft Store unter dem Namen Feierabend Software.
 
 **Freelight sammelt und verschickt keine personenbezogenen Daten.** Es enthält keinen Netzwerkcode: kein Konto, keine
 Telemetrie, keine Werbung, keine eigenen Updates. Niemand bekommt etwas, weder der Autor noch Dritte.
