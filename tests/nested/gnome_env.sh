@@ -21,6 +21,7 @@ shell_start() {
   rm -rf "$XDG_CONFIG_HOME/glib-2.0"
   gsettings set org.gnome.shell welcome-dialog-last-shown-version 99
   gsettings set org.gnome.desktop.session idle-delay 0
+  gsettings set org.gnome.desktop.notifications show-banners false  # at the first start of a new user there is one, right in our picture
   gsettings set org.gnome.shell enabled-extensions "['helper@freelight.test', 'other@freelight.test'${ENABLED-, '$UUID'}]"
   [ -n "${BEFORE:-}" ] && eval "$BEFORE"
   shell_again "$@"
