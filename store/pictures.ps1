@@ -18,8 +18,13 @@ Write-Host "screen: $($screen.Width) x $($screen.Height)"
 
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $slide = ([uri](Resolve-Path "$PSScriptRoot\slide.html").Path).AbsoluteUri
+# The first start shows the settings window. Not in the pictures, so that is done before.
+Start-Process $Exe -ArgumentList '--background'
+Start-Sleep -Seconds 3
+Start-Process $Exe -ArgumentList '--quit' -Wait
+
 # Where the pointer is, as a part of the screen.
-$at = @{ spotlight = 0.43, 0.42; squarelight = 0.43, 0.42; magnifier = 0.72, 0.42; laser = 0.445, 0.33 }
+$at = @{ spotlight = 0.43, 0.42; squarelight = 0.43, 0.42; magnifier = 0.695, 0.345; laser = 0.35, 0.545 }
 foreach ($lang in 'en', 'de') {
   $user = Join-Path ([IO.Path]::GetTempPath()) "slide-$lang"
   $browser = Start-Process $edge -PassThru -ArgumentList "--user-data-dir=`"$user`"", '--no-first-run', '--kiosk', "$slide#$lang", '--edge-kiosk-type=fullscreen'
