@@ -1,21 +1,24 @@
 # Freelight on Linux
 
-**Experimental: not yet tried with a real remote on a real desktop**, only with a played one in desktops without a screen, see
-[PLAN.md](PLAN.md). There is no package yet either. The app, `freelight`, has everything the others have: paging, clicking and starting a show,
+**Still being tried out.** Both remotes on their USB receivers work in virtual machines with Ubuntu 26.04 (GNOME 50) and Fedora 45 (Plasma 6.8):
+paging, spotlight, laser dot, magnifier, pen, pointer speed, settings window. Not tried: Bluetooth, and how smooth it is on a real computer
+([how to try that from a USB stick](ERSTER-TEST.md), in German). Everything else ran with a played remote in desktops without a screen, see [PLAN.md](PLAN.md).
+
+How to install the package: [README.md](../README.md#install-on-linux). The app, `freelight`, has everything the others have: paging, clicking and starting a show,
 all effects, message, timer with its clock, tray and settings. `freelight-probe` shows whether the remotes are found and what their buttons send.
 
 | Desktop | What works | Seen in |
 |---|---|---|
-| X11, any window manager | everything. Esc ends an effect and also reaches the show | openbox, picom, xcompmgr, xfwm4, marco, muffin, kwin |
-| KDE Plasma on Wayland | everything. The magnifier shows a still picture, renewed twice a second and after each page; it needs the `.desktop` file below | KWin 5.27. Plasma 6: only its source was read |
-| GNOME on Wayland | everything, with the Freelight extension (`gnome-extension/`) | GNOME Shell 46. 45 and 47 to 51: only the source was read |
+| X11, any window manager | everything. Esc ends an effect and also reaches the show | openbox, picom, xcompmgr, xfwm4, marco, muffin, kwin, all without a screen |
+| KDE Plasma on Wayland | everything. The magnifier shows a still picture, renewed twice a second and after each page; it needs the `.desktop` file, which the package has | Plasma 6.8 with real remotes, KWin 5.27 without a screen. 6.0 to 6.7: only the source was read |
+| GNOME on Wayland | everything, with the Freelight extension (`gnome-extension/`), which the package has | GNOME 50 with real remotes; 46, 48, 50 and 51 without a screen. 45, 47 and 49: only the source was read |
 | Sway and others with a layer shell | effects but no magnifier; no Esc; it does not know whether a show is running, so start the timer by hand | sway 1.9 |
 
 The settings window says on the page "General" what does not work where you are, and what to do about it.
 
 ## Access to the remotes
 
-Linux only lets root talk to them until this rule is installed:
+Linux only lets root talk to them until a rule is installed. The package brings it. Without the package:
 
 ```bash
 sudo cp linux/70-freelight.rules /etc/udev/rules.d/
@@ -70,6 +73,24 @@ cp -r linux/gnome-extension ~/.local/share/gnome-shell/extensions/freelight@natu
 # KDE, for the magnifier: with the full path of the program
 sed "s#^Exec=.*#Exec=$PWD/build/freelight#" linux/freelight.desktop > ~/.local/share/applications/freelight.desktop
 ```
+
+## Packages
+
+```bash
+sudo apt install dpkg-dev                       # besides what is needed to build it, see above. Fedora: sudo dnf install rpm-build redhat-rpm-config
+linux/package.sh                                # makes build-package/packages/freelight_..._amd64.deb or freelight-....x86_64.rpm
+```
+
+Each is for the system it was built on and newer ones, so the .deb is built on Ubuntu 24.04 and the .rpm on the oldest Fedora that is still
+cared for. What Fedora needs to build it is in `.github/workflows/build.yml`. `cmake/packages.cmake` says what is in them, `linux/package/`
+has the rest: licences, man page, the entry for the software centre, and what runs after installing and removing.
+
+`tests/nested/package.sh PACKAGE [gnome]` installs one, looks at its files, starts the app on an X server without a screen and in the GNOME of that
+system, and removes it. Only for a container: it installs and removes packages.
+
+**No AppImage yet.** It would bring its own Qt, some 30 MB instead of 0.6 (estimated), and cannot bring the rule, the extension or a program that stays
+where it is, so three things would be left to the user that the package does by itself. Missing for it: the rule from inside the image in
+`LinuxInput::HowToUnlock`, writing the `.desktop` file at each start, and copying the extension to `~/.local/share`.
 
 ## Tests
 

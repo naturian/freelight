@@ -3,12 +3,15 @@
 Windows and macOS are done. They share the core (`src/hidpp`, `presenter`, `settings`, `nav`, `talk`), and the engine
 (`src/engine.*`) with what the buttons do. It asks a `Platform` (`src/platform.h`) for everything else. Linux gets a third one.
 
-**Done:** steps 1 to 6 below. The remotes and the input side in `linux/`, the app in `qt/` with its settings window, and all effects on X11, KDE
-and GNOME. **Missing:** packages, and everything that needs a real desktop, a real remote or a newer Plasma or GNOME, see "Not tried yet".
+**Done:** all steps below: the remotes and the input side in `linux/`, the app in `qt/` with its settings window, all effects on X11, KDE
+and GNOME, and the packages. **Missing:** a real computer, Bluetooth and more, see "Not tried yet".
+
+**Tried with both real remotes** on their USB receivers (30 December 2026), in virtual machines with a real desktop: Ubuntu 26.04.1 with GNOME 50.1 and
+Fedora 45 with Plasma 6.8.1. Paging, spotlight, laser dot, magnifier, pen, pointer speed and settings window work, without an error in the log.
 
 "Seen" below means: in a nested desktop without a screen, drawn by the processor, with made-up input (Ubuntu 24.04, December
-2026). Stacking, focus and where clicks go should be the same on a real one. How smooth it is, real graphics drivers and real
-remotes are not tried at all. "Read" means: in the source of that version. How to see it again: `tests/nested/`, see [README.md](README.md).
+2026). Stacking, focus and where clicks go should be the same on a real one. How smooth it is with real graphics drivers is
+not tried at all. "Read" means: in the source of that version. How to see it again: `tests/nested/`, see [README.md](README.md).
 
 ## One program, three ways to draw
 
@@ -69,8 +72,8 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
   `src/`, with a test; and the same picture tested in both nested desktops. From 6.6 on KWin makes one of them itself (read).
 - **Drawing without a held button:** clicks go through, on KDE too: the window gives up the pointer as long as there is only ink. Paging with
   another mouse then leaves the drawing where it is on Wayland, as with a keyboard; the text says so. (Clicks of the remote are known.)
-- **Pointer speed on Wayland is not tried:** nested desktops do not read uinput. KDE keeps speed and acceleration for each mouse. If
-  the user changed them for the receiver, our own mouse does not have them while the button is held. Try it on a real Plasma first; if it
+- **Pointer speed on Wayland** works with the usual settings of GNOME 50 and Plasma 6.8 (tried with real remotes). KDE keeps speed and acceleration for each mouse. If
+  the user changed them for the receiver, our own mouse does not have them while the button is held (not tried). If it
   matters, copy them over D-Bus (`org.kde.KWin.InputDevice`). GNOME has one setting for all mice.
 - **Esc on Wayland** is taken only while an effect stays or there is ink. The first Esc then ends the effect, the second the show. Impress
   ends its show when Esc is let go of, even if it never got the press (seen), and both desktops pass that on in some versions: GNOME 45 and 46
@@ -161,34 +164,37 @@ Qt 6.4: Ubuntu 24.04, Debian 13, a current Fedora. KDE Plasma 5.27. GNOME 45 on 
 Xfce, Cinnamon, MATE and older Plasma or GNOME: GNOME 50 and Plasma 6.8 have no X11 session any more. Debian 12 (GNOME 43, older
 libraries) is left out: it would need a package of its own.
 
-Run here: KWin 5.27, GNOME 46. **Only read about:** Plasma 6 and GNOME 47 to 51, which most people have. GNOME 51 needs another
-shader for the round lens (`vfunc_get_static_snippet`). Sway and Hyprland may get the KDE way without KWin's parts; nothing is promised.
+Run here: KWin 5.27, GNOME 46, 48.7, 50.1, 50.7 and 51.2, all of `gnome.sh` on each. With real remotes: GNOME 50.1, Plasma 6.8.1. **Only read
+about:** Plasma 6.0 to 6.7 and GNOME 45, 47 and 49. GNOME 51 needs another shader for the round lens (`vfunc_get_static_snippet`), and it works. Sway and Hyprland may get the KDE way without KWin's parts; nothing is promised.
 
 ## Packages
 
-1. **`.deb`** (CPack), first: program, udev rule, `.desktop` file, icon, extension in `/usr/share/gnome-shell/extensions`. Built in a container of the
-   oldest system promised, Ubuntu 24.04 (never `ubuntu-latest`), and installed for a try on that, Debian 13 and Ubuntu 26.04.
-   **`.rpm`** from the same CMake file, built on Fedora at GitHub.
+1. **Done: `.deb` and `.rpm`** from the same CMake file (`cmake/packages.cmake`, CPack): program, udev rule, `.desktop` file, icons, extension in
+   `/usr/share/gnome-shell/extensions`. Built in a container of the oldest system promised, Ubuntu 24.04 and Fedora 44 (never `ubuntu-latest`), and
+   installed, started and removed on Ubuntu 24.04 and 26.04, Debian 13, Fedora 44 and 45, each with its own GNOME Shell (`tests/nested/package.sh`).
+   Also installed by hand in the live systems of Ubuntu 26.04.1 and Fedora 45 KDE, in a virtual machine: see [ERSTER-TEST.md](ERSTER-TEST.md).
+   - **The .deb asks for `libqt6gui6t64` or `libqt6gui6`:** Ubuntu 24.04 has only the first name, Debian 13 and Ubuntu 26.04 only the second.
+   - **`uinput` needs no file in `modules-load.d`:** the rule makes `/dev/uinput` at every start (`static_node`), and opening it loads the module.
    - **After installing** (`postinst`, `%post`), so that a remote that is plugged in works at once: `udevadm control --reload`, `modprobe uinput`, then
      `udevadm trigger` for `hidraw`, `input` and `misc`. None of them may make the installation fail (containers have no udev).
    - **The extension:** the running GNOME does not know a new one, and `enableExtension` then just returns false (read). So the app looks first
      (`GetExtensionInfo`). Known: it offers to switch it on. Unknown: "log out and in again", and it offers again after that.
    - **Depends on `qt6-wayland`,** which no other package brings: without it Qt finds no Wayland and the app does not start where there is no X server.
      KDE needs the `.desktop` file with the real path of the program, GNOME the extension in a folder with the name from its `metadata.json`.
-2. **AppImage**, second: cannot bring the rule, so the app shows the commands (`HowToUnlock` with the rule inside the image); it writes its `.desktop` file at
+2. **AppImage**, not begun: some 30 MB with its own Qt instead of 0.6 (estimated), cannot bring the rule, so the app shows the commands (`HowToUnlock` with the rule inside the image); it writes its `.desktop` file at
    each start (the path changes) and copies the extension to `~/.local/share`.
 3. **No Flatpak:** it can install neither a udev rule nor an extension, and KWin would not find the program by its path.
 4. extensions.gnome.org later: after a review, and its terms (compatible with the GPL; MIT is) are the user's to accept.
 
-Everything is called experimental until a real remote has been tried on that desktop.
+X11 and Sway stay experimental until a real remote has been tried there.
 
 ## Order of work
 
 Each step ends with something that runs, and with tests in the nested desktops where there is one. Wayland comes first: current Ubuntu
 and Fedora have nothing else, and it is where we know least.
 
-0. **On two real desktops,** started from a USB stick with a remote: a current Fedora KDE and a current Ubuntu. Still to be done, now with the app
-   itself: does the extension load, does the lens work, is it smooth, pointer speed, mirrored screens.
+0. **On two real desktops:** a current Fedora KDE and a current Ubuntu. Done in virtual machines: the extension loads, the lens and the pointer speed
+   work. Still to be done on a real computer, started from a USB stick ([ERSTER-TEST.md](ERSTER-TEST.md)): is it smooth, mirrored screens.
 1. **Done. Share more:** `src/overlay_look.h`, `src/fades.h`, `src/rules.*` (show, clock screen, mirrored screens, timers, file stamp),
    `Platform::HearsEsc()`. Built and tested on Windows and on a Mac again.
 2. **Done. App without effects:** `qt/main.cpp`, `platform_qt.*` (timers, sending, pointer speed), `session_qt.*`, tray, one instance, guard.
@@ -198,7 +204,8 @@ and Fedora have nothing else, and it is where we know least.
 4. **Done. KDE:** `desktop_layer.*`, `kwin.*` (script, screenshot, Esc), `qt/protocols/`. Independent of 3.
 5. **Done. Settings window:** `settings_qt.*`. Independent of 3 and 4.
 6. **Done. X11:** `desktop_x11.*`, `other_x11.*`. Independent of 3 to 5.
-7. **Packages** and CI, README. **Real desktops with real remotes:** a current GNOME, Plasma 6, X11. Only then a release.
+7. **Done. Packages** and CI, README. **Real desktops with real remotes:** GNOME 50 and Plasma 6.8 done, in virtual machines. Left: a real computer,
+   Bluetooth, X11. Only then a release.
 
 | File | What |
 |---|---|
@@ -213,7 +220,7 @@ and Fedora have nothing else, and it is where we know least.
 | `qt/desktop_layer.*`, `kwin.*`, `kwin_script.js`, `protocols/*.xml` | layer-shell; what only KWin has |
 | `qt/desktop_gnome.*`, `linux/gnome-extension/` | D-Bus side of the app; `extension.js`, `metadata.json` |
 | `qt/tray_qt.*`, `settings_qt.*`, `guard_linux.*` | tray, settings, after a crash |
-| `linux/freelight.desktop`, `cmake/packages.cmake` | installing |
+| `linux/freelight.desktop`, `cmake/packages.cmake`, `linux/package/`, `linux/package.sh` | installing, packages |
 | `tests/test_qt_*.cpp`, `tests/nested/*` | the app without a desktop; the desktops without a screen |
 
 ### Seen together
@@ -228,14 +235,15 @@ With Impress's presenter console both screens are full, so there is no clock of 
 
 ### Not tried yet
 
-- A real desktop, a graphics card, a real remote. So: how smooth it is, tearing without a compositor, the pointer speed on Wayland.
-- Plasma 6 and GNOME 45 and 47 to 51: only read. The most likely surprises: the round lens on GNOME 51, Esc from GNOME 47 on, whether our
-  window lies above the show in Plasma 6.
+- A real computer with a graphics card. So: how smooth it is, tearing without a compositor.
+- Bluetooth on Linux. Both remotes work over Bluetooth on Windows 11 and macOS 27.
+- X11 with a real remote. Plasma 6.0 to 6.7, GNOME 45, 47 and 49: only read. `kde.sh` does not run with Plasma 6: KWin 6.6 and 6.8 crash at
+  the start in our containers, with their virtual screen and without a graphics card; why was not looked into.
 - Real screen lockers, sleep and a second user while an effect is on (only with a played logind).
 - The clock on the screen of a laptop next to a presenter console.
 - PowerPoint in the browser, Google Slides and Okular: only their shortcuts are known.
 - labwc, Hyprland, COSMIC; the real Breeze style in the settings window; a screen reader.
-- The CI job as a whole at GitHub. Its steps ran in an Ubuntu 24.04 of its own with two cores, as root and with the rights Docker gives.
+- The CI jobs at GitHub. The steps of `linux-app`, `package` and `test-package` ran in fresh systems here, as root and with the rights Docker gives.
 
 ## macOS (branch `macos`)
 
@@ -244,7 +252,8 @@ A native app in `mac/` (AppKit, Core Animation), not the Qt front end. Build it 
 processors, macOS 12 or newer.
 
 **Tried on a MacBook with a Spotlight 2:** motion and keys of the remote, sending keys, both
-permissions, and the spotlight, which follows smoothly at 120 Hz above a full-screen PowerPoint show.
+permissions, and the spotlight, which follows smoothly at 120 Hz above a full-screen PowerPoint show. Later
+(macOS 27): the Spotlight 1, too, and both remotes over Bluetooth.
 
 **Written, and tested without a screen:**
 
@@ -278,7 +287,7 @@ the remote, so they go on working as without the app.
 **Not tried yet on a real screen:** whether the pointer really stays hidden over PowerPoint and Keynote,
 and is back after `kill -9`; the magnifier (no real picture was ever taken: how long it takes, whether
 our own effects stay out of it, its colours); the pen with fast strokes; the clock with two screens; the
-settings window over a full-screen show; starting at login; sleep; Bluetooth; the Spotlight 1;
+settings window over a full-screen show; starting at login; sleep;
 the new start after a hang; VoiceOver; macOS 12 to 26.
 
 **Not built:** the installer, and the diagnostics of the Windows app.

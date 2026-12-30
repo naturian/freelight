@@ -4,16 +4,16 @@
 
 *[English version](README.md)*
 
-Eine kleine, quelloffene App für Windows und macOS, die vollständig auf deinem Rechner läuft. Linux
-ist in Arbeit. Kein Konto, keine Datensammlung, keine Cloud: Sie geht nie ins Netz. Sie spricht über
-Logitechs HID++-Protokoll direkt mit dem Presenter. Jede Fassung ist eigens für ihr System geschrieben
-und bleibt deshalb klein: 0,7 MB unter Windows, 2 MB auf dem Mac.
+Eine kleine, quelloffene App für Windows, macOS und Linux, die vollständig auf deinem Rechner läuft.
+Kein Konto, keine Datensammlung, keine Cloud: Sie geht nie ins Netz. Sie spricht über Logitechs
+HID++-Protokoll direkt mit dem Presenter. Jede Fassung ist eigens für ihr System geschrieben und bleibt
+deshalb klein: 0,7 MB unter Windows, 2 MB auf dem Mac, ein Paket von 0,6 MB unter Linux.
 
 | System | Stand |
 |---|---|
 | **Windows 10 und 11** | Fertig, Version 1.2.0 |
 | **macOS ab 12**, Apple und Intel | Läuft, wird noch erprobt. Noch kein Download, [selbst bauen](README.md#building-from-source) |
-| **Linux**, X11, KDE und GNOME | Experimentell: vollständig, aber noch nicht mit echter Fernbedienung auf einem echten Desktop erprobt. Noch kein Download, siehe [Linux](linux/README.md) (englisch) |
+| **Linux**, GNOME, KDE Plasma und X11 | Läuft, wird noch erprobt: bisher in virtuellen Maschinen, noch nicht auf einem echten Rechner. [Pakete](#unter-linux-installieren) für Ubuntu, Debian und Fedora |
 
 Freelight ist aus [Limelight](https://github.com/raganapa/limelight) von
 **[raganapa](https://github.com/raganapa)** entstanden, der die Grundlage dieser App gebaut hat.
@@ -82,6 +82,32 @@ fehlt, steht unter **Einstellungen → Allgemein**:
   *Systemeinstellungen → Bedienungshilfen → Zeigersteuerung* die Option aus, die das integrierte Trackpad bei
   angeschlossener Maus ignoriert, oder sieh dir [mac/trackpad](mac/trackpad) an.
 
+## Unter Linux installieren
+
+Lade das Paket unter [Releases](../../releases) herunter. (Noch gibt es keine Veröffentlichung. Bis dahin
+liegt es bei jedem Lauf unter [Actions](../../actions), oder du baust es mit `linux/package.sh`.) Dann in dem
+Ordner, in dem es liegt:
+
+| System | Befehl |
+|---|---|
+| Ubuntu ab 24.04, Debian 13 | `sudo apt install ./freelight_*_amd64.deb` |
+| Fedora ab 44 | `sudo dnf install ./freelight-*.x86_64.rpm` |
+
+Das Paket bringt eine Regel mit: Wer am Rechner sitzt, darf die Presenter benutzen, und seine Programme dürfen
+Tasten und Klicks senden. Was das bedeutet, steht in [linux/README.md](linux/README.md#access-to-the-remotes)
+(englisch).
+
+| Desktop | Was geht |
+|---|---|
+| **GNOME** 45 bis 51, Wayland | Alles. **Melde dich einmal ab und wieder an**, öffne Freelight und klicke bei der Erweiterung auf „Einschalten“: Nur so lässt GNOME etwas über eine Präsentation zeichnen |
+| **KDE Plasma** 5.27 und 6, Wayland | Alles, sofort |
+| **X11**: Xfce, Cinnamon, MATE und andere | Alles. Esc beendet Effekt und Präsentation zugleich |
+| **Sway** und ähnliche | Die Tasten und die meisten Effekte. Keine Lupe, kein Esc, und den Timer startest du von Hand |
+
+Beende **Solaar**, **Projecteur** oder **logiops**, falls eines davon läuft. Sonst steuern mehrere Programme den
+Spotlight. `sudo apt remove freelight` oder `sudo dnf remove freelight` entfernt alles wieder, bis auf deine
+Einstellungen.
+
 ## Datenschutz
 
 Freelight enthält keinerlei Netzwerkfunktionen. Das System meldet ihm Tastendrücke und Klicks aller Geräte,
@@ -116,15 +142,16 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 - **Der Mauszeiger ist weg:** Freelight neu starten, dann ist er wieder da.
 - **Protokoll und Einstellungen:** unter Windows `%LOCALAPPDATA%\Freelight\freelight.log` und
   `%APPDATA%\Freelight\settings.ini`, auf dem Mac `~/Library/Logs/Freelight/freelight.log` und
-  `~/Library/Application Support/Freelight/settings.ini`.
+  `~/Library/Application Support/Freelight/settings.ini`, unter Linux `~/.local/state/freelight/freelight.log`
+  und `~/.config/freelight/settings.ini`.
 
 ## Was getestet ist
 
 | | Mit echten Geräten erprobt | Bisher nur automatisch getestet |
 |---|---|---|
-| **Windows 11** | Spotlight 1 und 2 am USB-Empfänger, mit PowerPoint: Effekte, Tasten, Halten und Bewegen, eigene Tasten, Zeigertempo, Vibration, Durchatmen, Uhr auf dem eigenen Bildschirm | Bluetooth, Akku-Alarm, die blinkende Uhr am Vortragsende |
-| **macOS 27** | Spotlight 2 am USB-Empfänger, mit PowerPoint: alle Tasten, Spotlight, Lupe, ausgeblendeter Mauszeiger, Zeigertempo | Spotlight 1, Bluetooth, Stift, Uhr mit zwei Bildschirmen, Start beim Anmelden, ältere macOS-Versionen |
-| **Linux** | Der Empfänger des Spotlight 2 wird gefunden und gelesen | Alles Übrige: mit gespielter Fernbedienung und LibreOffice Impress, in KWin 5.27, GNOME Shell 46 und Xorg ohne Bildschirm |
+| **Windows 11** | Spotlight 1 und 2 am USB-Empfänger, mit PowerPoint: Effekte, Tasten, Halten und Bewegen, eigene Tasten, Zeigertempo, Vibration, Durchatmen, Uhr auf dem eigenen Bildschirm. Beide auch über Bluetooth | Akku-Alarm, die blinkende Uhr am Vortragsende |
+| **macOS 27** | Spotlight 2 am USB-Empfänger, mit PowerPoint: alle Tasten, Spotlight, Lupe, ausgeblendeter Mauszeiger, Zeigertempo. Spotlight 1, und beide über Bluetooth | Stift, Uhr mit zwei Bildschirmen, Start beim Anmelden, ältere macOS-Versionen |
+| **Linux** | Spotlight 1 und 2 am USB-Empfänger, in virtuellen Maschinen mit Ubuntu 26.04 (GNOME 50) und Fedora 45 (Plasma 6.8): Blättern, Spotlight, Laserpunkt, Lupe, Stift, Zeigertempo, Einstellungen | Bluetooth, wie flüssig es auf einem echten Rechner läuft, X11, Uhr mit zwei Bildschirmen, andere Versionen von GNOME (46, 48 und 51 ohne Bildschirm) und Plasma (5.27 ohne Bildschirm) |
 
 Technische Einzelheiten und die Bauanleitung stehen in der [englischen Fassung](README.md).
 

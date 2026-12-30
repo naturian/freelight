@@ -4,16 +4,16 @@
 
 *[Deutsche Fassung](README.de.md)*
 
-A small, fully local, open-source app for Windows and macOS; Linux is in the works. No account, no
-telemetry, no cloud: it never goes online. It talks to the remote directly over Logitech's HID++
-protocol, and each version is written for its system, so it stays small: 0.7 MB on Windows, 2 MB on
-a Mac.
+A small, fully local, open-source app for Windows, macOS and Linux. No account, no telemetry, no
+cloud: it never goes online. It talks to the remote directly over Logitech's HID++ protocol, and each
+version is written for its system, so it stays small: 0.7 MB on Windows, 2 MB on a Mac, a package of
+0.6 MB on Linux.
 
 | System | State |
 |---|---|
 | **Windows 10 and 11** | Ready, version 1.2.0 |
 | **macOS 12 or later**, Apple and Intel | Works, still being tried out. No download yet, [build it yourself](#building-from-source) |
-| **Linux**, X11, KDE and GNOME | Experimental: complete, but not yet tried with a real remote on a real desktop. No download yet, see [Linux](linux/README.md) |
+| **Linux**, GNOME, KDE Plasma and X11 | Works, still being tried out: so far in virtual machines, not yet on a real computer. [Packages](#install-on-linux) for Ubuntu, Debian and Fedora |
 
 Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 **[raganapa](https://github.com/raganapa)**, who built the app this one stands on. See
@@ -82,6 +82,31 @@ folder and open it. It lives in the menu bar. macOS asks for up to three permiss
   *System Settings → Accessibility → Pointer Control → Ignore built-in trackpad when mouse or wireless
   trackpad is present*, or see [mac/trackpad](mac/trackpad).
 
+## Install on Linux
+
+Download the package from [Releases](../../releases). (There is no release yet: until then it is with
+every build under [Actions](../../actions), or make it with `linux/package.sh`.) Then, in the folder
+where it is:
+
+| System | Command |
+|---|---|
+| Ubuntu 24.04 or later, Debian 13 | `sudo apt install ./freelight_*_amd64.deb` |
+| Fedora 44 or later | `sudo dnf install ./freelight-*.x86_64.rpm` |
+
+It brings a rule that lets the person at the computer use the remotes, and lets that person's programs
+send keys and clicks. What that means is in [linux/README.md](linux/README.md#access-to-the-remotes).
+
+| Desktop | What works |
+|---|---|
+| **GNOME** 45 to 51, Wayland | Everything. **Log out and in again once**, open Freelight, and click "Switch on" for its extension: GNOME lets nothing else draw over a presentation |
+| **KDE Plasma** 5.27 and 6, Wayland | Everything, right away |
+| **X11**: Xfce, Cinnamon, MATE and others | Everything. Esc ends an effect and the show together |
+| **Sway** and others like it | The buttons and most effects. No magnifier, no Esc, and the timer has to be started by hand |
+
+Quit **Solaar**, **Projecteur** or **logiops** if one of them runs, they would also try to control the
+remote. `sudo apt remove freelight` or `sudo dnf remove freelight` takes everything away again, apart from
+your settings.
+
 ## Privacy
 
 Freelight has no network code at all. The system tells it about key presses and clicks of every
@@ -111,20 +136,21 @@ and **Settings → General → Factory settings** brings the defaults back.
   missing, *Settings → Help → Open diagnostics* tests every button and can look for a setup that
   makes the hard press work.
 - **"Looking for your Spotlight…":** press any button to wake the remote. Make sure its receiver
-  is plugged in, or that it is paired in the Windows Bluetooth settings.
+  is plugged in, or that it is paired in the Bluetooth settings of your system.
 - **Effects flicker or appear twice:** Logi Options+, Logitech Presentation or Limelight is still running.
 - **The pointer has disappeared:** start Freelight again, it restores the pointer.
 - **Log file and settings:** on Windows `%LOCALAPPDATA%\Freelight\freelight.log` and
   `%APPDATA%\Freelight\settings.ini`, on a Mac `~/Library/Logs/Freelight/freelight.log` and
-  `~/Library/Application Support/Freelight/settings.ini`.
+  `~/Library/Application Support/Freelight/settings.ini`, on Linux `~/.local/state/freelight/freelight.log`
+  and `~/.config/freelight/settings.ini`.
 
 ## State of testing
 
 | | Tried with real remotes | Only automatic tests so far |
 |---|---|---|
-| **Windows 11** | Spotlight 1 and 2 on their USB receivers, with PowerPoint: effects, buttons, hold and move, own keys, pointer speed, vibration, breathing, the clock on your own screen | Bluetooth, battery alarm, the blinking clock at the end of a talk |
-| **macOS 27** | Spotlight 2 on its USB receiver, with PowerPoint: all buttons, spotlight, magnifier, hidden pointer, pointer speed | Spotlight 1, Bluetooth, pen, the clock with two screens, start at login, older macOS versions |
-| **Linux** | The receiver of the Spotlight 2 is found and read | Everything else: with a played remote and LibreOffice Impress, in KWin 5.27, GNOME Shell 46 and Xorg without a screen |
+| **Windows 11** | Spotlight 1 and 2 on their USB receivers, with PowerPoint: effects, buttons, hold and move, own keys, pointer speed, vibration, breathing, the clock on your own screen. Both over Bluetooth, too | Battery alarm, the blinking clock at the end of a talk |
+| **macOS 27** | Spotlight 2 on its USB receiver, with PowerPoint: all buttons, spotlight, magnifier, hidden pointer, pointer speed. Spotlight 1, and both over Bluetooth | Pen, the clock with two screens, start at login, older macOS versions |
+| **Linux** | Spotlight 1 and 2 on their USB receivers, in virtual machines with Ubuntu 26.04 (GNOME 50) and Fedora 45 (Plasma 6.8): paging, spotlight, laser dot, magnifier, pen, pointer speed, settings window | Bluetooth, how smooth it is on a real computer, X11, the clock with two screens, other versions of GNOME (46, 48 and 51 without a screen) and Plasma (5.27 without a screen) |
 
 Reports are welcome.
 
@@ -147,10 +173,12 @@ Plain C++17 without other dependencies: Win32 on Windows, AppKit on a Mac.
   their permissions. Its key stays in `~/.freelight-signing` and never belongs in a repository.
 
 **Linux:** `cmake -B build && cmake --build build` makes `freelight` and `freelight-probe`, which shows
-whether your remote is found. What it needs: see [linux/README.md](linux/README.md).
+whether your remote is found, and `linux/package.sh` a package for the system it runs on. What they need:
+see [linux/README.md](linux/README.md).
 
 GitHub Actions builds every push and runs the tests on Windows and Linux, and on a Mac for changes to
-the Mac version. Releases get the Windows files attached.
+the Mac version. Each Linux package is installed, started and removed in five systems. Releases get the
+Windows files and the packages attached.
 
 | Test | What it covers |
 |---|---|

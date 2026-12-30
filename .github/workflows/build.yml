@@ -1,6 +1,6 @@
 name: build
 
-# Builds Freelight.exe and Freelight-Setup.exe on every push, tests them on Windows,
+# Builds Freelight.exe, Freelight-Setup.exe and the packages for Linux on every push, tests them,
 # and attaches them to a GitHub release:
 #   * automatically when you publish a release (Releases -> Draft a new release), or
 #   * for a release that already exists: Actions -> build -> Run workflow -> enter its tag.
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Attach the .exe files to this existing release (for example v1.1.0)"
+        description: "Attach the .exe files and the packages to this existing release (for example v1.1.0)"
         required: false
         default: ""
 
@@ -135,6 +135,76 @@ jobs:
             build/freelight
             pictures/
 
+  # The .deb and the .rpm, each on the oldest system it is for: it also runs on newer ones, not on older ones.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: deb, image: "ubuntu:24.04"}
+          - {kind: rpm, image: "fedora:44"}
+    container: ${{ matrix.image }}
+    steps:
+      - name: Libraries
+        run: |
+          if [ ${{ matrix.kind }} = deb ]; then
+            apt-get update -q
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates cmake make g++ pkg-config dpkg-dev file \
+              libxkbcommon-dev libxkbcommon-x11-dev libxcb-xinput-dev libwayland-dev libgl-dev qt6-base-dev lintian \
+              libx11-xcb-dev libxcb-present-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev
+          else
+            dnf install -y -q git cmake make gcc-c++ pkgconf-pkg-config rpm-build redhat-rpm-config rpmlint qt6-qtbase-devel wayland-devel \
+              libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel libX11-devel libXcomposite-devel libXdamage-devel libXext-devel \
+              libXfixes-devel libXi-devel libXrandr-devel libXrender-devel
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Build the package
+        run: bash linux/package.sh build-package 4
+
+      # One warning is known: the package closes no request in the bug tracker of Debian.
+      - name: What the distribution says to it
+        run: |
+          if [ ${{ matrix.kind }} = deb ]; then
+            lintian --allow-root --fail-on error,warning --suppress-tags initial-upload-closes-no-bugs build-package/packages/*.deb
+          else
+            rpmlint build-package/packages/*.rpm
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.kind }}
+          path: build-package/packages/
+
+  # Installs it in fresh systems, starts it on an X server without a screen and in the GNOME of that system, and removes it again.
+  test-package:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: deb, image: "ubuntu:24.04"}
+          - {kind: deb, image: "ubuntu:26.04"}
+          - {kind: deb, image: "debian:13"}
+          - {kind: rpm, image: "fedora:44"}
+          - {kind: rpm, image: "fedora:45"}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-${{ matrix.kind }}
+          path: package
+
+      - name: Install, start, remove
+        run: bash tests/nested/package.sh package/*.${{ matrix.kind }} gnome
+
   # Minutes on a Mac count ten times in a private repository, so only when it is about macOS.
   macos:
     if: github.ref == 'refs/heads/macos' || github.event_name == 'release'
@@ -226,3 +296,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: gh release upload "$TAG" Freelight-Setup.exe Freelight.exe --clobber --repo "$GITHUB_REPOSITORY"
+
+  attach-packages-to-release:
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    needs: [package, test-package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+
+      - name: Attach the .deb and the .rpm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release upload "$TAG" *.deb *.rpm --clobber --repo "$GITHUB_REPOSITORY"
