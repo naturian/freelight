@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generates res/freelight.ico (app), res/tray.ico (notification area) and res/icons/ (the menus of Linux).
+"""Generates res/freelight.ico (app), res/tray.ico (notification area) and res/icons/ (the menus of Linux)
+and store/Assets/ (the package for the Microsoft Store).
 
 Run from the repository root:  python3 tools/make_icons.py
 """
@@ -50,6 +51,29 @@ def save_ico(path, frames):
                    append_images=frames[1:])
 
 
+def store_tile(size: int, part: float) -> Image.Image:
+    """The icon in the middle of a transparent tile, filling this part of it."""
+    img = Image.new("RGBA", (size, size), LIGHT + (0,))
+    inner = round(size * part)
+    img.paste(app_icon(inner), ((size - inner) // 2,) * 2)
+    return img
+
+
+def store_icons(folder):
+    os.makedirs(folder, exist_ok=True)
+
+    def save(img, name):
+        img.save(os.path.join(folder, name + ".png"), optimize=True)
+
+    for scale in (100, 200, 400):
+        save(store_tile(44 * scale // 100, 0.8), f"Square44x44Logo.scale-{scale}")
+        save(store_tile(150 * scale // 100, 0.55), f"Square150x150Logo.scale-{scale}")
+        save(store_tile(50 * scale // 100, 0.9), f"StoreLogo.scale-{scale}")
+    for n in (16, 20, 24, 32, 48, 256):  # the taskbar and the Start menu, on dark and on light
+        for form in ("", "_altform-unplated", "_altform-lightunplated"):
+            save(app_icon(n), f"Square44x44Logo.targetsize-{n}{form}")
+
+
 def main():
     os.makedirs(RES, exist_ok=True)
     save_ico(os.path.join(RES, "freelight.ico"),
@@ -59,6 +83,7 @@ def main():
     os.makedirs(os.path.join(RES, "icons"), exist_ok=True)
     for n in (16, 22, 24, 32, 48, 64, 128, 256):
         app_icon(n).save(os.path.join(RES, "icons", f"freelight-{n}.png"), optimize=True)
+    store_icons(os.path.join(ROOT, "store", "Assets"))
     print("icons written to", RES)
 
 

@@ -15,6 +15,7 @@
 #include "platform_win.h"
 #include "presenter.h"
 #include "settings.h"
+#include "startup_win.h"
 #include "ui.h"
 
 namespace Gdiplus {
@@ -101,8 +102,8 @@ class App : public UiHost, public WinPlatform {
   double BreathMs() override { return engine_.BreathMs(); }
   void ToggleBreath() override { engine_.ToggleBreath(); }
   void ResetSettings(HWND owner) override;
-  bool Autostart() override { return AutostartEnabled(); }
-  void SetAutostartPref(bool on) override { SetAutostart(on); }
+  bool Autostart() override { return Packaged() ? StartupTaskEnabled() : AutostartEnabled(); }
+  void SetAutostartPref(bool on) override;
 
   // Platform, as far as it is about this window
   void StatusChanged() override { UpdateTray(); }
@@ -322,6 +323,12 @@ void App::OpenDiagnostics() {
   }
 }
 
+void App::SetAutostartPref(bool on) {
+  if (!Packaged()) return SetAutostart(on);
+  // Switched off in Windows, it can only be switched on there: show the place.
+  if (!SetStartupTask(on)) ShellExecuteW(hwnd_, L"open", L"ms-settings:startupapps", nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 void App::ResetSettings(HWND owner) {
   TASKDIALOGCONFIG c{};
   c.cbSize = sizeof c;
@@ -424,7 +431,7 @@ void App::ShowMenu() {
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING | MF_DEFAULT, ID_SETTINGS, Tr(L"Settings…", L"Einstellungen …"));
   AppendMenuW(m, MF_STRING, ID_DIAGNOSTICS, Tr(L"Diagnostics…", L"Diagnose …"));
-  AppendMenuW(m, MF_STRING | (AutostartEnabled() ? MF_CHECKED : 0), ID_AUTOSTART,
+  AppendMenuW(m, MF_STRING | (Autostart() ? MF_CHECKED : 0), ID_AUTOSTART,
               Tr(L"Start with Windows", L"Mit Windows starten"));
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, ID_QUIT, Tr(L"Quit Freelight", L"Freelight beenden"));
@@ -477,7 +484,7 @@ void App::OnCommand(UINT id) {
       OpenDiagnostics();
       break;
     case ID_AUTOSTART:
-      SetAutostart(!AutostartEnabled());
+      SetAutostartPref(!Autostart());
       RefreshSettingsWindow();
       break;
     case ID_QUIT:

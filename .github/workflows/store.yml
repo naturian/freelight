@@ -1,0 +1,82 @@
+name: store
+
+# The package for the Microsoft Store: builds it, installs it on Windows and tries it.
+# For the Store itself: Actions -> store -> Run workflow, with the three values from Partner Center
+# (Product management -> View app identity details). The package is then the artifact "store-package".
+
+on:
+  push:
+    branches: [microsoft-store]
+  workflow_dispatch:
+    inputs:
+      name:
+        description: "Package/Identity/Name"
+        default: ""
+      publisher:
+        description: "Package/Identity/Publisher (CN=...)"
+        default: ""
+      publisher_display_name:
+        description: "Package/Properties/PublisherDisplayName"
+        default: ""
+      version:
+        description: "Version, three numbers"
+        default: "1.0.0"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Windows cross-compiler
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix
+      - name: Build
+        run: |
+          bash build.sh
+          x86_64-w64-mingw32-g++-posix -std=c++17 -O1 -municode -DUNICODE -D_UNICODE tests/test_startup_task.cpp \
+            src/startup_win.cpp src/log.cpp -o build/test_startup_task.exe -static -lole32 -lshell32 -luser32 -luuid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: |
+            dist/Freelight.exe
+            build/test_startup_task.exe
+
+  package:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: exe
+
+      - name: Install, start, startup task, remove
+        shell: powershell
+        run: store\test.ps1 -Exe exe\dist\Freelight.exe -TaskTest exe\build\test_startup_task.exe -Report store-test
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-test
+          path: store-test/
+
+      - name: Package for the Store
+        if: inputs.name != ''
+        shell: powershell
+        env:
+          NAME: ${{ inputs.name }}
+          PUBLISHER: ${{ inputs.publisher }}
+          DISPLAY: ${{ inputs.publisher_display_name }}
+          VERSION: ${{ inputs.version }}
+        run: store\build.ps1 -Name $env:NAME -Publisher $env:PUBLISHER -PublisherDisplayName $env:DISPLAY -Version $env:VERSION -Exe exe\dist\Freelight.exe -Out store-package\Freelight.msix
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.name != ''
+        with:
+          name: store-package
+          path: store-package/

@@ -122,6 +122,6 @@ struct Settings {
 // First start: take over the settings of Limelight, which this app grew out of.
 void AdoptLimelightSettings();
 
-// Start-with-Windows lives in HKCU\...\Run, not in the ini.
+// Start-with-Windows lives in HKCU\...\Run, not in the ini. The app from the Microsoft Store has startup_win.h instead.
 bool AutostartEnabled();
 void SetAutostart(bool on);
