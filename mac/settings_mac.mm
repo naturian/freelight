@@ -18,7 +18,7 @@
 namespace {
 
 constexpr CGFloat kWidth = 740, kMargin = 20, kFooter = 34;
-constexpr CGFloat kLeftCol = 180, kGap = 14;
+constexpr CGFloat kLeftCol = 186, kGap = 14;  // text is a little wider on a screen that is not Retina
 constexpr CGFloat kPad = 14, kRow = 42;
 constexpr CGFloat kPopUp = 230, kSlider = 270, kValue = 72;
 
