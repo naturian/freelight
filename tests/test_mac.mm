@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// macOS: everything of the front end that can be decided without a screen, a remote or a
-// permission. Opens no window and sends nothing.
+// macOS: what of its front end can be decided without a screen, a remote or a permission (the rest is in
+// test_rules.cpp). Opens no window and sends nothing.
 #include <cstdio>
 
 #import <Foundation/Foundation.h>
@@ -78,134 +78,6 @@ void TestLayout() {
   CHECK(KeyLabel(b.code) == L"B" && KeyLabel(0x45) == L"+" && KeyLabel(0x24).empty() && KeyLabel(0x7A).empty());
   LayoutChanged();
   CHECK(FindLetter('B').code == b.code);
-}
-
-// The screen of a MacBook, and one beside it.
-const DisplayBox kLaptop = {0, 0, 1800, 1169, 38, true, true}, kBeamer = {1800, 0, 1920, 1080, 0, false, false};
-WindowBox Window(int pid, double x, double y, double w, double h, ShowApp app = ShowApp::Other) {
-  WindowBox b;
-  b.pid = pid, b.x = x, b.y = y, b.w = w, b.h = h, b.program = true, b.app = app;
-  return b;
-}
-WindowBox MenuBar(const DisplayBox& s) {
-  WindowBox b;
-  b.x = s.x, b.y = s.y, b.w = s.w, b.h = 39, b.layer = 24, b.menuBar = true;
-  return b;
-}
-
-void TestShows() {
-  printf("what counts as a show\n");
-  constexpr int PPT = 10, KEY = 11, PDF = 12;
-  const std::vector<DisplayBox> one = {kLaptop}, two = {kLaptop, kBeamer};
-  auto find = [](const std::vector<WindowBox>& w, const std::vector<DisplayBox>& d, int front) { return FindShow(w, d, front); };
-
-  ShowState s = find({}, one, 0);
-  CHECK(!s.open && !s.running && !s.inFront && s.screen == -1);
-  // PowerPoint being edited in a normal window, and one as large as it gets with the Dock hidden.
-  s = find({MenuBar(kLaptop), Window(PPT, 100, 80, 1200, 900, ShowApp::PowerPoint)}, one, PPT);
-  CHECK(!s.open && !s.running && s.screen == 0);
-  s = find({MenuBar(kLaptop), Window(PPT, 0, 39, 1800, 1130, ShowApp::PowerPoint)}, one, PPT);
-  CHECK(!s.open && !s.running);
-  // The show, below the camera and over everything.
-  s = find({Window(PPT, 0, 38, 1800, 1131, ShowApp::PowerPoint)}, one, PPT);
-  CHECK(s.open && s.running && s.inFront && s.screen == 0);
-  s = find({MenuBar(kLaptop), Window(KEY, 0, 0, 1800, 1169, ShowApp::Keynote)}, one, KEY);
-  CHECK(s.open && s.running && s.inFront);
-  // No camera on this screen: there the strip is no excuse.
-  s = find({Window(PPT, 1800, 30, 1920, 1050, ShowApp::PowerPoint)}, two, PPT);
-  CHECK(!s.open);
-  // Presenter view on the laptop, show on the projector, in either order.
-  const WindowBox view = Window(PPT, 0, 38, 1800, 1131, ShowApp::PowerPoint), show = Window(PPT, 1800, 0, 1920, 1080, ShowApp::PowerPoint);
-  CHECK(find({view, show}, two, PPT).screen == 1 && find({show, view}, two, PPT).screen == 1);
-  // The show goes on while another program is in front.
-  s = find({Window(PDF, 200, 200, 600, 500), show, MenuBar(kLaptop)}, two, PDF);
-  CHECK(s.open && s.running && !s.inFront && s.screen == 1);
-  // Any other program: only while it is in front.
-  const WindowBox pdf = Window(PDF, 1800, 0, 1920, 1080);
-  s = find({pdf}, two, PDF);
-  CHECK(!s.open && s.running && !s.inFront && s.screen == 1);
-  CHECK(!find({pdf}, two, PPT).running);
-  // ... but the audience may still be looking at it: no message, no question.
-  CHECK(find({pdf}, two, PPT).filled && find({show}, two, PDF).filled && !find({Window(PDF, 200, 200, 600, 500)}, two, PDF).filled);
-  // Neither the desktop, nor overlays, nor what cannot be seen.
-  WindowBox desktop = pdf, overlay = pdf, clear = pdf;
-  desktop.layer = -2147483603;
-  overlay.program = false;
-  clear.alpha = 0;
-  CHECK(!find({desktop, overlay, clear}, two, PDF).running && !find({desktop, overlay, clear}, two, PDF).filled);
-
-  // Our own settings window, however large, is none either. It only tells where the user is.
-  WindowBox own = pdf, ownOverlay = pdf;
-  own.own = ownOverlay.own = true;
-  ownOverlay.layer = 25;
-  CHECK(!find({own}, two, PDF).running && !find({own}, two, PDF).filled && find({own}, two, PDF).screen == 1);
-  CHECK(find({ownOverlay}, two, PDF).screen == -1);
-
-  CHECK(OnShow({show}, two, 2000, 500) && !OnShow({show}, two, 500, 500) && !OnShow({pdf}, two, 2000, 500));
-  double x = 4000, y = -20;
-  ClampToScreens(two, &x, &y);
-  CHECK(x == 3719 && y == 0);
-  x = 1790, y = 1100;
-  ClampToScreens(two, &x, &y);
-  CHECK(x == 1790 && y == 1100);
-  x = 1900, y = 1100;  // below the smaller one
-  ClampToScreens(two, &x, &y);
-  CHECK(x == 1900 && y == 1079);
-}
-
-void TestClockScreen() {
-  printf("the screen for the clock\n");
-  constexpr int PPT = 10, KEY = 11, PDF = 12;
-  const std::vector<DisplayBox> two = {kLaptop, kBeamer}, turned = {kBeamer, kLaptop};
-  const WindowBox view = Window(PPT, 0, 38, 1800, 1131, ShowApp::PowerPoint), show = Window(PPT, 1800, 0, 1920, 1080, ShowApp::PowerPoint);
-  const WindowBox slides = Window(KEY, 1800, 0, 1920, 1080, ShowApp::Keynote), pdf = Window(PDF, 1800, 0, 1920, 1080);
-  const WindowBox pdfHere = Window(PDF, 0, 0, 1800, 1169), edited = Window(PPT, 100, 80, 1200, 900, ShowApp::PowerPoint);
-  CHECK(ClockScreen({}, {}) == -1 && ClockScreen({view}, {kLaptop}) == -1);  // one screen: everybody sees it
-  CHECK(ClockScreen({MenuBar(kLaptop), edited}, two) == -1);                 // no show
-  CHECK(ClockScreen({view, show}, two) == 0 && ClockScreen({show, view}, two) == 0 && ClockScreen({show, view}, turned) == 1);
-  CHECK(ClockScreen({slides}, two) == 0 && ClockScreen({MenuBar(kLaptop), edited, show}, two) == 0);
-  CHECK(ClockScreen({pdfHere, show}, two) == 0);  // notes of another program over the whole laptop
-  CHECK(ClockScreen({view}, two) == -1);          // slides on the laptop, whoever looks at the other one
-  CHECK(ClockScreen({pdf}, two) == 0 && ClockScreen({pdfHere}, two) == -1 && ClockScreen({pdf, pdfHere}, two) == -1);
-  // The other screen is the main one, as at a desk: with both full the slides may be on the laptop.
-  DisplayBox lap = kLaptop, beam = kBeamer, desk = {-2560, 0, 2560, 1440, 0, false, false};
-  lap.main = false, beam.main = true;
-  CHECK(ClockScreen({view, show}, {lap, beam}) == -1 && ClockScreen({show}, {lap, beam}) == 0 && ClockScreen({view}, {lap, beam}) == -1);
-  // The laptop shows the same as the projector, and a third screen has the presenter view.
-  lap = kLaptop, lap.mirrored = true;
-  CHECK(ClockScreen({view, Window(PPT, -2560, 0, 2560, 1440, ShowApp::PowerPoint)}, {lap, desk}) == -1);
-  // Closed laptop, two screens: only when no show is on the one with the menu bar.
-  desk.main = true;
-  const WindowBox onDesk = Window(PPT, -2560, 0, 2560, 1440, ShowApp::PowerPoint);
-  CHECK(ClockScreen({show}, {desk, kBeamer}) == 0 && ClockScreen({onDesk, show}, {desk, kBeamer}) == -1 && ClockScreen({onDesk}, {desk, kBeamer}) == -1);
-  // Three: the laptop is free.
-  desk.main = false;
-  CHECK(ClockScreen({onDesk, show}, {kLaptop, kBeamer, desk}) == 0);
-  WindowBox own = pdf, overlay = pdf;
-  own.own = true, overlay.program = false;
-  CHECK(ClockScreen({own, overlay}, two) == -1);
-}
-
-void TestTimers() {
-  printf("timers\n");
-  TimerTable t;
-  TimerId id{};
-  CHECK(t.NextDue() < 0 && !t.TakeDue(1e9, &id));
-  t.Start(TIMER_HOLD, 180, 1000);
-  t.Start(TIMER_NAV, 20, 1000);
-  CHECK(t.NextDue() == 1020 && !t.TakeDue(1019.99, &id));
-  CHECK(t.TakeDue(1020, &id) && id == TIMER_NAV && t.NextDue() == 1040);
-  t.Start(TIMER_NAV, 20, 1035);  // starting again starts the period again
-  CHECK(t.NextDue() == 1055);
-  t.Stop(TIMER_NAV);
-  t.Start(TIMER_BREATH, 33, 1100);
-  // The Mac slept for an hour: once each, then as usual.
-  int hold = 0, breath = 0;
-  const double woke = 1100 + 3600000;
-  while (t.TakeDue(woke, &id)) (id == TIMER_HOLD ? hold : breath)++;
-  CHECK(hold == 1 && breath == 1 && t.NextDue() == woke + 33);
-  t.Start(TIMER_SAVE, 0, 0);
-  CHECK(t.TakeDue(5, &id) && id == TIMER_SAVE && !t.TakeDue(5, &id));
 }
 
 void TestPermissions() {
@@ -446,9 +318,6 @@ int main() {
     TestReports();
     TestKeys();
     TestLayout();
-    TestShows();
-    TestClockScreen();
-    TestTimers();
     TestPermissions();
     TestRounds();
     TestOthers();

@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <sys/resource.h>
 #include <time.h>
-#include "../../../mac/overlay_look.h"
+#include "../../../src/overlay_look.h"
 
 #include <X11/Xlib.h>
 #include <X11/Xlib-xcb.h>

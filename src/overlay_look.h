@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-// The pixels of the laser dot, the pen, the ink and the lens: the arithmetic of src/raster.cpp, which
-// itself needs Windows bitmaps. Change both together. (The tests compare them.)
+// The pixels of the laser dot, the pen, the ink and the lens, for macOS and Linux: the arithmetic of
+// raster.cpp, which itself needs Windows bitmaps. Change both together. (The tests on a Mac compare them.)
 // Everything is in premultiplied 0xAARRGGBB pixels, top row first. Only arithmetic, no system calls.
 #pragma once
-#include "../src/look.h"
+#include "look.h"
 
 inline uint32_t Premul(uint32_t rgb, int a) {
   if (a <= 0) return 0;

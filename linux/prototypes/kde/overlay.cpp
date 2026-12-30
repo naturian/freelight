@@ -12,7 +12,7 @@
 #include <memory>
 #include <thread>
 
-#include "mac/overlay_look.h"
+#include "src/overlay_look.h"
 
 #include "fake-input.h"
 #include "fractional-scale-v1.h"

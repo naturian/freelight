@@ -38,8 +38,7 @@ std::vector<DisplayBox> Displays() {
 // Whose windows count. Asking macOS takes a millisecond for each program, which would cost the circle a frame, so
 // it is remembered until that program starts, ends or comes to the front (it may only then get its icon in the Dock).
 struct Program {
-  bool regular = false;
-  ShowApp app = ShowApp::Other;
+  bool regular = false, shows = false;
 };
 Program ProgramOf(pid_t pid) {
   static std::map<pid_t, Program> known;
@@ -61,7 +60,8 @@ Program ProgramOf(pid_t pid) {
   Program p;
   if (NSRunningApplication* app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid]) {
     p.regular = app.activationPolicy == NSApplicationActivationPolicyRegular;
-    p.app = ShowAppOf(app.bundleIdentifier.UTF8String ?: "");
+    const ShowApp which = ShowAppOf(app.bundleIdentifier.UTF8String ?: "");
+    p.shows = which == ShowApp::PowerPoint || which == ShowApp::Keynote;
   }
   return known[pid] = p;
 }
@@ -88,7 +88,7 @@ std::vector<WindowBox> Windows() {
     } else {
       const Program p = ProgramOf(w.pid);
       w.program = p.regular;
-      w.app = p.app;
+      w.shows = p.shows;
     }
     out.push_back(w);
   }

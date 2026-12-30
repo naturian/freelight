@@ -9,7 +9,7 @@
 
 #include <memory>
 
-#include "overlay_look.h"
+#include "../src/overlay_look.h"
 
 struct ScreenBox {
   double x = 0, y = 0, w = 0, h = 0;  // in the common space of all screens

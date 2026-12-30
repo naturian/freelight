@@ -73,7 +73,7 @@ struct FakePlatform : Platform {
   bool hidden = false;
   int speed = -1;  // -1 = the user's own
   // What a desktop may not be able to do.
-  bool send = true, motion = true;
+  bool send = true, motion = true, esc = true;
   std::set<Effect> missing;
   std::string clock, clockAt;
   Settings look, saved;  // as last handed over
@@ -81,6 +81,7 @@ struct FakePlatform : Platform {
   bool CanSend() override { return send; }
   bool CanShow(Effect e) override { return !missing.count(e); }
   bool SeesMotion(Model) override { return motion; }
+  bool HearsEsc() override { return esc; }
 
   double Now() const override { return log.now; }
   int LocalMinutes() const override { return (10 * 60 + int(log.now / 60000) - 100) % 1440; }  // it is 10:00
@@ -943,6 +944,30 @@ void Breathing() {
   n.Yes("... for good, too", n.e.BreathMs() < 0);
 }
 
+// Esc is taken from the show on some desktops, so only while there is something to end; and where nobody
+// hears it, no message may promise anything.
+void WhatEscEnds() {
+  printf("when Esc is needed\n");
+  Desk d;
+  d.os.esc = false;
+  d.e.Latch(Effect::Laser);
+  d.Is("without Esc", "et", "Laser dot laser@0");
+  d.Yes("switched on: it stays", d.e.Stays());
+  d.e.OnKey(Source::Other, VK_ESCAPE, true);
+  d.Yes("ended", !d.e.Stays());
+  d.Buttons(S2, BTN_SOFT);
+  d.Yes("held: the button ends it", !d.e.Stays());
+  d.Buttons(S2, 0);
+  d.e.Prefs().freeze = true;
+  d.e.ApplySettings();
+  d.Buttons(S2, BTN_SOFT);
+  d.Wait(500);
+  d.Buttons(S2, 0);
+  d.Yes("left on after letting go: it stays", d.e.Stays());
+  d.e.AllReleased();
+  d.Yes("the PC falls asleep", !d.e.Stays());
+}
+
 void Pausing() {
   printf("pause\n");
   Desk d;
@@ -1428,6 +1453,7 @@ int main() {
   VibrationOff();
   Battery();
   Breathing();
+  WhatEscEnds();
   Pausing();
   SwitchedOn();
   Pointer();

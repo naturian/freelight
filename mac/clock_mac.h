@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The small clock on the presenter's own screen (src/timerwin.* on Windows): a panel above
 // everything that can be dragged, but never takes the keyboard. Which screen that is, decides
-// ClockScreen in rules_mac.h. Main thread only.
+// ClockScreen in src/rules.h. Main thread only.
 #pragma once
 #import <AppKit/AppKit.h>
 

@@ -4,7 +4,7 @@
 #include <memory>
 #include <utility>
 
-#include "fades.h"
+#include "../src/fades.h"
 #import "overlay_layers.h"
 #import "screen_picture.h"
 #import "ticker.h"

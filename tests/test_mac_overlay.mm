@@ -4,11 +4,13 @@
 // pointer is left alone.
 //   test_mac_overlay [folder]     also writes the pictures there as PNG
 //   test_mac_overlay --ticks      counts the refresh callbacks of the main screen for a moment
-#include "../mac/fades.h"
+#include "../src/fades.h"
 #import "../mac/overlay_layers.h"
 #import "../mac/overlay_mac.h"
 #import "../mac/screen_picture.h"
 #import "../mac/ticker.h"
+
+#include "windows_pixels.h"
 
 #import <Metal/Metal.h>
 #include <dlfcn.h>
@@ -180,34 +182,7 @@ static void Geometry() {
   CHECK(ScreenAt(s, 1700, 3000) == 2);
   CHECK(ScreenAt({}, 1, 1) == -1);
   CHECK(SnapToPixel(10.3, 1) == 10 && SnapToPixel(10.3, 2) == 10.5 && SnapToPixel(-10.3, 2) == -10.5);
-
-  // The fade of the Windows app: 90 ms in, 150 ms out, and back from wherever it is.
-  float a = 0;
-  for (int i = 0; i < 3; ++i) a = FadeStep(a, 1, 30);
-  CHECK(a > 0.999f);
-  a = FadeStep(a, 0, 75);
-  CHECK(std::fabs(a - 0.5f) < 0.001f && std::fabs(Smooth01(a) - 0.5f) < 0.001f);
-  CHECK(FadeStep(a, 1, 1000) == 1.f && FadeStep(a, 0, 1000) == 0.f && FadeStep(1, 1, 5) == 1.f);
 }
-
-// Alpha from the middle to the right, from where it stops being 0. Written by the Windows code of
-// version 1.2.0 (raster.cpp and overlay.cpp before look.h) with the default look.
-struct Profile {
-  bool rect;
-  double scale;
-  int from;
-  std::vector<int> a;
-};
-static const Profile kWindows[] = {
-    {false, 1, 166, {2,   5,   10,  15,  22,  30,  39,  49,  59,  70,  80,  91,  102,
-                     112, 123, 133, 143, 152, 160, 167, 172, 177, 180, 183, 183, 183}},
-    {false, 2, 331, {1,   2,   4,   5,   7,   10,  13,  16,  20,  23,  27,  31,  35,  40,  45,  50,  55,
-                     60,  65,  70,  75,  80,  85,  91,  97,  102, 107, 112, 117, 122, 127, 132, 137, 142,
-                     147, 151, 155, 159, 162, 166, 169, 172, 175, 177, 178, 180, 181, 182, 183, 183, 183}},
-    {true, 1, 265, {4, 12, 22, 35, 50, 65, 82, 100, 117, 132, 147, 160, 170, 178, 182, 183, 183}},
-    {true, 2, 528, {1,   2,   5,   9,   13,  18,  24,  30,  36,  43,  51,  58,  66,  75,  82,  91,  100,
-                    107, 116, 124, 131, 139, 146, 152, 158, 164, 169, 173, 177, 180, 181, 183, 183, 183}},
-};
 
 static void Dimming(const char* dir) {
   const OverlayParams look;
@@ -285,42 +260,6 @@ static void Dimming(const char* dir) {
   CHECK(Render(b, {d.Root()}).A(1270, 10) == 95 * 255 / 100);
 }
 
-// From the middle to the right, and the place on a 1280 x 800 screen with the pointer at (700, 420).
-// Written by raster.cpp and overlay.cpp of version 1.2.0 with the default look.
-struct WindowsDot {
-  bool pen;
-  int scale, side, left, top;
-  std::vector<uint32_t> px;
-};
-static const WindowsDot kDots[] = {
-    {false, 1, 94, 653, 333,
-     {0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFBFB5959, 0xFAFA2D2D, 0xFAFA2D2D,
-      0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF7F72D2D, 0x5F5F1111, 0x5B5B1010,
-      0x58581010, 0x54540F0F, 0x50500F0F, 0x4D4D0E0E, 0x49490D0D, 0x46460D0D, 0x42420C0C, 0x3F3F0B0B,
-      0x3C3C0B0B, 0x39390A0A, 0x36360A0A, 0x33330909, 0x30300909, 0x2D2D0808, 0x2A2A0808, 0x27270707,
-      0x24240707, 0x21210606, 0x1E1E0505, 0x1C1C0505, 0x19190404, 0x16160404, 0x13130303, 0x10100303,
-      0x0D0D0202, 0x0A0A0202, 0x07070101, 0x04040101, 0x01010000, 0x00000000, 0x00000000}},
-    {false, 2, 184, 1308, 668,
-     {0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1, 0xFFFFC1C1,
-      0xFFFFC1C1, 0xFFFFC1C1, 0xFDFD8A8A, 0xFAFA2D2D, 0xFAFA2D2D, 0xFAFA2D2D, 0xFAFA2D2D, 0xFAFA2D2D,
-      0xFAFA2D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D,
-      0xF9F92D2D, 0xF9F92D2D, 0xF9F92D2D, 0xF8F82D2D, 0x60601111, 0x5E5E1111, 0x5C5C1111, 0x5B5B1010,
-      0x59591010, 0x57571010, 0x55550F0F, 0x53530F0F, 0x51510F0F, 0x50500E0E, 0x4E4E0E0E, 0x4C4C0E0E,
-      0x4A4A0D0D, 0x48480D0D, 0x46460D0D, 0x45450C0C, 0x43430C0C, 0x41410C0C, 0x40400C0C, 0x3E3E0B0B,
-      0x3D3D0B0B, 0x3B3B0B0B, 0x3A3A0A0A, 0x38380A0A, 0x37370A0A, 0x35350A0A, 0x34340909, 0x32320909,
-      0x31310909, 0x30300909, 0x2E2E0808, 0x2D2D0808, 0x2B2B0808, 0x2A2A0808, 0x28280707, 0x27270707,
-      0x25250707, 0x24240606, 0x22220606, 0x21210606, 0x1F1F0606, 0x1E1E0505, 0x1C1C0505, 0x1B1B0505,
-      0x19190505, 0x18180404, 0x16160404, 0x15150404, 0x13130303, 0x12120303, 0x10100303, 0x0F0F0303,
-      0x0D0D0202, 0x0C0C0202, 0x0B0B0202, 0x09090202, 0x08080101, 0x06060101, 0x05050101, 0x03030101,
-      0x02020000, 0x00000000, 0x00000000, 0x00000000}},
-    {true, 1, 17, 692, 372,
-     {0xFEFE4237, 0xFEFE4237, 0xFEFE4237, 0xFEFE4237, 0xF4F49691, 0xEBEBEBEB, 0x46464646, 0x00000000,
-      0x00000000}},
-    {true, 2, 23, 1389, 749,
-     {0xFEFE4237, 0xFEFE4237, 0xFEFE4237, 0xFEFE4237, 0xFEFE4237, 0xFEFE4237, 0xFEFE4237, 0xF4F49691,
-      0xEBEBEBEB, 0x46464646, 0x00000000, 0x00000000}},
-};
-
 static void Dots(const char* dir) {
   for (const WindowsDot& w : kDots) {
     const ScreenBox b{0, 0, 1280, 800, double(w.scale)};
@@ -348,22 +287,6 @@ static void Dots(const char* dir) {
     Save(dir, name, Render(b, {d.Root()}, true));
   }
 }
-
-// Below and above the lens, where its picture ends: rim and shadow.
-struct WindowsLens {
-  int scale, side, left, top;
-  std::vector<int> below, above;
-};
-static const WindowsLens kLenses[] = {
-    {1, 382, 509, 189,
-     {255, 255, 255, 86, 86, 86, 80, 70, 60, 51, 43, 36, 29, 23, 18, 13, 9, 6, 3, 1, 0},
-     {255, 255, 255, 53, 45, 38, 31, 25, 19, 14, 10, 7, 4, 2, 0, 0, 0, 0, 0, 0, 0}},
-    {2, 758, 1021, 381,
-     {255, 255, 255, 255, 255, 86, 86, 86, 86, 86, 86, 82, 77, 72, 67, 62, 58, 54, 49, 45, 41, 38, 34, 31, 28,
-      25, 22, 19, 17, 14, 12, 10, 8, 7, 5, 4, 3, 2, 1},
-     {255, 255, 255, 255, 255, 56, 51, 47, 43, 40, 36, 32, 29, 26, 23, 20, 18, 15, 13, 11, 9, 8, 6, 5, 3, 2,
-      1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-};
 
 // A slide with fine lines, and an edge that shows what the lens does beyond the screen.
 static uint32_t SlidePixel(int x, int y, int s) {
@@ -626,33 +549,6 @@ static void Speed() {
   if (Gpu(b, {ink.Root()}, &p, &ms)) printf(", %.2f ms for the ink\n", ms);
 }
 
-// Asked for once, never lost, never shown on the wrong screen or after the end.
-static void Pictures() {
-  PictureWish w;
-  CHECK(w.Idle() && w.Want(0, 100) && !w.Want(0, 108) && !w.Has(0) && !w.Idle());
-  CHECK(w.Came(w.Number(), true) && w.Has(0) && !w.Has(1) && !w.Want(0, 200));
-  CHECK(!w.Came(w.Number(), true));  // twice
-  // The slide changes: the old picture stays until there is a new one.
-  w.Refresh();
-  CHECK(w.Has(0) && w.Want(0, 300) && w.Has(0) && !w.Want(0, 310));
-  w.Refresh();  // and once more while that one is being taken
-  CHECK(!w.Want(0, 320) && w.Came(w.Number(), true) && w.Has(0) && w.Want(0, 330));
-  // The pointer goes to the other screen; the picture of the first one comes too late.
-  const int old = w.Number();
-  CHECK(w.Want(1, 340) && !w.Has(1) && !w.Came(old, true) && w.Came(w.Number(), true) && w.Has(1) && !w.Has(0));
-  // The effect ends while a picture is on its way.
-  w.Refresh();
-  CHECK(w.Want(1, 400));
-  w.Forget();
-  CHECK(w.Idle() && !w.Came(w.Number(), true) && !w.Has(1));
-  // It did not work: not again in every frame, only once the slide has changed.
-  CHECK(w.Want(0, 500) && w.Came(w.Number(), false) && !w.Has(0) && !w.Want(0, 510) && !w.Want(0, 99999));
-  w.Refresh();
-  CHECK(w.Want(0, 520));
-  CHECK(!w.Want(0, 3000) && w.Want(0, 3600));  // that one got lost
-  CHECK(w.Want(1, 3610) && w.Came(w.Number(), false) && !w.Want(1, 3620) && w.Want(0, 3630));
-}
-
 static void Toasts(const char* dir) {
   const ScreenBox b{0, 0, 1280, 800, 2};
   DimLayers d;
@@ -702,101 +598,6 @@ static void Toasts(const char* dir) {
   const ScreenBox tiny{0, 0, 640, 480, 1};
   t.Set(endless, tiny);
   CHECK(CGRectGetMaxY(t.Root().frame) <= 480 && t.Root().frame.origin.x >= 0);
-}
-
-// Whatever happens, in the end nothing may be left on any screen.
-static void Endings() {
-  struct Run {
-    Fades f;
-    double now = 1000;
-    bool more = true;
-    explicit Run(size_t screens) { f.Reset(screens), f.Start(); }
-    int Frames(bool want, int at, int most, bool stalled = false) {  // until it says that all is gone
-      int n = 0;
-      for (more = true; more && n < most; ++n) now += 8, more = f.Frame(now, {.dim = want}, at, stalled);
-      return n;
-    }
-  };
-  {  // let go: gone after 150 ms
-    Run r(2);
-    r.Frames(true, 0, 30);
-    CHECK(r.more && r.f.Dim(0) == 1.f && r.f.Shown(0) && !r.f.Shown(1));
-    const int n = r.Frames(false, 0, 1000);
-    CHECK(!r.more && n >= 18 && n <= 20 && r.f.Dim(0) == 0.f && !r.f.Shown(0) && !r.f.Shown(1));
-  }
-  {  // the pointer goes to the other screen, then both end
-    Run r(2);
-    r.Frames(true, 0, 30);
-    r.Frames(true, 1, 5);
-    CHECK(r.f.Shown(0) && r.f.Shown(1));
-    r.Frames(true, 1, 30);
-    CHECK(!r.f.Shown(0) && r.f.Shown(1));
-    r.Frames(false, 1, 1000);
-    CHECK(!r.more && !r.f.Shown(1));
-  }
-  {  // the screen does not tick any more: at the next look by the timer
-    Run r(1);
-    r.f.ShowToast(0, 1100);
-    r.Frames(true, 0, 30);
-    r.now += 500;
-    CHECK(r.Frames(false, 0, 1000, true) == 1 && !r.more && !r.f.Shown(0));
-  }
-  {  // a slow frame may not skip the fade, nor stretch it
-    Run r(1);
-    r.now += 5000;
-    r.f.Frame(r.now, {.dim = true}, 0, false);
-    CHECK(r.f.Dim(0) > 0.1f && r.f.Dim(0) < 0.3f);
-  }
-  {  // the screens are others now: from the beginning
-    Run r(2);
-    r.f.ShowToast(1, 1e9);
-    r.Frames(true, 1, 30);
-    r.f.Reset(1);
-    CHECK(!r.f.Shown(0) && r.f.ToastOn() == -1);
-    CHECK(r.Frames(false, 0, 1000) == 1 && !r.more);
-  }
-  {  // a message: by itself, or ended
-    Run r(1);
-    r.f.ShowToast(0, r.now + 1100);
-    CHECK(r.f.Frame(r.now + 1, {}, 0, false) && r.f.Shown(0));
-    const int n = r.Frames(false, 0, 1000);
-    CHECK(!r.more && n * 8 > 1200 && n * 8 < 1300);
-    r.f.ShowToast(0, r.now + 1100);
-    r.Frames(false, 0, 30);
-    CHECK(r.more && r.f.Toast() == 1.f);
-    r.f.EndToast();
-    CHECK(r.Frames(false, 0, 1000) <= 20 && !r.more && !r.f.Shown(0));
-  }
-
-  // The others, one after the other as when the user switches between them.
-  Fades f;
-  f.Reset(2), f.Start();
-  double now = 1000;
-  auto run = [&](Fades::Want want, int at, int n) {
-    bool more = true;
-    while (n-- > 0 && more) now += 8, more = f.Frame(now, want, at, false);
-    return more;
-  };
-  CHECK(run({.dot = true}, 0, 30) && f.Dot() == 1.f && f.DotOn() == 0 && f.Shown(0) && !f.Shown(1));
-  CHECK(run({.dot = true}, 1, 1) && f.Dot() == 1.f && f.DotOn() == 1 && !f.Shown(0) && f.Shown(1));  // goes along
-  CHECK(run({.lens = true}, 0, 2) && f.DotOn() == 1 && f.Dot() < 1.f && f.LensOn() == 0 && f.Shown(0) && f.Shown(1));
-  CHECK(run({.lens = true}, 0, 30) && f.Dot() == 0.f && f.Lens() == 1.f && !f.Shown(1));
-  CHECK(!run({}, 1, 30) && f.Lens() == 0.f && !f.Shown(0) && !f.Shown(1));
-  CHECK(run({.dot = true}, 0, 30) && !run({}, -1, 30) && !f.Shown(0));  // all screens gone
-  CHECK(!run({}, 0, 30));
-  // Ink stays without any frames, on every screen where there is some, until it is cleared.
-  f.Inked(1);
-  CHECK(f.HasInk() && !run({}, 0, 30) && f.Ink() == 1.f && f.Shown(1) && !f.Shown(0));
-  CHECK(run({.dim = true}, 0, 30) && f.Shown(1) && !run({}, 0, 30) && f.Shown(1));
-  f.ClearInk();
-  CHECK(f.HasInk() && f.Clearing() && run({}, 0, 5) && f.Ink() < 1.f && f.Shown(1));
-  CHECK(!run({}, 0, 30) && !f.HasInk() && !f.Clearing() && !f.Shown(1));
-  f.Inked(0), f.ClearInk(), run({}, 0, 5), f.Inked(1);  // drawn on while it fades
-  CHECK(f.Ink() == 1.f && !f.Clearing() && !run({}, 0, 30) && f.Shown(0) && f.Shown(1));
-  f.ClearInk();
-  CHECK(!f.Frame(now += 8, {}, 0, true) && !f.Shown(0) && !f.Shown(1));  // the screen does not tick
-  f.ClearInk();
-  CHECK(!f.Clearing() && !f.HasInk());
 }
 
 // Without an application the overlay stays off, and nothing in it may fall over that.
@@ -1058,8 +859,6 @@ int main(int argc, char** argv) {
     Lens(dir);
     Ink(dir);
     Toasts(dir);
-    Endings();
-    Pictures();
     Speed();
     NoApp();
     Flow();  // makes the application, so last

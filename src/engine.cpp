@@ -293,7 +293,7 @@ void Engine::Latch(Effect e) {
   frozen_ = Effect::None;
   latched_ = (latched_ == e) ? Effect::None : e;
   if (latched_ != Effect::None)
-    os_.Toast(std::wstring(EffectName(latched_)) + Tr(L"  —  Esc to stop", L"  –  Esc beendet"));
+    os_.Toast(std::wstring(EffectName(latched_)) + (os_.HearsEsc() ? Tr(L"  —  Esc to stop", L"  –  Esc beendet") : L""));
   UpdateEffect();
 }
 

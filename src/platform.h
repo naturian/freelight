@@ -46,6 +46,7 @@ class Platform {
   virtual bool CanSend() { return true; }          // keys and clicks; when it changes, ApplySettings
   virtual bool CanShow(Effect) { return true; }
   virtual bool SeesMotion(Model) { return true; }  // the pointer reports of that remote
+  virtual bool HearsEsc() { return true; }         // Esc on any keyboard. Else no message may promise that it ends an effect
 
   // Time. The timers work like those of a window: they go off every ms milliseconds until they
   // are stopped, and starting one again starts its period again. They may be late, but never early

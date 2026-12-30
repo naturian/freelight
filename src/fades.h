@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // What every frame of the overlay decides, apart from the windows: how visible everything is and on
 // which screen, which windows show, and when it is all over; and when the magnifier needs a new
-// picture. Plain C++, so that tests/test_mac_overlay.mm can check that nothing ever stays on the
-// screen.
+// picture. For macOS and Linux; plain C++, so that tests/test_mac_overlay.mm and tests/test_rules.cpp can
+// check that nothing ever stays on the screen.
 #pragma once
-#include "../src/look.h"
+#include "look.h"
 
 class Fades {
  public:

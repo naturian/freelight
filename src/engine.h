@@ -47,6 +47,8 @@ class Engine {
   void TogglePause();
   void Latch(Effect e);  // switches an effect on or off
   Effect Latched() const { return latched_; }
+  // An effect is on that no button holds: now Esc has to end it.
+  bool Stays() const { return latched_ != Effect::None || frozen_ != Effect::None; }
   void Preview(Effect e) {
     previewEffect_ = e;
     UpdateEffect();
