@@ -993,7 +993,6 @@ struct Overlay::Impl {
     if (now - lastBusy > 60000) {
       tiles.clear();
       lens.img.Destroy();
-      live.Stop();
       lensCache.frame.Destroy();
       lensCache.mask.clear();
       lensCache.L = lensCache.R = 0;
@@ -1025,6 +1024,9 @@ struct Overlay::Impl {
       } else {
         if (wasBusy) LogStats();
         wasBusy = false;
+        // Ahead of time: Windows takes a while for it, which would delay the first lens.
+        if (P.live && !live.Running() && !RunningOnWine()) live.Start();
+        if (!P.live) live.Stop();
         bool inkVisible = false;
         for (auto& k : inks)
           if (k && k->visible) inkVisible = true;
