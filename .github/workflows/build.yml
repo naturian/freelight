@@ -1,7 +1,7 @@
 name: build
 
 # Builds Freelight.exe, Freelight-Setup.exe and the packages for Linux on every push, tests them,
-# and attaches them to a GitHub release:
+# and attaches them to a GitHub release (the packages to one with "linux" in its tag, the .exe files to any other):
 #   * automatically when you publish a release (Releases -> Draft a new release), or
 #   * for a release that already exists: Actions -> build -> Run workflow -> enter its tag.
 
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Attach the .exe files and the packages to this existing release (for example v1.1.0)"
+        description: "Attach the files to this existing release (for example v1.2.2, or v1.2.2-mac-linux for the packages)"
         required: false
         default: ""
 
@@ -283,7 +283,7 @@ jobs:
           if (-not ($log -match 'overlay: \d+ frames')) { Write-Error 'no frames were rendered'; exit 1 }
 
   attach-to-release:
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    if: (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) && !contains(github.event.release.tag_name || inputs.tag, 'linux')
     needs: [build, test-on-windows]
     runs-on: ubuntu-latest
     steps:
@@ -298,7 +298,7 @@ jobs:
         run: gh release upload "$TAG" Freelight-Setup.exe Freelight.exe --clobber --repo "$GITHUB_REPOSITORY"
 
   attach-packages-to-release:
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    if: (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) && contains(github.event.release.tag_name || inputs.tag, 'linux')
     needs: [package, test-package]
     runs-on: ubuntu-latest
     steps:
