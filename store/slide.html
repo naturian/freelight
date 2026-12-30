@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>Slide</title>
+<style>
+body{margin:0;height:100vh;background:#f5f7fb;font-family:"Segoe UI",sans-serif;color:#1d2433;overflow:hidden}
+h1{position:absolute;left:7vw;top:6vh;margin:0;font-size:3.6vw;font-weight:600}
+svg{position:absolute;left:7vw;top:22vh;width:52vw;height:66vh}
+ul{position:absolute;left:64vw;top:27vh;margin:0;padding:0;list-style:none;font-size:1.9vw;line-height:1.35}
+li{margin-bottom:5vh}b{display:block;font-size:2.6vw}
+</style>
+<h1 id="t"></h1>
+<svg viewBox="0 0 1000 720" font-family="Segoe UI" font-size="30" text-anchor="middle" fill="#1d2433">
+<g id="b"></g><path d="M0 650H1000" stroke="#1d2433" stroke-width="4"/></svg>
+<ul id="l"></ul>
+<script>
+const de=location.hash=='#de',$=i=>document.getElementById(i)
+$('t').textContent=de?'Besucher im Stadtmuseum':'Visitors to the city museum'
+$('b').innerHTML=[['2022',210,'#4a86e8'],['2023',330,'#2fa36b'],['2024',290,'#f2b01e'],['2025',560,'#e8453c'],['2026',470,'#7a4bc9']]
+ .map(([y,h,c],i)=>`<rect x="${30+i*195}" y="${650-h}" width="150" height="${h}" fill="${c}"/><text x="${105+i*195}" y="${635-h}">${h*100}</text><text x="${105+i*195}" y="700">${y}</text>`).join('').replace(/(\d\d)000</g,(m,a)=>a+(de?'.':',')+'000<')
+$('l').innerHTML=(de?[['2025','Neue Halle eröffnet'],['Schulklassen','kommen doppelt so oft'],['Sonntags','ist der Eintritt frei']]:[['2025','New hall opened'],['School classes','come twice as often'],['On Sundays','admission is free']]).map(([a,b])=>`<li><b>${a}</b>${b}`).join('')
+</script>

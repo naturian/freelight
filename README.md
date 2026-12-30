@@ -120,7 +120,7 @@ your settings.
 Freelight has no network code at all. The system tells it about key presses and clicks of every
 device, because a drawing has to go away when you turn the slide with the keyboard, and Esc ends an
 effect. It never blocks, stores or logs what other devices type. The magnifier's picture of the screen
-stays in memory.
+stays in memory. The whole [privacy policy](PRIVACY.md).
 
 ## What the buttons do
 
@@ -150,7 +150,8 @@ and **Settings → General → Factory settings** brings the defaults back.
 - **Effects flicker or appear twice:** Logi Options+, Logitech Presentation or Limelight is still running.
 - **The pointer has disappeared:** start Freelight again, it restores the pointer.
 - **Log file and settings:** on Windows `%LOCALAPPDATA%\Freelight\freelight.log` and
-  `%APPDATA%\Freelight\settings.ini`, on a Mac `~/Library/Logs/Freelight/freelight.log` and
+  `%APPDATA%\Freelight\settings.ini` (from the Microsoft Store: in
+  `%LOCALAPPDATA%\Packages`, in the folder of Freelight, under `LocalCache`), on a Mac `~/Library/Logs/Freelight/freelight.log` and
   `~/Library/Application Support/Freelight/settings.ini`, on Linux `~/.local/state/freelight/freelight.log`
   and `~/.config/freelight/settings.ini`.
 

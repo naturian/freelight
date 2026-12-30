@@ -44,6 +44,25 @@ jobs:
             dist/Freelight.exe
             build/test_startup_task.exe
 
+  pictures:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: exe
+      - name: Effects
+        shell: powershell
+        run: store\pictures.ps1 -Exe exe\dist\Freelight.exe -Out store-pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-pictures
+          path: store-pictures/
+
   package:
     needs: build
     runs-on: windows-latest
