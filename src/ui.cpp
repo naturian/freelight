@@ -753,6 +753,9 @@ bool Interactive(const Widget& w) {  // reachable with the keyboard
 }
 
 bool Animations() {
+#ifdef FREELIGHT_UI_PREVIEW  // to try it without changing Windows
+  if (GetEnvironmentVariableW(L"FREELIGHT_STILL", nullptr, 0)) return false;
+#endif
   BOOL on = TRUE;
   SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
   return on != FALSE;

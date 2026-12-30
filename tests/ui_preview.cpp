@@ -213,7 +213,10 @@ static void TestInput(FakeHost& host) {
     SendMessageW(h, WM_TIMER, 2, 0);
   };
   move(350, 380);  // the squarelight tile of the hard press
-  CHECK(!UiPreviewShown());  // not at once
+  BOOL moves = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+  if (GetEnvironmentVariableW(L"FREELIGHT_STILL", nullptr, 0)) moves = FALSE;
+  CHECK(moves ? !UiPreviewShown() : UiPreviewShown().press == demo::kHard);  // not at once, unless Windows has no animations
   wait(150);
   CHECK(UiPreviewShown().press == demo::kHard && UiPreviewShown().effect == Effect::Squarelight);
   move(250, 344);  // its heading: what is set now
@@ -667,6 +670,10 @@ static void SaveTimers(const std::wstring& file) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+  // On a desktop of its own: no key typed meanwhile gets into the test, and the test takes the focus from nobody.
+  const std::wstring desk = L"FreelightTest" + std::to_wstring(GetCurrentProcessId());
+  if (HDESK d = CreateDesktopW(desk.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr); !d || !SetThreadDesktop(d))
+    printf("(no desktop of its own: %lu)\n", GetLastError());
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   const std::wstring dir = argc > 1 ? argv[1] : L".";
   ULONG_PTR tok;
