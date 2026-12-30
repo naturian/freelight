@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <utility>
 
 #include "../src/talk.h"
@@ -67,14 +68,16 @@ void Tick(QPainter& p, QPointF m, double r, const QColor& fill, const QColor& ma
   Stroke(p, Lines({{m.x() - r * 0.45, m.y() + r * 0.02}, {m.x() - r * 0.1, m.y() + r * 0.38}, {m.x() + r * 0.48, m.y() - r * 0.34}}), mark, r * 0.28);
 }
 
-// The same small pictures as on Windows, 48 x 30.
-void DrawEffect(QPainter& p, Effect e, bool dark, uint32_t laser, uint32_t pen) {
-  const QColor paper = Rgb(dark ? 0xC9CED6 : 0xDFE5EC), ink = Rgb(dark ? 0x7C8592 : 0x98A3B1), night = Rgb(dark ? 0x101215 : 0x353B44);
-  const QRectF r(0, 0, 48, 30);
-  const double cx = 24, cy = 15;
+// The same small pictures as on Windows, 48 x 30 (or a little less high).
+void DrawEffect(QPainter& p, Effect e, bool dark, uint32_t laser, uint32_t pen, double high = 30) {
+  // What is drawn has to stand out: a white pen on dark, a black one on light.
+  const bool onDark = e == Effect::Laser ? demo::OnDark(laser, dark) : e == Effect::Draw ? demo::OnDark(pen, dark) : dark;
+  const QColor paper = Rgb(onDark ? demo::kDarkPaper : demo::kLightPaper), ink = Rgb(onDark ? 0x8E9AA9 : 0x98A3B1), night = Rgb(dark ? 0x101215 : 0x353B44);
+  const QRectF r(0, 0, 48, high);
+  const double cx = 24, cy = high / 2;
   if (e == Effect::None) {
     Frame(p, r.adjusted(0.75, 0.75, -0.75, -0.75), 4, ink, 1.5);
-    return Stroke(p, Lines({{15, 23}, {33, 7}}), ink, 1.5);
+    return Stroke(p, Lines({{15, high - 7}, {33, 7}}), ink, 1.5);
   }
   Fill(p, r, 4, e == Effect::Spotlight || e == Effect::Squarelight ? night : paper);
   if (e == Effect::Magnifier || e == Effect::Laser)
@@ -84,10 +87,10 @@ void DrawEffect(QPainter& p, Effect e, bool dark, uint32_t laser, uint32_t pen) 
   } else if (e == Effect::Squarelight) {
     Fill(p, {cx - 14, cy - 8, 28, 16}, 2, Qt::white);
   } else if (e == Effect::Magnifier) {
-    Dot(p, {cx + 6, cy}, 11, Qt::white);
+    Dot(p, {cx + 6, cy}, 11, Rgb(dark ? 0x20262D : 0xFFFFFF));
     Fill(p, {cx, cy - 5, 12, 4}, 2, ink);
     Fill(p, {cx, cy + 2, 9, 4}, 2, ink);
-    Circle(p, {cx + 6, cy}, 11, night, 2);
+    Circle(p, {cx + 6, cy}, 11, dark ? Rgb(0xE6EBF1) : night, 2);
   } else if (e == Effect::Laser) {
     Dot(p, {cx + 9, cy}, 8, Rgb(laser, 0.33));
     Dot(p, {cx + 9, cy}, 4, Rgb(laser));
@@ -96,6 +99,68 @@ void DrawEffect(QPainter& p, Effect e, bool dark, uint32_t laser, uint32_t pen) 
     q.cubicTo(18, -4, 28, 38, 40, 9);
     Stroke(p, q, Rgb(pen), 2.5);
   }
+}
+
+// The small screen of a demo, with round corners. Text in the font of the painter.
+void DrawScreen(QPainter& p, const std::vector<demo::Shape>& shapes, const QRectF& r, double rad, const Tint& t) {
+  using demo::Shape;
+  p.save();
+  QPainterPath edge;
+  edge.addRoundedRect(r, rad, rad);
+  p.setClipPath(edge, Qt::IntersectClip);
+  p.translate(r.topLeft());
+  p.scale(r.width() / demo::kW, r.height() / demo::kH);
+  int inside = 0;
+  for (const Shape& s : shapes) {
+    const QRectF b(s.x, s.y, s.w, s.h);
+    const QColor c = Rgb(s.rgb, qBound(0.f, s.a, 1.f));
+    QPainterPath path;
+    switch (s.kind) {
+      case Shape::Box:
+      case Shape::Oval:
+        if (s.kind == Shape::Oval) path.addEllipse(b);
+        else path.addRoundedRect(b, s.r, s.r);
+        if (s.stroke > 0) Stroke(p, path, c, s.stroke);
+        else p.fillPath(path, c);
+        break;
+      case Shape::Line:
+      case Shape::Area:
+        for (const demo::Point& q : s.pts) path.elementCount() ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y);
+        if (s.kind == Shape::Line) Stroke(p, path, c, s.stroke);
+        else p.fillPath(path, c);
+        break;
+      case Shape::Text: {
+        QFont f = p.font();
+        const double size = double(s.size) * 72 / p.device()->logicalDpiY();  // in pixels it could only be a whole number
+        f.setPointSizeF(size);
+        f.setWeight(s.bold ? QFont::DemiBold : QFont::Normal);
+        const double w = QFontMetricsF(f, p.device()).horizontalAdvance(Qs(s.text)), room = b.width() - 3;
+        if (w > room && room > 20) f.setPointSizeF(size * room / w);  // some fonts are wide
+        p.save();
+        p.setFont(f);
+        p.setPen(c);
+        p.drawText(b, Qt::AlignCenter | Qt::TextSingleLine | Qt::TextDontClip, Qs(s.text));
+        p.restore();
+        break;
+      }
+      case Shape::Dim:
+        path.addRect(-1, -1, demo::kW + 2, demo::kH + 2);
+        path.addRoundedRect(b, s.r, s.r);
+        p.fillPath(path, c);  // what is inside both stays free
+        break;
+      case Shape::Clip:
+        p.save(), ++inside;
+        path.addEllipse(b);
+        p.setClipPath(path, Qt::IntersectClip);
+        break;
+      case Shape::Unclip:
+        if (inside) p.restore(), --inside;
+        break;
+    }
+  }
+  while (inside--) p.restore();
+  p.restore();
+  Frame(p, r.adjusted(0.5, 0.5, -0.5, -0.5), rad - 0.5, With(t.text, 0.3), 1);
 }
 
 // A sign for each page, 24 x 24. Icon themes have none that say "remote" or "spotlight".
@@ -246,6 +311,26 @@ void SignView::Set(Sign s) {
 void SignView::paintEvent(QPaintEvent*) {
   Canvas p(this);
   DrawSign(p, QRectF(0, (height() - width()) / 2., width(), width()), sign_, Tint(this));
+}
+
+void DrawPicture(QPainter& p, const QRectF& r, const demo::What& w, const Settings& s, const Tint& t) {
+  const std::vector<demo::Shape> shapes = demo::Picture(w, s, t.dark);
+  if (!shapes.empty()) return DrawScreen(p, shapes, r, r.width() / 12, t);
+  p.save();
+  p.translate(r.topLeft());
+  p.scale(r.width() / 48, r.width() / 48);
+  DrawEffect(p, demo::Held(w), t.dark, s.laserColor, s.penColor, 48 * r.height() / r.width());
+  p.restore();
+}
+PictureView::PictureView(const Settings& s) : s_(s) { setFixedSize(qRound(48 * Zoom(this)), qRound(27 * Zoom(this))); }
+void PictureView::Set(const demo::What& w) {
+  what_ = w;  // the colours of an effect may be others now
+  update();
+}
+void PictureView::paintEvent(QPaintEvent*) {
+  Canvas p(this);
+  if (!isEnabled()) p.setOpacity(0.43);
+  DrawPicture(p, rect(), what_, s_, Tint(this));
 }
 
 void Card::paintEvent(QPaintEvent*) {
@@ -446,6 +531,7 @@ void Slider::mousePressEvent(QMouseEvent* e) {
 void Slider::wheelEvent(QWheelEvent* e) { e->ignore(); }
 
 void Menu::showPopup() {
+  if (!open_) Pictures(true);
   QComboBox::showPopup();
   QWidget* list = view()->window();
   if (open_ || !list->isVisible()) return;
@@ -456,13 +542,85 @@ void Menu::showPopup() {
 bool Menu::eventFilter(QObject* o, QEvent* e) {
   if (open_ && e->type() == QEvent::Hide) {
     open_ = false;
+    Pictures(false);
     if (open) open(false);
   }
   return QComboBox::eventFilter(o, e);
 }
+void Menu::initStyleOption(QStyleOptionComboBox* o) const {
+  QComboBox::initStyleOption(o);
+  o->currentIcon = {};  // it stands beside the list
+}
+// The chosen one has a frame and a tick, as not every style marks it.
+void Menu::Pictures(bool on) {
+  if (!picture) return;
+  const Tint t(this);
+  const double k = Zoom(this), dpr = devicePixelRatioF();
+  const QSize size(Ceil(45 * k), Ceil(25 * k));
+  const QColor back = palette().color(QPalette::Active, QPalette::Base);
+  int wide = 0;
+  if (on) setIconSize(size);
+  for (int i = 0; i < count(); ++i) {
+    if (!itemData(i).isValid()) continue;  // a line
+    wide = qMax(wide, fontMetrics().horizontalAdvance(itemText(i)));
+    QIcon icon;
+    if (on) {
+      QPixmap pic((QSizeF(size) * dpr).toSize());
+      pic.setDevicePixelRatio(dpr);
+      pic.fill(Qt::transparent);
+      QPainter p(&pic);
+      p.setRenderHint(QPainter::Antialiasing);
+      p.setFont(font());
+      const QRectF r(2 * k, 2 * k, 36 * k, 20.25 * k);
+      Fill(p, r, 3 * k, back);  // "nothing" is only an outline
+      picture(p, r, i);
+      if (i == currentIndex()) {
+        const QPointF m(r.right() - 0.5 * k, r.bottom() - 4 * k);
+        Frame(p, r.adjusted(-k, -k, k, k), 4 * k, t.accent, 2 * k);
+        Dot(p, m, 6.7 * k, t.onAccent);  // the list may have the colour of the tick there
+        Tick(p, m, 5.5 * k, t.accent, t.onAccent);
+      }
+      p.end();
+      for (const auto mode : {QIcon::Normal, QIcon::Selected}) icon.addPixmap(pic, mode);  // else some styles tint it
+    }
+    setItemIcon(i, icon);
+  }
+  if (on) view()->setMinimumWidth(wide + size.width() + Ceil(30 * k));
+}
 void Menu::wheelEvent(QWheelEvent* e) { e->ignore(); }
 
 // ---------------------------------------------------------------- remote
+namespace {
+constexpr double kBelow = 246, kEdge = 14, kTitle = 23;  // the remote ends there; beside and above the small screen
+
+// The most room the sentence below the small screen needs, whatever is chosen.
+int SaysHigh(const QFont& font, int wide) {
+  static QString known;
+  static int high = 0;
+  const QString key = font.toString() + QString("|%1|%2").arg(wide).arg(g_german);
+  if (known == key) return high;
+  std::set<std::wstring> all;
+  Settings s;
+  for (s.ownScreen = 0; s.ownScreen < 2; ++s.ownScreen)
+    for (demo::What w{SPOTLIGHT_2, 0}; w.press <= demo::kLaserHold; ++w.press)
+      for (int i = 0; i < int(KeyAction::Count); ++i) {
+        w.action = KeyAction(i);
+        w.effect = Effect(i % int(Effect::Count));
+        for (const int chord : {0, CHORD_CTRL | CHORD_ALT | CHORD_SHIFT | VK_MEDIA_PREV_TRACK})
+          w.chord = uint16_t(chord), all.insert(demo::Says(w, s));
+      }
+  high = 0;
+  for (const std::wstring& t : all) high = qMax(high, QFontMetrics(font).boundingRect(QRect(0, 0, wide, 9999), Qt::TextWordWrap, Qs(t)).height());
+  known = key;
+  return high;
+}
+QString Hint() {
+  return Tr("Press a button on the remote or point at an action to see here what it does.",
+            "Drück eine Taste am Spotlight oder zeig auf eine Aktion, dann siehst du hier, was passiert.");
+}
+QString Gone() { return Tr("Not connected. Press a button on the remote.", "Nicht verbunden. Drück eine Taste am Spotlight."); }
+}  // namespace
+
 RemoteView::RemoteView(QtUiHost* host, Model model, int key) : host_(host), model_(model), key_(key) {
   setMouseTracking(true);
   Look();
@@ -479,58 +637,108 @@ std::vector<QRectF> RemoteView::Keys() const {
   if (model_ == SPOTLIGHT_1) return {round(25, 31, 23), round(25, 100, 23), round(25, 65.5, 39)};
   return {round(27, 39, 49), round(13.8, 78.5, 23), round(40.2, 78.5, 23), QRectF(b.x() + 51, b.y() + 26, 7, 27)};
 }
-int RemoteView::KeyAt(QPointF p) const {
+int RemoteView::PartAt(QPointF p) const {
   p /= Zoom(this);
   const std::vector<QRectF> keys = Keys();
   for (size_t i = 0; i < keys.size(); ++i) {
     const double more = keys[i].width() < 10 ? 7 : keys[i].width() < 30 ? 1.5 : 0;
-    if (keys[i].adjusted(-more, -more, more, more).contains(p)) return i == 0 ? 0 : i == 3 ? 2 : 1;
+    if (keys[i].adjusted(-more, -more, more, more).contains(p)) return int(i);
   }
   return -1;
+}
+int RemoteView::KeyAt(QPointF p) const {
+  const int part = PartAt(p);
+  return part < 2 ? part : part - 1;
 }
 void RemoteView::mouseReleaseEvent(QMouseEvent* e) {
   const int k = KeyAt(e->position());
   if (e->button() == Qt::LeftButton && k >= 0 && picked) picked(k);
 }
 void RemoteView::mouseMoveEvent(QMouseEvent* e) {
-  if (KeyAt(e->position()) >= 0) setCursor(Qt::PointingHandCursor);
+  if (PartAt(e->position()) >= 0) setCursor(Qt::PointingHandCursor);
   else unsetCursor();
 }
 void RemoteView::Look() {
   const bool on = host_->RemoteConnected(model_);
-  const LPARAM now = on ? host_->RemoteButtons(model_) : 0, seen = 0;
-  if (on == on_ && now == now_ && seen == seen_) return;
+  const LPARAM now = on ? host_->RemoteButtons(model_) : 0;
+  if (on == on_ && now == now_) return;
   on_ = on;
   now_ = now;
-  seen_ = seen;
   Say();
+  update();
+}
+void RemoteView::Show(const demo::What& w, const demo::Frame& f, bool told, double shake) {
+  if (!w && !what_) return;
+  const bool other = w != what_;
+  what_ = w;
+  frame_ = f;
+  told_ = told;
+  shake_ = shake;
+  if (other) Say();
   update();
 }
 void RemoteView::Say() {
   std::wstring t = model_ == SPOTLIGHT_1 ? L"Spotlight 1" : L"Spotlight 2";
-  if (!on_) {
-    t += std::wstring(L", ") + Tr(L"not connected", L"nicht verbunden");
-  } else {
-    for (const CheckRow& r : CheckRows(host_->Prefs(), model_ == SPOTLIGHT_1)) {
-      if (now_ & r.bits) t += std::wstring(L", ") + r.name + Tr(L": pressed", L": gedrückt");
-      else if (seen_ & r.bits) t += std::wstring(L", ") + r.name + Tr(L": works", L": funktioniert");
-    }
-  }
+  if (!on_) t += std::wstring(L", ") + Tr(L"not connected", L"nicht verbunden");
+  else if (const wchar_t* name = PressedName(now_, model_ == SPOTLIGHT_1)) t += std::wstring(L", ") + name + Tr(L": pressed", L": gedrückt");
   if (accessibleName() != Qs(t)) setAccessibleName(Qs(t));
+  const QString more = what_ ? Qs(demo::Title(what_) + L": " + demo::Says(what_, host_->Prefs())) : QString();
+  if (accessibleDescription() != more) setAccessibleDescription(more);
 }
 QSize RemoteView::sizeHint() const {
   const double k = Zoom(this);
-  const QFontMetrics m(Strong(this));
   int w = 0;
-  Settings all;  // with the line for the action button
-  for (const CheckRow& r : CheckRows(all, false)) w = qMax(w, m.horizontalAdvance(Qs(r.name)));
-  return {qMax(Ceil(186 * k), w + Ceil(52 * k)), Ceil(260 * k) + 6 * qMax(Ceil(22 * k), m.height() + 2)};
+  for (demo::What d{model_, 0}; d.press <= demo::kLaserHold; ++d.press) w = qMax(w, QFontMetrics(Strong(this)).horizontalAdvance(Qs(demo::Title(d))));
+  w = qMax(Ceil(186 * k), w + Ceil(2 * kEdge * k) + 2);
+  const int wide = w - 2 * Ceil(kEdge * k);
+  const double demo = (kTitle + 7) * k + wide * demo::kH / demo::kW + SaysHigh(Small(this), wide);
+  const QFontMetrics m(Small(this));
+  double hint = 8 * k;
+  for (const QString& t : {Hint(), Gone()}) hint += m.boundingRect(QRect(0, 0, wide, 9999), Qt::TextWordWrap, t).height();
+  return {w, Ceil(kBelow * k + qMax(demo, hint)) + 2};
+}
+QRectF RemoteView::Screen() const {  // no larger than there is room for below it
+  const double k = Zoom(this), wide = sizeHint().width() - 2 * Ceil(kEdge * k);
+  return {std::round((width() - wide) / 2), std::round((kBelow + kTitle) * k), wide, std::round(wide * demo::kH / demo::kW)};
 }
 void RemoteView::paintEvent(QPaintEvent*) {
   Canvas p(this);
   const Tint t(this);
+  const double k = Zoom(this), top = kBelow * k;
+  DrawRemote(p, t);
+  const QRectF s = Screen();
+  if (what_) {
+    p.setFont(Strong(this));
+    p.setPen(t.text);
+    p.drawText(QRectF(s.x(), top - 3 * k, width() - s.x(), kTitle * k), Qt::AlignLeft | Qt::AlignVCenter, Qs(demo::Title(what_)));
+    p.setFont(font());
+    DrawScreen(p, frame_.shapes, s, 5 * k, t);
+    p.setFont(Small(this));
+    p.setPen(t.soft);
+    p.drawText(QRectF(s.x(), s.bottom() + 7 * k, s.width(), 9999), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, Qs(demo::Says(what_, host_->Prefs())));
+    return;
+  }
+  // Below it what is pressed right now, by its name: light and hard look much the same.
+  if (const wchar_t* name = PressedName(now_, model_ == SPOTLIGHT_1)) {
+    p.setFont(Strong(this));
+    p.setPen(t.text);
+    p.drawText(QRectF(0, top - 3 * k, width(), kTitle * k), Qt::AlignCenter, Qs(name));
+    return;
+  }
+  p.setFont(Small(this));
+  QRectF r(s.x(), top, s.width(), 9999), used;
+  if (!on_) {
+    p.setPen(t.text);
+    p.drawText(r, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, Gone(), &used);
+    r.setTop(used.bottom() + 8 * k);
+  }
+  p.setPen(t.soft);
+  p.drawText(r, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, Hint());
+}
+void RemoteView::DrawRemote(QPainter& p, const Tint& t) const {
   const double k = Zoom(this), a = on_ ? 1 : 0.43;
-  const bool one = model_ == SPOTLIGHT_1, hard = now_ & BTN_HARD, soft = (now_ & BTN_SOFT) && !hard;
+  const LPARAM now = what_ && !told_ ? frame_.buttons : now_;
+  const bool one = model_ == SPOTLIGHT_1, hard = now & BTN_HARD, soft = (now & BTN_SOFT) && !hard;
   const QColor chosen = QColor::fromRgbF(1, 1, 1, on_ ? 0.94f : 0.6f);  // the button whose settings are shown
   const auto metal = [&](const QRectF& r, double rad, uint32_t edge, uint32_t middle) {
     QLinearGradient g(r.topLeft(), r.topRight());
@@ -555,13 +763,22 @@ void RemoteView::paintEvent(QPaintEvent*) {
   };
 
   p.save();
+  p.setClipRect(rect().adjusted(1, 1, -1, 0));
   p.scale(k, k);
   const QRectF body = Body();
   const std::vector<QRectF> keys = Keys();
+  p.save();
+  // Held at its lower end and moved.
+  const QPointF hand(body.center().x(), body.bottom());
+  p.translate(hand.x() + frame_.swayX * 6 + shake_, hand.y() + frame_.swayY * 7 - std::fabs(frame_.swayX) * 2);
+  p.rotate(double(frame_.swayX) * 8);
+  p.translate(-hand);
+  if (frame_.laser)
+    for (const double w : {7., 2.}) Stroke(p, Lines({{hand.x(), body.y() + 1}, {hand.x(), body.y() - 59}}), Rgb(0xFF2020, w > 3 ? 0.27 : 1), w);
   if (one) {
     metal(body, 4, 0x5E6063, 0x8E9094);
   } else {
-    const bool lit = now_ & (BTN_ACTION | BTN_ACTION_SHORT);
+    const bool lit = now & (BTN_ACTION | BTN_ACTION_SHORT);
     Fill(p, keys[3], 2, lit ? t.accent : Rgb(t.dark ? 0x9A9DA2 : 0x1C1C1C, a));  // sticks out of the side
     if (lit || key_ == 2) Frame(p, keys[3].adjusted(-2.5, -2.5, 2.5, 2.5), 4, lit ? t.accent : t.text, 2);
     metal(body, 18, 0x262626, 0x4C4C4C);
@@ -571,7 +788,7 @@ void RemoteView::paintEvent(QPaintEvent*) {
   if (hard)
     for (const int i : {1, 2}) Circle(p, pad.center(), pad.width() / 2 + (i == 1 ? 9 : 15), With(t.accent, i == 1 ? 0.5 : 0.27), 2);
   roundKey(pad, one ? 0x7C7E82 : 0x2C2C2C, one ? 0x86888C : 0x7E7E7E, hard, key_ == 0);
-  if (soft || (now_ & (BTN_TAP | BTN_DOUBLETAP))) {
+  if (soft || (now & (BTN_TAP | BTN_DOUBLETAP))) {
     Dot(p, pad.center(), pad.width() / 2, With(t.accent, 0.47));
     Circle(p, pad.center(), pad.width() / 2 - 1.5, t.accent, 3);
   }
@@ -582,34 +799,39 @@ void RemoteView::paintEvent(QPaintEvent*) {
   }
   const LPARAM bits[] = {0, BTN_BACK | BTN_BACK_HOLD, BTN_NEXT | BTN_NEXT_HOLD};
   for (size_t i = 1; i < 3; ++i) {
-    const bool lit = now_ & bits[i], big = one && i == 2;
+    const bool lit = now & bits[i], big = one && i == 2;
     if (one && !big) roundKey(keys[i], 0x7C7E82, 0x86888C, lit, key_ == 1);
     else roundKey(keys[i], 0x2A2A2A, big ? 0x3C3E40 : 0x333333, lit, key_ == 1);
     arrow(keys[i], i == 2 ? 1 : -1, big ? 6 : 4, lit ? t.onAccent : one && !big ? Rgb(0x2E2F31, a) : Rgb(0xC8C8C8, a));
   }
+  if (frame_.ring >= 0) {
+    const bool side = (frame_.ringAt & (BTN_ACTION | BTN_ACTION_SHORT)) && !one;
+    const QRectF& r = keys[frame_.ringAt & bits[1] ? 1 : frame_.ringAt & bits[2] ? 2 : side ? 3 : 0];
+    Circle(p, r.center(), qMin(r.width(), r.height()) / 2 + 3 + 16 * double(frame_.ring), With(t.accent, 0.86 * (1 - double(frame_.ring))), 2.5);
+  }
   p.restore();
 
-  const double top = (body.bottom() + 14) * k, w = width();
-  p.setFont(font());
-  if (!on_ || (!seen_ && !now_)) {
-    p.setPen(t.soft);
-    p.drawText(QRectF(12 * k, top, w - 24 * k, height() - top), Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
-               on_ ? Tr("Press a button. It lights up here.", "Drück eine Taste. Sie leuchtet hier auf.")
-                   : Tr("Not connected. Press a button on the remote.", "Nicht verbunden. Drück eine Taste am Spotlight."));
-    return;
+  if (frame_.buzz > 0)  // it vibrates: arcs on both sides
+    for (const int i : {0, 1}) {
+      const double rad = body.width() / 2 + 13 + 9 * i;
+      const QRectF r(body.center() - QPointF(rad, rad), QSizeF(2 * rad, 2 * rad));
+      p.setPen(Pen(With(t.accent, i ? 0.5 : 0.94), 2.6));
+      for (const int from : {-28, 152}) p.drawArc(r, from * 16, 56 * 16);
+    }
+  if (frame_.upDown) {  // beside it: which way it is moved
+    const QPointF m(body.x() - (frame_.around ? 38 : 32), body.y() + body.height() * 0.62);
+    const auto head = [&](double dx, double dy, double way) {
+      const QPointF at = m + QPointF(dx, dy) * 13, back = at - QPointF(dx, dy) * 5, side = QPointF(dy, dx) * 5;
+      Stroke(p, Lines({back - side, at, back + side}), way > 0.12 ? t.accent : With(t.text, 0.3), way > 0.12 ? 2.6 : 2);
+    };
+    head(0, -1, -double(frame_.swayY));
+    head(0, 1, double(frame_.swayY));
+    if (frame_.around) {
+      head(-1, 0, -double(frame_.swayX));
+      head(1, 0, double(frame_.swayX));
+    }
   }
-  const std::vector<CheckRow> rows = CheckRows(host_->Prefs(), one);
-  const double step = qMax(22 * k, QFontMetrics(Strong(this)).height() + 2.);
-  for (size_t i = 0; i < rows.size(); ++i) {
-    const double y = top + step * double(i);
-    const QPointF m(30 * k, y + step / 2);
-    const bool lit = i == 0 ? soft : (now_ & rows[i].bits) != 0;
-    if (lit || (seen_ & rows[i].bits)) Tick(p, m, 7 * k, lit ? t.accent : With(t.text, 0.2), lit ? t.onAccent : t.text);
-    else Circle(p, m, 6 * k, t.faint, 1.3 * k);
-    p.setFont(lit ? Strong(this) : font());
-    p.setPen(lit ? t.text : t.soft);
-    p.drawText(QRectF(44 * k, y, w - 46 * k, step), Qt::AlignLeft | Qt::AlignVCenter, Qs(rows[i].name));
-  }
+  p.restore();
 }
 
 // ---------------------------------------------------------------- breathing

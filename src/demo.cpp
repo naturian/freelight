@@ -2,6 +2,8 @@
 #include "demo.h"
 
 namespace demo {
+std::wstring (*KeyNames)(uint16_t) = ChordName;
+
 namespace {
 
 constexpr uint32_t kPaper = 0xFFFFFF, kInk = 0xC6CDD6, kTitle = 0x3B4757, kNight = 0x15181C;
@@ -604,7 +606,7 @@ Frame Draw(const What& w, const Settings& s, double ms, bool still) {
         c.Box(0, 0, kW, kH, kPaper, 0, 0.75f);
       {
         const uint16_t chord = two ? Single(w, s).chord : w.chord;
-        c.Keys(chord ? ChordName(chord) : L"?", hits && since < (two ? 200 : 260));
+        c.Keys(chord ? KeyNames(chord) : L"?", hits && since < (two ? 200 : 260));
       }
         break;
       default: c.Slide(kHere); break;
@@ -699,7 +701,7 @@ std::wstring KeySign(uint16_t chord) {
     default: break;
   }
   if (vk >= 0x60 && vk <= 0x69) return std::wstring(1, wchar_t(L'0' + vk - 0x60));
-  std::wstring key = ChordName(uint16_t(vk));
+  std::wstring key = KeyNames(uint16_t(vk));
   if (key.size() > 6) key = key.substr(0, 5) + L"\u2026";
   return key;
 }
@@ -919,7 +921,7 @@ std::wstring Says(const What& w, const Settings& s) {
     case KeyAction::MoveVolume: return Tr(L"Hold and move: up is louder, down is quieter.", L"Halten und bewegen: hoch wird lauter, runter leiser.");
     case KeyAction::MovePan: return Tr(L"Hold and move: shifts what is enlarged.", L"Halten und bewegen: verschiebt, was vergrößert ist.");
     case KeyAction::Custom:
-      return w.chord ? Tr(L"Presses ", L"Drückt ") + ChordName(w.chord) + L"."
+      return w.chord ? Tr(L"Presses ", L"Drückt ") + KeyNames(w.chord) + L"."
                      : std::wstring(Tr(L"Presses a key of your choice.", L"Drückt eine Taste deiner Wahl."));
     default: return nothing;
   }

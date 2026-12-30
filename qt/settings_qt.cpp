@@ -12,6 +12,7 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPainter>
 #include <QtGui/QScreen>
+#include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QMessageBox>
@@ -22,6 +23,9 @@
 #include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
+#include <tuple>
 #include <utility>
 
 #include "../src/talk.h"
@@ -42,6 +46,11 @@ class Window : public QWidget {
   void changeEvent(QEvent* e) override;
   void keyPressEvent(QKeyEvent* e) override;
   bool eventFilter(QObject* o, QEvent* e) override;
+};
+
+struct DemoSpot {  // while the mouse or the keyboard is on it, the drawn remote shows this
+  QWidget* on;
+  std::function<demo::What()> what;
 };
 
 struct Ui {
@@ -66,6 +75,22 @@ struct Ui {
   bool stale = false;             // ... although something has changed
   QTimer* watch = nullptr;        // looks after the live preview
   uint32_t taken = 0;             // the key that was just chosen as an own key
+
+  // The demo in the left column of the Buttons pane.
+  RemoteView* remote = nullptr;   // on that page only
+  std::vector<DemoSpot> spots;    // what lies inside of something else comes first
+  QTimer* beat = nullptr;         // runs for as long as something moves
+  demo::What demo;                // what is shown right now
+  double demoStart = 0;
+  demo::What demoNext;            // what the mouse or the keyboard is on, since demoSince
+  double demoSince = 0;
+  bool still = false;             // no animations
+  demo::What told;                // what a button really pressed does, shown until then
+  double toldUntil = 0;
+  bool demoTold = false;          // the demo on show is that one
+  demo::What menu;                // the entry the open list is on
+  bool keysLead = false;          // the keyboard was used last: a mouse that rests does not count
+  std::optional<QPoint> mouse;    // where it is in the window. Qt only tells the widgets when it moves, not when they do
 };
 Ui* g_ui = nullptr;
 QSize g_first, g_size;  // the one we chose, and the user's, until Freelight ends
@@ -117,12 +142,132 @@ QLabel* Label(const std::wstring& text, const QFont& font, const QColor& color) 
   return l;
 }
 
+// ---------------------------------------------------------------- demo
+// data: that of an entry in the list of actions. KeyAction::Count is the own key that is set.
+demo::What DemoOfAction(Model m, Gesture g, int data) {
+  demo::What d;
+  d.model = m;
+  d.press = g;
+  d.action = data == int(KeyAction::Count) ? KeyAction::Custom : KeyAction(data);
+  if (data == int(KeyAction::Count)) d.chord = g_ui->host->Prefs().keys[m].chord[g];
+  return d;
+}
+int ActionSet(Model m, Gesture g) {
+  const KeyAction a = g_ui->host->Prefs().keys[m].act[g];
+  return a == KeyAction::Custom ? int(KeyAction::Count) : int(a);
+}
+demo::What DemoOfEffect(Model m, int press, Effect e) {
+  demo::What d;
+  d.model = m;
+  d.press = press;
+  d.effect = e;
+  return d;
+}
+
+bool Told() {
+  const Ui& u = *g_ui;
+  return u.told && u.remote && u.told.model == u.model && NowMs() < u.toldUntil;
+}
+demo::What DemoTarget() {
+  Ui& u = *g_ui;
+  if (Told()) return u.told;
+  if (!u.remote || u.host->RemoteButtons(u.model)) return {};  // the real button lights up instead
+  if (u.menu) return u.menu;
+  const QWidget* focus = u.window->isActiveWindow() && u.window->testAttribute(Qt::WA_KeyboardFocusChange) ? u.window->focusWidget() : nullptr;
+  const auto of = [&](const QWidget* w) {
+    for (const DemoSpot& s : u.spots)
+      if (w && (s.on == w || s.on->isAncestorOf(w)))
+        if (const demo::What d = s.what()) return d;
+    return demo::What();
+  };
+  if (u.mouse && (!focus || !u.keysLead))
+    if (const demo::What d = of(u.window->childAt(*u.mouse))) return d;
+  return of(focus);
+}
+
+// The desktop, or the style, says that the user wants no animations.
+bool Still() {
+  return !g_ui->host->AnimationsOn() || !g_ui->window->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, g_ui->window);
+}
+constexpr int kDemoRuns = 3;  // then it rests on one picture
+
+bool DemoMoves(double now) {
+  const Ui& u = *g_ui;
+  return u.demo && !u.still && !u.demoTold && now - u.demoStart < kDemoRuns * demo::Length(u.demo, u.host->Prefs());
+}
+void ShowDemo(double now) {
+  Ui& u = *g_ui;
+  if (!u.remote) return;
+  const Settings& s = u.host->Prefs();
+  const bool moves = DemoMoves(now);
+  demo::Frame f;
+  if (u.demo && u.demoTold) {  // the real remote is in the hand: here only what comes of it
+    const demo::Take t = demo::Once(u.demo, s);
+    f = u.still ? demo::Still(u.demo, s) : demo::At(u.demo, s, std::min(t.from + now - u.demoStart, t.to));
+    f.buttons = 0;
+    f.ring = -1;
+    f.swayX = f.swayY = 0;
+    f.upDown = f.around = f.laser = false;
+  } else if (u.demo) {
+    f = moves ? demo::At(u.demo, s, now - u.demoStart) : demo::Still(u.demo, s);
+  }
+  u.remote->Show(u.demo, f, u.demoTold, f.buzz > 0 && (moves || (u.demoTold && !u.still)) ? 1.6 * std::sin(std::fmod(now, 60) / 60 * 2 * M_PI) : 0);
+}
+void NewDemo(const demo::What& w, double now) {
+  g_ui->demo = w;
+  g_ui->demoStart = now;
+}
+
+// Shows what the mouse or the keyboard is on by now. Runs by itself for as long as something moves.
+void DemoTick() {
+  Ui& u = *g_ui;
+  const double now = NowMs();
+  if (u.demoTold) {
+    const int press = u.told.press;
+    const LPARAM hold = press == demo::kLight ? BTN_SOFT : press == demo::kHard ? BTN_HARD : press == G_BACK_HOLD ? BTN_BACK_HOLD
+                        : press == G_NEXT_HOLD ? BTN_NEXT_HOLD : LPARAM(0);
+    if (Told() && (u.host->RemoteButtons(u.model) & hold)) u.toldUntil = std::max(u.toldUntil, now + 1000);  // still held
+    if (!Told()) {
+      u.demoTold = false;
+      u.demo = u.demoNext = u.told = demo::What();
+    }
+  }
+  if (const demo::What want = DemoTarget(); want != u.demoNext) {
+    u.demoNext = want;
+    u.demoSince = now;
+    u.still = Still();
+  }
+  // Not for everything the mouse passes on its way.
+  const double wait = u.still || u.host->RemoteButtons(u.model) ? 0 : u.demoNext ? 120 : 300;
+  if (u.demo != u.demoNext && now - u.demoSince >= wait) NewDemo(u.demoNext, now);
+  ShowDemo(now);
+  if (u.demo == u.demoNext && !DemoMoves(now) && !u.demoTold) u.beat->stop();
+  else if (!u.beat->isActive()) u.beat->start(15);
+}
+// In a moment: Qt is still about to note where the mouse is.
+void DemoSoon() {
+  if (!g_ui->beat->isActive()) g_ui->beat->start(15);
+}
+void NoDemo() {
+  Ui& u = *g_ui;
+  u.demo = u.demoNext = u.told = u.menu = demo::What();
+  u.demoTold = false;
+}
+
 // A row of settings. A click beside its switch counts, too.
 class RowView : public QWidget {
  public:
   QPointer<QAbstractButton> toggles;
+  QPointer<QWidget> rings;  // cannot show by itself that it has the keyboard
 
  protected:
+  void paintEvent(QPaintEvent*) override {
+    if (!rings || !rings->hasFocus() || !window()->testAttribute(Qt::WA_KeyboardFocusChange)) return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(Tint(this).accent, 1.5));
+    p.drawRoundedRect(QRectF(rect()).adjusted(Px(6), 2, -Px(6), -2), Px(6), Px(6));
+  }
   void mouseReleaseEvent(QMouseEvent* e) override {
     if (toggles && toggles->isEnabled() && e->button() == Qt::LeftButton && rect().contains(e->pos())) toggles->click();
   }
@@ -153,6 +298,8 @@ class Page {
   QWidget* view_ = nullptr;
   QVBoxLayout* col = nullptr;
   std::vector<std::function<void()>> sync, live;
+  RemoteView* remote = nullptr;
+  std::vector<DemoSpot> spots;
   std::wstring shape;
 
   QFont Body() const { return g_ui->window->font(); }
@@ -179,10 +326,10 @@ class Page {
   }
 
   // Label and explanation on the left, the control on the right.
-  void Row(const std::wstring& label, const std::wstring& sub, QWidget* control, const std::wstring& name, QLabel** subField = nullptr) {
+  RowView* Row(const std::wstring& label, const std::wstring& sub, QWidget* control, const std::wstring& name, QLabel** subField = nullptr) {
     Note(label);
     if (!subField) Note(sub);  // else it changes by itself
-    if (dry) return;
+    if (dry) return nullptr;
     auto* texts = new QVBoxLayout;
     texts->setSpacing(1);
     QLabel* l = Label(label, Body(), t.text);
@@ -205,22 +352,25 @@ class Page {
     }
     v->setMinimumHeight(Px(kRow));
     Add(v);
+    return v;
   }
-  void Wide(QWidget* w, double above, double below) {
-    if (dry) return;
+  QWidget* Wide(QWidget* w, double above, double below) {
+    if (dry) return nullptr;
     auto* v = new QWidget;
     auto* row = new QHBoxLayout(v);
     row->setContentsMargins(Px(kPad), Px(above), Px(kPad), Px(below));
     row->addWidget(w);
     Add(v);
+    return v;
   }
-  void Headline(const std::wstring& text) {
+  QWidget* Headline(const std::wstring& text) {
     Note(text);
-    if (dry) return;
+    if (dry) return nullptr;
     QLabel* l = Label(text, Strong(g_ui->window), t.text);
     l->setContentsMargins(Px(kPad), Px(11), Px(kPad), 0);
     Add(l);
     line_ = false;
+    return l;
   }
   void Hint(const std::wstring& text) {
     Note(text);
@@ -244,6 +394,20 @@ class Page {
     Add(v);
     return r;
   }
+  void Demo(QWidget* on, std::function<demo::What()> what) {
+    if (on) spots.push_back({on, std::move(what)});
+  }
+  // A picture of what is set, beside the control.
+  static std::pair<QWidget*, PictureView*> WithPicture(QWidget* control) {
+    auto* box = new QWidget;
+    auto* row = new QHBoxLayout(box);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(Px(12));
+    auto* pic = new PictureView(g_ui->host->Prefs());
+    row->addWidget(pic);
+    row->addWidget(control);
+    return {box, pic};
+  }
   void Add(QWidget* w) {
     if (line_) {
       auto* v = new QHBoxLayout;
@@ -259,7 +423,7 @@ class Page {
   void Slide(const SliderOption& o, bool enabled, const std::wstring& name, const std::wstring& sub = L"",
              std::function<int()> get = nullptr, std::function<void(int)> set = nullptr) {
     Note(enabled ? L"on" : L"off");
-    if (dry) return Row(o.label, sub, nullptr, L"");
+    if (dry) return (void)Row(o.label, sub, nullptr, L"");
     Settings* s = &g_ui->host->Prefs();
     const auto field = o.field;
     if (!get) get = [s, field] { return s->*field; };
@@ -315,7 +479,7 @@ class Page {
   void Toggle(const std::wstring& label, const std::wstring& sub, const std::wstring& name, std::function<bool()> get,
               std::function<void(bool)> set, bool enabled = true) {
     Note(enabled ? L"on" : L"off");
-    if (dry) return Row(label, sub, nullptr, L"");
+    if (dry) return (void)Row(label, sub, nullptr, L"");
     auto* c = new Switch;
     c->setEnabled(enabled);
     Act(c, [c, set] { set(c->isChecked()); });
@@ -358,8 +522,9 @@ class Page {
     Act(b, std::move(click));
     return b;
   }
+  // press: what the demo of one shows, -1 = there is none.
   QWidget* Tiles(bool withNone, const std::wstring& label, const std::wstring& name, std::function<Effect()> get,
-                 std::function<void(Effect)> set) {
+                 std::function<void(Effect)> set, int press = -1) {
     if (dry) return nullptr;
     auto* box = new QWidget;
     auto* row = new QHBoxLayout(box);
@@ -377,6 +542,7 @@ class Page {
       Act(c, [set, get, e] {
         if (get() != e) set(e);
       });
+      if (press >= 0) Demo(c, [m = g_ui->model, press, e] { return DemoOfEffect(m, press, e); });
       row->addWidget(c, 1);
       sync.push_back(show);
     }
@@ -388,7 +554,7 @@ class Page {
         {0xFF2E2E, {L"Red", L"Rot"}},    {0xFF3B30, {L"Red", L"Rot"}},   {0x2EE65A, {L"Green", L"Grün"}}, {0x34C759, {L"Green", L"Grün"}},
         {0x2E9BFF, {L"Blue", L"Blau"}},  {0x0A84FF, {L"Blue", L"Blau"}}, {0xFFD52E, {L"Yellow", L"Gelb"}}, {0xFFCC00, {L"Yellow", L"Gelb"}},
         {0xFF2ED5, {L"Pink", L"Pink"}},  {0xFFFFFF, {L"White", L"Weiß"}}, {0x111111, {L"Black", L"Schwarz"}}};
-    if (dry) return Row(o.label, L"", nullptr, L"");
+    if (dry) return (void)Row(o.label, L"", nullptr, L"");
     Settings* s = &g_ui->host->Prefs();
     const auto field = o.field;
     auto* box = new QWidget;
@@ -486,6 +652,7 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
   const Model model = g_ui->model;
   KeyPrefs* k = &g_ui->host->Prefs().keys[model];
   const std::wstring name = L"act." + std::to_wstring(g);
+  const auto now = [model, g] { return DemoOfAction(model, g, ActionSet(model, g)); };
   if (g_ui->capture == g) {
     p.Note(L"recorder");
     Recorder* r = p.dry ? nullptr : new Recorder;
@@ -501,13 +668,13 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
         });
       };
     }
-    p.Row(label, g_ui->hint.empty() ? Tr(L"Esc: leave it as it was", L"Esc: so lassen, wie es war") : g_ui->hint, r, name + L".key");
+    p.Demo(p.Row(label, g_ui->hint.empty() ? Tr(L"Esc: leave it as it was", L"Esc: so lassen, wie es war") : g_ui->hint, r, name + L".key"), now);
     if (r) r->setAccessibleName(Qs(label + L": ") + r->text());
     return;
   }
   p.Note(enabled ? L"on" : L"off");
   if (k->act[g] == KeyAction::Custom) p.Note(LinuxChordName(k->chord[g]));
-  if (p.dry) return p.Row(label, L"", nullptr, L"");
+  if (p.dry) return (void)p.Row(label, L"", nullptr, L"");
   auto* c = new Menu;
   const std::vector<KeyAction> actions = ActionChoices(g, k->act[g]);
   for (size_t i = 0; i < actions.size(); ++i) {
@@ -517,10 +684,32 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
     c->addItem(Qs(ActionLabel(g, actions[i])), int(actions[i]));
   }
   c->setMaxVisibleItems(24);
-  c->setFixedWidth(std::max(Px(kPopUp), c->minimumSizeHint().width()));
-  c->setEnabled(enabled);
-  c->open = [](bool open) { Hold(open); };
-  auto show = [c, k, g] { c->setCurrentIndex(c->findData(k->act[g] == KeyAction::Custom ? int(KeyAction::Count) : int(k->act[g]))); };
+  c->setFixedSize(std::max(Px(kPopUp), c->minimumSizeHint().width()), c->sizeHint().height());
+  const auto [box, pic] = Page::WithPicture(c);
+  box->setEnabled(enabled);
+  const auto entry = [c, model, g](int i) { return DemoOfAction(model, g, c->itemData(i).toInt()); };
+  c->picture = [c, entry](QPainter& to, const QRectF& r, int i) { DrawPicture(to, r, entry(i), g_ui->host->Prefs(), Tint(c)); };
+  auto show = [c, pic = pic, now, model, g] {
+    c->setCurrentIndex(c->findData(ActionSet(model, g)));
+    if (!g_ui->menu) pic->Set(now());
+    c->setAccessibleDescription(Qs(demo::Says(now(), g_ui->host->Prefs())));
+  };
+  const auto look = [pic = pic](const demo::What& w) {  // the open list is on it
+    if (!g_ui) return;
+    pic->Set(g_ui->menu = w);
+    DemoTick();
+  };
+  c->open = [look, show, now](bool open) {
+    Hold(open);
+    if (open) return look(now());
+    if (!g_ui) return;
+    g_ui->menu = demo::What();
+    show();
+    DemoSoon();
+  };
+  QObject::connect(c, &QComboBox::highlighted, c, [c, look, entry](int i) {
+    if (g_ui && g_ui->menu && c->itemData(i).isValid()) look(entry(i));
+  });
   QObject::connect(c, &QComboBox::activated, c, [c, k, g, model, show](int at) {
     if (!g_ui) return;
     const int to = c->itemData(at).toInt();
@@ -536,7 +725,8 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
   });
   show();
   p.sync.push_back(show);
-  p.Row(label, L"", c, name);
+  p.Demo(p.Row(label, L"", box, L""), now);
+  Page::Name(c, label, L"", name);
 }
 
 // ---------------------------------------------------------------- what does not work here
@@ -643,6 +833,7 @@ void ButtonsPage(Page& p, bool single) {
   if (Segments* c = single ? nullptr : p.Choose({L"Spotlight 1", L"Spotlight 2"}, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), true,
                                                 [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
                                                   s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
+                                                  g_ui->told = demo::What();
                                                   Changed();
                                                 })) {
     Page::Name(c, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), L"", L"model");
@@ -666,7 +857,17 @@ void ButtonsPage(Page& p, bool single) {
     in->addWidget(r);
     in->addStretch(1);
     p.live.push_back([r] { r->Look(); });
-    p.sync.push_back([r] { r->Look(), r->Again(); });
+    p.sync.push_back([r] { r->Look(); });
+    p.remote = r;
+    p.Demo(r, [r, model, keys] {
+      switch (g_ui->mouse ? r->PartAt(r->mapFrom(g_ui->window, *g_ui->mouse)) : -1) {
+        case 0: return DemoOfEffect(model, demo::kLight, keys->light);
+        case 1: return DemoOfAction(model, G_BACK, ActionSet(model, G_BACK));
+        case 2: return DemoOfAction(model, G_NEXT, ActionSet(model, G_NEXT));
+        case 3: return DemoOfAction(model, G_ACTION, ActionSet(model, G_ACTION));
+        default: return demo::What();
+      }
+    });
   }
 
   // Right: what the chosen button does.
@@ -680,22 +881,24 @@ void ButtonsPage(Page& p, bool single) {
   });
   Page::Name(key, Tr(L"Button to set up", L"Taste, die du einstellst"), L"", L"key");
   p.Wide(key, 12, 12);
-  auto tiles = [&](const wchar_t* label, const wchar_t* name, Effect* field) {
-    p.Headline(label);
-    p.Wide(p.Tiles(true, label, name, [field] { return *field; }, [field](Effect e) {
+  auto tiles = [&](const wchar_t* label, const wchar_t* name, Effect* field, int press) {
+    const auto now = [model, press, field] { return DemoOfEffect(model, press, *field); };
+    p.Demo(p.Headline(label), now);
+    p.Demo(p.Wide(p.Tiles(true, label, name, [field] { return *field; }, [field](Effect e) {
       *field = e;
       Changed();
-    }), 6, 12);
+    }, press), 6, 12), now);
   };
   if (u.key == 0) {
-    tiles(one ? hold : Tr(L"Hold lightly", L"Leicht halten"), L"light", &keys->light);
-    if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), L"second", &keys->second);
+    tiles(one ? hold : Tr(L"Hold lightly", L"Leicht halten"), L"light", &keys->light, demo::kLight);
+    if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), L"second", &keys->second, demo::kHard);
     if (!one && (!there || h->HasPressure(model))) {
       Segments* c = p.Choose(PressureNames(), Tr(L"Force needed", L"Nötiger Druck"), false, [&s] { return Clamp(s.pressure, 0, 3); }, [&s](int i) {
         s.pressure = i;
         Changed();
       }, h->HasPressure(model));
-      p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure");
+      p.Demo(p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure"),
+             [model, keys] { return DemoOfEffect(model, demo::kHard, keys->second); });
     }
     ActionRow(p, press, G_TAP, there);
     ActionRow(p, twice, G_TAP2, there);
@@ -715,8 +918,22 @@ void ButtonsPage(Page& p, bool single) {
     ActionRow(p, press, G_ACTION, has);
     ActionRow(p, twice, G_ACTION2, has);
     QLabel* laser = p.dry ? nullptr : Label(Tr(L"Real laser", L"Echter Laser"), p.Body(), p.t.soft);
-    if (laser) laser->setFixedWidth(Px(kPopUp) - Px(6));
-    p.Row(hold, L"", laser, L"");
+    const demo::What real = DemoOfEffect(model, demo::kLaserHold, Effect::None);
+    QWidget* box = nullptr;
+    if (laser) {
+      laser->setFixedWidth(Px(kPopUp));
+      PictureView* pic;
+      std::tie(box, pic) = Page::WithPicture(laser);
+      pic->Set(real);
+    }
+    RowView* row = p.Row(hold, L"", box, L"");
+    if (laser) {  // nothing to set, but the keyboard has to get to the demo
+      laser->setFocusPolicy(Qt::TabFocus);
+      Page::Name(laser, hold + (L": " + laser->text().toStdWString()), demo::Says(real, s), L"laser");
+      row->rings = laser;
+      QObject::connect(qApp, &QApplication::focusChanged, row, [row] { row->update(); });
+    }
+    p.Demo(row, [real] { return real; });
     p.Hint(Tr(L"The remote does the laser itself. Never point it at eyes.",
               L"Den Laser schaltet der Spotlight selbst. Nie auf Augen richten."));
   }
@@ -776,6 +993,11 @@ void PointerPage(Page& p) {
   p.Begin();
   const bool any = h->RemoteConnected(SPOTLIGHT_1) || h->RemoteConnected(SPOTLIGHT_2);
   if (!any || h->HasPointerSpeed()) p.Slide(SpeedSlider(), h->HasPointerSpeed(), L"speed");
+  Settings& s = h->Prefs();
+  p.Row(SteadyName(), SteadySub(), p.Choose(SteadyNames(), SteadyName(), false, [&s] { return s.steady; }, [&s](int v) {
+    s.steady = v;
+    Changed();
+  }), L"steady");
   int i = 0;
   for (const ToggleOption& o : MovementToggles()) p.Toggle(o, L"movement." + std::to_wstring(i++));
   p.End();
@@ -1011,6 +1233,8 @@ void Take(Page& p) {
   u.page = p.view_;
   u.sync = std::move(p.sync);
   u.live = std::move(p.live);
+  u.remote = p.remote;
+  u.spots = std::move(p.spots);
   u.shape = std::move(p.shape);
   u.scroll->setWidget(u.page);
   u.page->show();
@@ -1021,6 +1245,8 @@ void Take(Page& p) {
     if (auto* s = dynamic_cast<Segments*>(v)) v = s->At(std::max(0, s->Chosen()));
     v->setFocus(Qt::OtherFocusReason);
   }
+  DemoTick();
+  DemoSoon();  // not everything may be in its place yet
 }
 
 void Refresh() {
@@ -1037,6 +1263,7 @@ void Refresh() {
     }
   }
   for (const auto& f : u.sync) f();
+  DemoTick();
 }
 
 void ShowPane(int pane) {
@@ -1044,6 +1271,7 @@ void ShowPane(int pane) {
   u.pane = (pane + PANE_COUNT) % PANE_COUNT;
   u.capture = -1;
   u.busy = 0;
+  NoDemo();
   EndPreview();
   u.tabs[size_t(u.pane)]->setChecked(true);
   Settings& s = u.host->Prefs();
@@ -1101,6 +1329,7 @@ void FirstSize() {
 
 void MakeWindow(QtUiHost* host) {
   FollowTheme();
+  demo::KeyNames = LinuxChordName;
   g_ui = new Ui();
   Ui& u = *g_ui;
   u.host = host;
@@ -1110,6 +1339,10 @@ void MakeWindow(QtUiHost* host) {
   u.watch = new QTimer(u.window);
   QObject::connect(u.watch, &QTimer::timeout, u.window, [] {
     if (g_ui && !(QGuiApplication::mouseButtons() & Qt::LeftButton)) EndPreview();
+  });
+  u.beat = new QTimer(u.window);
+  QObject::connect(u.beat, &QTimer::timeout, u.window, [] {
+    if (g_ui) DemoTick();
   });
 
   auto* all = new QVBoxLayout(u.window);
@@ -1137,6 +1370,9 @@ void MakeWindow(QtUiHost* host) {
   u.scroll->setWidgetResizable(true);
   u.scroll->setFrameShape(QFrame::NoFrame);
   u.scroll->setFocusPolicy(Qt::NoFocus);
+  QObject::connect(u.scroll->verticalScrollBar(), &QScrollBar::valueChanged, u.window, [] {
+    if (g_ui) DemoSoon();
+  });
   all->addWidget(u.scroll, 1);
   all->addWidget(new Line);
 
@@ -1220,6 +1456,29 @@ void Window::changeEvent(QEvent* e) {
 bool Window::eventFilter(QObject* o, QEvent* e) {
   if (!g_ui || g_ui->window != this) return false;
   const QEvent::Type t = e->type();
+  switch (t) {
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonPress:
+      if (o != windowHandle()) break;
+      g_ui->mouse = static_cast<QMouseEvent*>(e)->position().toPoint();
+      g_ui->keysLead = false;
+      if (t == QEvent::MouseButtonPress && testAttribute(Qt::WA_KeyboardFocusChange)) {  // Qt leaves it on for good
+        setAttribute(Qt::WA_KeyboardFocusChange, false);
+        update();  // the ring goes
+      }
+      DemoSoon();
+      break;
+    case QEvent::Enter: case QEvent::Leave:
+      if (o != windowHandle()) break;
+      if (t == QEvent::Enter) g_ui->mouse = static_cast<QEnterEvent*>(e)->position().toPoint();
+      else g_ui->mouse.reset();
+      DemoSoon();
+      break;
+    case QEvent::FocusIn: case QEvent::FocusOut: case QEvent::WindowActivate: case QEvent::WindowDeactivate:
+      DemoSoon();
+      break;
+    default: break;
+  }
   if (t != QEvent::KeyPress && t != QEvent::KeyRelease && t != QEvent::ShortcutOverride) return false;
   QWidget* w = o->isWidgetType() ? static_cast<QWidget*>(o) : nullptr;
   const QWidget* top = w;  // also of an open list, and of the question before a reset
@@ -1228,6 +1487,8 @@ bool Window::eventFilter(QObject* o, QEvent* e) {
   const auto& k = *static_cast<QKeyEvent*>(e);
   if (FromRemote(k) || StillHeld(k)) return true;
   if (t != QEvent::KeyPress || g_ui->capture >= 0 || w->window() != this) return false;
+  g_ui->keysLead = true;
+  DemoSoon();
   // The next page. (Before anybody takes Tab for the next widget.)
   const bool ctrl = k.modifiers().testFlag(Qt::ControlModifier);
   const int by = ctrl && k.key() == Qt::Key_Tab ? 1 : ctrl && k.key() == Qt::Key_Backtab ? -1 : 0;
@@ -1269,6 +1530,22 @@ void RefreshSettingsWindow() {
 void RepaintSettingsWindow() {
   if (!g_ui) return;
   for (const auto& f : g_ui->live) f();
+  DemoTick();
+}
+void SettingsWindowPressed(const demo::What& w) {
+  if (!g_ui) return;
+  Ui& u = *g_ui;
+  if (!u.remote || w.model != u.model) {  // not on show, and not to turn up later either
+    u.told = demo::What();
+    return;
+  }
+  const double now = NowMs();
+  u.told = u.demoNext = w;
+  u.toldUntil = now + 3000;
+  u.demoTold = true;
+  u.still = Still();
+  NewDemo(w, now);
+  DemoTick();
 }
 void CloseSettingsWindow() {
   if (g_ui) g_ui->window->close();

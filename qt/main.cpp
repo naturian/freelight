@@ -61,6 +61,7 @@ class App : Remotes, public QtSession, public QtUiHost {
   bool HasPressure(Model m) override { return engine_.HasPressure(m); }
   LPARAM RemoteButtons(Model m) override { return engine_.RemoteButtons(m); }
   bool RemoteConnected(Model m) override { return engine_.RemoteConnected(m); }
+  bool AnimationsOn() override { return QtSession::AnimationsOn(); }  // for the engine as well
   bool Typing() override { return Now() - typed_ < 300; }
   std::wstring TimerLine() override { return engine_.TimerLine(); }
   bool TimerRunning() override { return engine_.TimerRunning(); }
@@ -88,6 +89,7 @@ class App : Remotes, public QtSession, public QtUiHost {
     RefreshSettingsWindow();
   }
   void LiveChanged() override { RepaintSettingsWindow(); }
+  void Pressed(const demo::What& w) override { SettingsWindowPressed(w); }
   bool SeesMotion(Model m) override {
     if (m == SPOTLIGHT_1) return input_.Hears(Source::Spotlight1);
     return input_.Hears(Source::Spotlight2) || input_.Hears(Source::SharedReceiver);

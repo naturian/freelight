@@ -12,6 +12,7 @@
 #include "../qt/guard_linux.h"
 #include "../qt/notes_qt.h"
 #include "../qt/session_qt.h"
+#include "../src/demo.h"
 #include "recording_desktop.h"
 
 static int g_failures = 0;
@@ -74,6 +75,8 @@ struct Desk : Links, QtSession {
   bool SeesMotion(Model) override { return true; }
   void StatusChanged() override {}
   void LiveChanged() override {}
+  std::string pressed;  // what the settings window would show
+  void Pressed(const demo::What& w) override { pressed += " " + std::to_string(w.press) + ":" + EffectKey(w.effect); }
   void DesktopGone(const char*) override {}
 
   // Never to the system. What was sent comes back a moment later.
@@ -261,6 +264,7 @@ void TestHardAndKeys() {
   s.Buttons(BTN_HARD);  // over HID++
   for (int i = 0; i < 10; ++i) s.Motion(1, 1), s.Step();
   CHECK(s.Is(" centre1 spotlight hidden laser"));
+  CHECK(s.os.pressed == " " + std::to_string(demo::kLight) + ":spotlight " + std::to_string(demo::kHard) + ":laser");
   s.Buttons(0);
   s.Wait(700);
   CHECK(s.Is(" none visible"));

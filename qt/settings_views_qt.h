@@ -9,6 +9,7 @@
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QSlider>
 
+#include "../src/demo.h"
 #include "settings_qt.h"
 
 inline QString Qs(const std::wstring& t) { return QString::fromStdWString(t); }
@@ -38,6 +39,19 @@ class SignView : public QWidget {  // a small round sign beside a text
  protected:
   void paintEvent(QPaintEvent*) override;
   Sign sign_ = Sign::Good;
+};
+
+// What a press is set to, as a small picture: beside its list, and in there.
+void DrawPicture(QPainter& p, const QRectF& r, const demo::What& w, const Settings& s, const Tint& t);
+class PictureView : public QWidget {
+ public:
+  explicit PictureView(const Settings& s);
+  void Set(const demo::What& w);
+
+ protected:
+  void paintEvent(QPaintEvent*) override;
+  const Settings& s_;
+  demo::What what_;
 };
 
 // The rounded box behind related settings.
@@ -137,25 +151,33 @@ class Slider : public QSlider {
   void wheelEvent(QWheelEvent* e) override;
 };
 
-// The list must not be taken away while it is open.
+// The list must not be taken away while it is open. Only in there the entries have pictures.
 class Menu : public QComboBox {
  public:
   std::function<void(bool)> open;
+  std::function<void(QPainter& p, const QRectF& r, int i)> picture;
   void showPopup() override;
 
  protected:
+  void initStyleOption(QStyleOptionComboBox* o) const override;
+  void Pictures(bool on);
   void wheelEvent(QWheelEvent* e) override;
   bool eventFilter(QObject* o, QEvent* e) override;
   bool open_ = false;
 };
 
-// The remote as seen from above. What is pressed lights up; a click chooses which button to set up.
+// The remote as seen from above. What is pressed lights up; a click chooses which button to set up. Or a demo of one press, and
+// below it a small screen with what that does.
 class RemoteView : public QLabel {
  public:
   RemoteView(QtUiHost* host, Model model, int key);
-  void Look();                       // has anything changed?
-  void Again() { Say(), update(); }  // the lines below depend on the settings
-  int KeyAt(QPointF p) const;        // -1 = none
+  void Look();                  // has anything changed?
+  int KeyAt(QPointF p) const;   // -1 = none
+  int PartAt(QPointF p) const;  // the same, but back and next apart: highlight, back, next, action
+  // Nothing: no demo. told: a real press did it, so the drawing shows the real buttons. shake: it vibrates, that far to the side.
+  void Show(const demo::What& w, const demo::Frame& f = {}, bool told = false, double shake = 0);
+  const demo::What& Shown() const { return what_; }
+  QRectF Screen() const;        // where the small one is
   std::function<void(int)> picked;
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override { return sizeHint(); }
@@ -164,14 +186,19 @@ class RemoteView : public QLabel {
   void paintEvent(QPaintEvent*) override;
   void mouseReleaseEvent(QMouseEvent* e) override;
   void mouseMoveEvent(QMouseEvent* e) override;
+  void DrawRemote(QPainter& p, const Tint& t) const;
   QRectF Body() const;
   std::vector<QRectF> Keys() const;  // highlight, back, next, action
   void Say();                        // to screen readers
   QtUiHost* const host_;
   const Model model_;
   const int key_;  // the button whose settings are shown
-  LPARAM now_ = 0, seen_ = 0;
+  LPARAM now_ = 0;
   bool on_ = false;
+  demo::What what_;
+  demo::Frame frame_;
+  bool told_ = false;
+  double shake_ = 0;
 };
 
 class BreathView : public QWidget {

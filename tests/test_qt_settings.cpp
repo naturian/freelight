@@ -46,9 +46,9 @@ Q_GUI_EXPORT void qt_handleMouseEvent(QWindow* window, const QPointF& local, con
 
 struct FakeHost : QtUiHost {
   Settings s;
-  LPARAM now = 0, seen = 0;
+  LPARAM now = 0;
   bool there[MODEL_COUNT] = {true, true};
-  bool speed = true, pressure = true, timer = false, start = false, esc = true, tray = true, shows = true, lens = true, typing = false;
+  bool speed = true, pressure = true, timer = false, start = false, esc = true, tray = true, shows = true, lens = true, typing = false, moving = true;
   double breath = -1;
   int escapes = 0, changes = 0, resets = 0, logs = 0, quits = 0;
   std::vector<Note> notes;
@@ -76,6 +76,7 @@ struct FakeHost : QtUiHost {
   bool HasPressure(Model m) override { return there[0] && m == SPOTLIGHT_2 && pressure; }
   LPARAM RemoteButtons(Model) override { return now; }
   bool RemoteConnected(Model m) override { return there[m]; }
+  bool AnimationsOn() override { return moving; }
   bool Typing() override { return typing; }
   std::wstring TimerLine() override {
     return timer ? Tr(L"12:34 left", L"Noch 12:34") : s.timerOn ? Tr(L"Waiting for the first Next", L"Wartet auf das erste „Weiter“") : Tr(L"Not running", L"Läuft gerade nicht");
@@ -100,7 +101,6 @@ struct FakeHost : QtUiHost {
   void Quit() override { ++quits; }
 };
 
-constexpr LPARAM kSeen = BTN_SOFT | BTN_HARD | BTN_TAP | BTN_NEXT;
 static FakeHost host;
 static QPointer<QWidget> win;
 
@@ -133,6 +133,7 @@ static bool Has(const wchar_t* text) {
 }
 static void Mouse(QWidget* w, QPoint at, QEvent::Type type, Qt::MouseButtons held) {
   const QPoint p = w->mapTo(w->window(), at);
+  if (type == QEvent::MouseMove) QCursor::setPos(w->window()->mapToGlobal(p));  // the platform asks there when a tooltip has gone
   qt_handleMouseEvent(w->window()->windowHandle(), p, w->window()->mapToGlobal(p), held, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type, {},
                       int(NowMs()));
   QCoreApplication::sendPostedEvents();
@@ -364,6 +365,8 @@ static void AllOptions() {
   }
   Pane(PANE_POINTER);
   slider(SpeedSlider());
+  names("steady", SteadyNames());
+  CHECK(Has(SteadyName()) && Has(SteadySub()) && Get("steady")->y() + Get("steady")->parentWidget()->y() < Get("movement.0")->parentWidget()->y());
   for (const ToggleOption& o : MovementToggles()) toggle(o);
   for (const ToggleOption& o : RunningToggles()) toggle(o);
   Pane(PANE_TALK);
@@ -587,6 +590,426 @@ static void OpenList() {
   CHECK(Has(L"Etwas fehlt.") && Get("act.2") != c);
   Use(Get("act.2"), int(KeyAction::Mute));
   CHECK(host.s.keys[SPOTLIGHT_2].act[G_BACK] == KeyAction::Mute && static_cast<QComboBox*>(Get("act.2"))->currentText() == "Ton aus/an");
+}
+
+static RemoteView* Remote() { return static_cast<RemoteView*>(Get("remote")); }
+static void Move(QWidget* w, QPoint at = {4, 4}) { Mouse(w, at, QEvent::MouseMove, {}); }
+static void Away() {  // the mouse is where nothing has a demo
+  Move(Get("status"));
+}
+static void Press(Model m, int press, KeyAction a = KeyAction::Default, Effect e = Effect::None) {
+  demo::What w;
+  w.model = m;
+  w.press = press;
+  w.action = a;
+  w.effect = e;
+  SettingsWindowPressed(w);
+}
+static bool Shows(int press, KeyAction a = KeyAction::Default, Effect e = Effect::None, uint16_t chord = 0) {
+  const demo::What& w = Remote()->Shown();
+  const bool good = w.model == host.s.model && w.press == press && w.action == a && w.effect == e && w.chord == chord;
+  if (!good) printf("  it shows press %d, action %d, effect %d, key %X\n", w.press, int(w.action), int(w.effect), w.chord);
+  return good;
+}
+static bool ShowsNothing() { return !Remote()->Shown(); }
+
+static QPoint PartOf(RemoteView* r, int part) {
+  std::vector<QPoint> on;
+  for (int y = 0; y < r->height(); ++y)
+    for (int x = 0; x < r->width(); ++x)
+      if (r->PartAt(QPointF(x, y)) == part) on.push_back({x, y});
+  return on[on.size() / 2];
+}
+
+// What the mouse or the keyboard is on: how it is pressed, and what that does.
+static void Demos() {
+  host = FakeHost();
+  host.s.keys[0].act[G_NEXT] = KeyAction::Mute;
+  Pane(PANE_BUTTONS);
+  Use(Get("model"), 1);
+  Use(Get("key"), 0);
+  Away();
+  Spin(400);
+  CHECK(ShowsNothing());
+  Move(Get("second.squarelight"));
+  Spin(20);
+  CHECK(ShowsNothing());  // not at once
+  Spin(200);
+  CHECK(Shows(demo::kHard, KeyAction::Default, Effect::Squarelight) && Remote()->accessibleDescription().contains("Highlight fest drücken"));
+  Move(Get("second.squarelight")->parentWidget()->parentWidget(), {2, 2});  // beside the tiles: what is set now
+  Spin(200);
+  CHECK(Shows(demo::kHard, KeyAction::Default, host.s.keys[0].second));
+  Click(Get("light.magnifier"), {4, 4});  // chosen: it goes on, also if the page is another one now
+  Spin(200);
+  CHECK(host.s.keys[0].light == Effect::Magnifier && Shows(demo::kLight, KeyAction::Default, Effect::Magnifier));
+  Move(Get("pressure"));
+  Spin(200);
+  CHECK(Shows(demo::kHard, KeyAction::Default, host.s.keys[0].second));
+  Move(Get("act.0")->parentWidget()->parentWidget());  // the whole row
+  Spin(200);
+  CHECK(Shows(G_TAP) && Get("act.0")->accessibleDescription() == "Klickt, wo der Mauszeiger steht.");
+  // The real button comes first, and says what it is.
+  host.now = BTN_HARD;
+  RepaintSettingsWindow();
+  CHECK(ShowsNothing() && Remote()->accessibleName().contains("Fester Druck"));
+  host.now = 0;
+  RepaintSettingsWindow();
+  Spin(200);
+  CHECK(Shows(G_TAP));
+  // The buttons of the drawing, each for itself.
+  RemoteView* r = Remote();
+  const std::pair<int, demo::What> parts[] = {{0, {SPOTLIGHT_2, demo::kLight, KeyAction::Default, Effect::Magnifier}},
+                                              {1, {SPOTLIGHT_2, G_BACK}}, {2, {SPOTLIGHT_2, G_NEXT, KeyAction::Mute}}, {3, {SPOTLIGHT_2, G_ACTION}}};
+  for (const auto& part : parts) {
+    Move(r, PartOf(r, part.first));
+    Spin(200);
+    CHECK(r->Shown() == part.second);
+  }
+  Move(r, {3, 3});
+  Spin(150);
+  CHECK(!ShowsNothing());  // it may only be on its way to the next one
+  Spin(250);
+  CHECK(ShowsNothing());
+  // It moves, and without animations it does not, and is there at once.
+  Move(Get("act.1"));
+  Spin(700);
+  const QImage one = Remote()->grab().toImage();
+  Spin(100);
+  const QImage two = Remote()->grab().toImage();
+  Spin(300);
+  CHECK(one != two || two != Remote()->grab().toImage());
+  // Three times, then it rests.
+  host.s.keys[0].act[G_TAP] = KeyAction::Nothing;
+  RefreshSettingsWindow();
+  Move(Get("act.0"));
+  Spin(200);
+  CHECK(Shows(G_TAP, KeyAction::Nothing));
+  const demo::What w = Remote()->Shown();
+  Spin(int(3 * demo::Length(w, host.s)));
+  const QImage rests = Remote()->grab().toImage();
+  Spin(200);
+  CHECK(rests == Remote()->grab().toImage());
+  Remote()->Show(w, demo::Still(w, host.s));
+  CHECK(rests == Remote()->grab().toImage());
+  host.s.keys[0].act[G_TAP] = KeyAction::Default;
+  RefreshSettingsWindow();
+  Away();
+  Spin(400);
+  host.moving = false;
+  Move(Get("act.0"));
+  Spin(40);
+  CHECK(Shows(G_TAP));
+  const QImage still = Remote()->grab().toImage();
+  Spin(300);
+  CHECK(still == Remote()->grab().toImage());
+  Away();
+  Spin(40);
+  CHECK(ShowsNothing());
+  host.moving = true;
+  // The keyboard: it leads until the mouse moves again.
+  Use(Get("key"), 2);
+  Move(Get("act.9"));
+  Get("act.9")->setFocus();
+  Spin(200);
+  CHECK(Shows(G_ACTION2, host.s.keys[0].act[G_ACTION2]));
+  Type(Qt::Key_Backtab, KEY_TAB, Qt::ShiftModifier);
+  Spin(200);
+  CHECK(win->focusWidget() == Get("act.8") && Shows(G_ACTION));
+  Move(Get("act.9"), {6, 6});
+  Spin(200);
+  CHECK(Shows(G_ACTION2, host.s.keys[0].act[G_ACTION2]));
+  for (QLabel* l : Page()->findChildren<QLabel*>())
+    if (l->text() == "Echter Laser") Move(l);
+  Spin(200);
+  CHECK(Shows(demo::kLaserHold));
+  // Another page, and back: nothing is left of it.
+  Pane(PANE_EFFECTS);
+  Move(Get("fx.laser"));
+  Spin(200);
+  Away();
+  Pane(PANE_BUTTONS);
+  Spin(200);
+  CHECK(ShowsNothing());
+  // A Spotlight 1 has its own.
+  Use(Get("model"), 0);
+  Use(Get("key"), 0);
+  Move(Get("light.laser"));
+  Spin(200);
+  CHECK(host.s.model == SPOTLIGHT_1 && Shows(demo::kLight, KeyAction::Default, Effect::Laser));
+  Away();
+  Spin(400);
+  CHECK(ShowsNothing());
+}
+
+// The page changes under a mouse that rests, and the mouse and the keyboard take turns.
+static void DemosAtRest() {
+  host = FakeHost();
+  KeyPrefs& k = host.s.keys[SPOTLIGHT_2];
+  Pane(PANE_BUTTONS);
+  Use(Get("model"), 1);
+  Use(Get("key"), 0);
+  Away();
+  Spin(400);
+  // A click on the drawing brings another page.
+  const QPointer<RemoteView> before = Remote();
+  Click(before, PartOf(before, 1));
+  Spin(600);
+  CHECK(!before && static_cast<Segments*>(Get("key"))->Chosen() == 1 && Shows(G_BACK));
+  Use(Get("key"), 0);
+  for (const bool moving : {true, false}) {
+    host.moving = moving;
+    Move(Get("light.laser"));
+    Spin(200);
+    const QPointer<QWidget> page = Page();
+    host.pressure = !host.pressure;  // the remote has told what it can do
+    RefreshSettingsWindow();
+    CHECK(Shows(demo::kLight, KeyAction::Default, Effect::Laser));
+    Spin(600);
+    CHECK(!page && Shows(demo::kLight, KeyAction::Default, Effect::Laser));
+    Away();
+    Spin(400);
+  }
+  host.moving = true;
+  // The wheel moves the page along under it.
+  const QSize size = win->size();
+  win->resize(size.width(), 330);
+  Spin(50);
+  Move(Get("light.laser"));
+  Spin(200);
+  CHECK(Shows(demo::kLight, KeyAction::Default, Effect::Laser));
+  const QPoint at = Get("light.laser")->mapTo(win, QPoint(4, 4));
+  for (int i = 0; i < 20 && !Get("second.laser")->rect().contains(Get("second.laser")->mapFrom(win, at)); ++i) {
+    QWidget* on = win->findChild<QScrollArea*>()->viewport();
+    QWheelEvent e(on->mapFrom(win, at), win->mapToGlobal(at), {}, {0, -40}, Qt::NoButton, {}, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(on, &e);
+  }
+  Spin(400);
+  CHECK(Shows(demo::kHard, KeyAction::Default, Effect::Laser));
+  QEvent gone(QEvent::Leave);
+  QCoreApplication::sendEvent(win->windowHandle(), &gone);
+  Spin(400);
+  CHECK(ShowsNothing());
+  win->resize(size);
+  Spin(50);
+  // The keyboard was used once. A click ends that, and the ring goes with it.
+  Get("light.laser")->setFocus();
+  Type(Qt::Key_Tab, KEY_TAB, {}, "\t");
+  Spin(200);
+  CHECK(win->testAttribute(Qt::WA_KeyboardFocusChange) && !ShowsNothing());
+  Click(Get("light.laser"), {4, 4});
+  Spin(200);
+  CHECK(k.light == Effect::Laser && win->focusWidget() == Get("light.laser") && Shows(demo::kLight, KeyAction::Default, Effect::Laser));
+  Away();
+  Spin(500);
+  CHECK(ShowsNothing() && !win->testAttribute(Qt::WA_KeyboardFocusChange));
+  // The real laser cannot be set, but has a demo, so the keyboard gets there as well.
+  Use(Get("key"), 2);
+  Get("act.9")->setFocus();
+  Type(Qt::Key_Tab, KEY_TAB, {}, "\t");
+  Spin(200);
+  QWidget* laser = Get("laser");
+  CHECK(laser && win->focusWidget() == laser && Shows(demo::kLaserHold));
+  if (!laser) return;
+  CHECK(laser->accessibleName() == "Halten: Echter Laser" && !laser->accessibleDescription().isEmpty());
+  QWidget* row = laser->parentWidget()->parentWidget();
+  const QImage ring = row->grab().toImage();
+  Move(Get("act.8"));  // the mouse moves: it leads, but the ring stays for the next key
+  Spin(200);
+  CHECK(Shows(G_ACTION) && row->grab().toImage() == ring);
+  Away();
+  Spin(500);
+  CHECK(Shows(demo::kLaserHold));
+  Click(Get("status"), {4, 4});
+  Spin(500);
+  CHECK(ShowsNothing() && row->grab().toImage() != ring);
+}
+
+static void OpenListDemos() {
+  host = FakeHost();
+  KeyPrefs& k = host.s.keys[SPOTLIGHT_2];
+  k.act[G_NEXT] = KeyAction::Custom;
+  k.chord[G_NEXT] = CHORD_CTRL | VK_OEM_PLUS;
+  Pane(PANE_BUTTONS);
+  Use(Get("model"), 1);
+  Use(Get("key"), 1);
+  Away();
+  auto* c = static_cast<Menu*>(Get("act.5"));
+  CHECK(Get("act.5")->accessibleDescription() == "Drückt Strg + +.");  // as it is called in the list
+  const QSize closed = c->size();
+  c->showPopup();
+  Spin(200);
+  CHECK(Shows(G_NEXT, KeyAction::Custom, Effect::None, CHORD_CTRL | VK_OEM_PLUS));
+  // Every entry has a picture, no two the same; and the chosen one is marked.
+  std::vector<QImage> all;
+  for (int i = 0; i < c->count(); ++i) {
+    if (!c->itemData(i).isValid()) continue;
+    const QImage now = c->itemIcon(i).pixmap(c->iconSize()).toImage();
+    CHECK(!now.isNull() && std::find(all.begin(), all.end(), now) == all.end());
+    all.push_back(now);
+  }
+  CHECK(all.size() > 25);
+  // Over the entries, with the mouse and with the keyboard.
+  const auto over = [&](KeyAction a) {
+    const QModelIndex i = c->model()->index(c->findData(int(a)), 0);
+    c->view()->scrollTo(i);
+    Move(c->view()->viewport(), {20, c->view()->visualRect(i).center().y()});
+    Spin(200);
+  };
+  QWidget* picture = nullptr;  // the one beside the list
+  for (QWidget* w : c->parentWidget()->findChildren<QWidget*>())
+    if (dynamic_cast<PictureView*>(w)) picture = w;
+  const QImage before = picture->grab().toImage();
+  over(KeyAction::BlackScreen);
+  CHECK(Shows(G_NEXT, KeyAction::BlackScreen));
+  const QImage black = picture->grab().toImage();
+  RefreshSettingsWindow();  // the status of the remote is looked at every few seconds
+  CHECK(black != before && picture->grab().toImage() == black && Shows(G_NEXT, KeyAction::BlackScreen));
+  over(KeyAction::Mute);
+  CHECK(Shows(G_NEXT, KeyAction::Mute));
+  over(KeyAction::Custom);
+  CHECK(Shows(G_NEXT, KeyAction::Custom));  // another key
+  c->view()->setCurrentIndex(c->model()->index(c->findData(int(KeyAction::FirstSlide)), 0));
+  Spin(200);
+  CHECK(Shows(G_NEXT, KeyAction::FirstSlide));
+  Press(SPOTLIGHT_2, G_BACK);  // a real press meanwhile
+  CHECK(Shows(G_BACK));
+  c->hidePopup();
+  Spin();
+  CHECK(picture->grab().toImage() == before);
+  CHECK(k.act[G_NEXT] == KeyAction::Custom && c->size() == closed && c->itemIcon(0).isNull() && !dynamic_cast<QComboBox*>(Get("act.5"))->view()->isVisible());
+  Pane(PANE_TALK);
+  Pane(PANE_BUTTONS);
+  Away();
+  // Chosen, and the page is built again.
+  Use(Get("key"), 1);
+  static_cast<Menu*>(Get("act.5"))->showPopup();
+  Spin(150);
+  Use(Get("act.5"), int(KeyAction::Mute));
+  static_cast<Menu*>(Get("act.5"))->hidePopup();
+  Spin(400);
+  CHECK(k.act[G_NEXT] == KeyAction::Mute && ShowsNothing() && Get("act.5")->accessibleDescription() == "Ton aus. Nochmal drücken: Ton an.");
+}
+
+// A real press shows what is set for it, for three seconds.
+static void RealPress() {
+  host = FakeHost();
+  Pane(PANE_BUTTONS);
+  Use(Get("model"), 1);
+  Use(Get("key"), 0);
+  Away();
+  Spin(400);
+  Press(SPOTLIGHT_1, G_NEXT);  // the other remote
+  CHECK(ShowsNothing());
+  // On another page: nothing there, and nothing that turns up when this one is opened.
+  Pane(PANE_TALK);
+  Press(SPOTLIGHT_2, G_TAP);
+  Pane(PANE_BUTTONS);
+  Away();
+  CHECK(ShowsNothing());
+  Press(SPOTLIGHT_2, G_TAP);
+  CHECK(Shows(G_TAP));
+  Pane(PANE_TALK);
+  Pane(PANE_BUTTONS);
+  Away();
+  CHECK(ShowsNothing());
+  Press(SPOTLIGHT_2, G_TAP);
+  Use(Get("model"), 0);  // nor with the other remote, or after that
+  CHECK(ShowsNothing());
+  Use(Get("model"), 1);
+  Away();
+  Spin(20);
+  CHECK(ShowsNothing());
+
+  host.now = BTN_NEXT;
+  RepaintSettingsWindow();
+  Press(SPOTLIGHT_2, G_NEXT);
+  double from = NowMs();
+  CHECK(Shows(G_NEXT) && Remote()->accessibleName().contains("Weiter"));
+  host.now = 0;
+  RepaintSettingsWindow();
+  Move(Get("light.draw"));  // the mouse has to wait
+  Spin(900);
+  CHECK(Shows(G_NEXT));
+  Away();
+  Press(SPOTLIGHT_2, demo::kHard, KeyAction::Default, Effect::Magnifier);  // the next one takes over at once
+  from = NowMs();
+  host.now = BTN_HARD;
+  CHECK(Shows(demo::kHard, KeyAction::Default, Effect::Magnifier));
+  Spin(3300);
+  CHECK(!ShowsNothing());  // held for longer: until a moment after
+  host.now = 0;
+  RepaintSettingsWindow();
+  Spin(700);
+  CHECK(!ShowsNothing());
+  Spin(600);
+  CHECK(ShowsNothing());
+  Press(SPOTLIGHT_2, G_BACK2, KeyAction::FirstSlide);
+  from = NowMs();
+  while (!ShowsNothing() && NowMs() < from + 5000) Spin(10);
+  CHECK(NowMs() - from > 2950 && NowMs() - from < 3600);
+  // Its remote goes in the middle of it.
+  Press(SPOTLIGHT_2, G_BACK);
+  host.there[0] = false;
+  RefreshSettingsWindow();
+  CHECK(ShowsNothing());
+  host.there[0] = true;
+  CloseSettingsWindow();
+  Press(SPOTLIGHT_2, G_BACK);  // and without the window
+  Spin();
+  Open();
+}
+
+// Everything that can be shown, with both remotes: what the small screen shows stays in there, and nothing else is cut off.
+static void AllDemos() {
+  int n = 0;
+  for (const int de : {1, 0})
+    for (const Model m : {SPOTLIGHT_2, SPOTLIGHT_1}) {
+      g_german = de;
+      host = FakeHost();
+      RemoteView v(&host, m, 0);
+      const QSize size = v.sizeHint();
+      v.resize(size + QSize(0, 120));
+      const QRect screen = v.Screen().toAlignedRect();
+      const auto paint = [&](const demo::What& w, const demo::Frame& f) {
+        QImage i(v.size(), QImage::Format_RGB32);
+        i.fill(Qt::gray);
+        v.Show(w, f);
+        v.render(&i, {}, {}, {});
+        return i;
+      };
+      const auto without = [](QImage i, const QRect& r) {
+        QPainter(&i).fillRect(r, Qt::black);
+        return i;
+      };
+      for (int g = 0; g <= demo::kLaserHold; ++g)
+        for (int a = 0; a < (g < G_COUNT ? int(KeyAction::Count) : int(Effect::Count)); ++a) {
+          demo::What w;
+          w.model = m;
+          w.press = g;
+          if (g < G_COUNT) w.action = KeyAction(a);
+          else w.effect = Effect(a);
+          if (w.action == KeyAction::Custom) w.chord = CHORD_CTRL | CHORD_ALT | CHORD_SHIFT | VK_ADD;
+          const double length = demo::Length(w, host.s);
+          for (const double at : {-1., 0.3 * length, 0.55 * length}) {
+            const demo::Frame f = at < 0 ? demo::Still(w, host.s) : demo::At(w, host.s, at);
+            demo::Frame none = f;
+            none.shapes.clear();
+            const QImage full = paint(w, f), empty = paint(w, none);
+            const bool inside = without(full, screen) == without(empty, screen), something = full != empty;
+            // Below what it asks for there is nothing.
+            const QImage below = full.copy(0, size.height(), full.width(), 120);
+            QImage blank(below.size(), below.format());
+            blank.fill(Qt::gray);
+            if (!inside || !something || below != blank) {
+              printf("FAILED Spotlight %d, press %d, %s %d, at %.0f: %s\n", m == SPOTLIGHT_1 ? 1 : 2, g, g < G_COUNT ? "action" : "effect", a, at, !inside ? "outside" : !something ? "nothing" : "too long");
+              ++g_bad;
+            }
+            ++n;
+          }
+        }
+    }
+  g_german = 1;
+  printf("%d pictures of demos\n", n);
 }
 
 static void OwnKey() {
@@ -897,6 +1320,29 @@ static void Shot(const char* dir, const QString& name) {
   CHECK(p.save(QString(dir) + "/" + name + ".png"));
 }
 
+// Some demos at their most telling moment, in one picture.
+static void DemoSheet(const QString& file) {
+  const Model one = SPOTLIGHT_1, two = SPOTLIGHT_2;
+  const demo::What all[] = {{two, demo::kLight, KeyAction::Default, Effect::Squarelight}, {one, demo::kLight, KeyAction::Default, Effect::Laser},
+                            {two, demo::kHard, KeyAction::Default, Effect::Draw}, {two, demo::kLaserHold}, {two, G_BACK_HOLD, KeyAction::MoveScroll},
+                            {one, G_NEXT_HOLD, KeyAction::MovePan}, {two, G_NEXT_HOLD, KeyAction::MoveVolume}, {two, G_ACTION, KeyAction::RestartTimer},
+                            {two, G_ACTION2, KeyAction::Breathe}, {one, G_TAP2, KeyAction::HoldMagnifier}, {two, G_ACTION}, {two, G_TAP, KeyAction::ClearDrawing},
+                            {two, G_NEXT2, KeyAction::Custom, Effect::None, false, CHORD_CTRL | CHORD_SHIFT | VK_OEM_PLUS}, {two, G_NEXT, KeyAction::BlackScreen}};
+  QPixmap sheet;
+  QPainter p;
+  int x = 0;
+  for (const demo::What& w : all) {
+    RemoteView v(&host, w.model, 0);
+    v.resize(v.sizeHint());
+    if (sheet.isNull()) sheet = QPixmap(v.width() * 7, v.height() * 2), sheet.fill(Tint(&v).card), p.begin(&sheet);
+    v.Show(w, demo::At(w, host.s, demo::Length(w, host.s) * 0.4));
+    v.render(&p, {x % 7 * v.width(), x / 7 * v.height()}, {}, {});
+    ++x;
+  }
+  p.end();
+  CHECK(sheet.save(file));
+}
+
 static QPalette Colours(bool dark) {
   if (qgetenv("COLOURS") != "breeze") return ThemePalette(dark, QColor());
   // The colour schemes "Breeze Light" and "Breeze Dark" of KDE.
@@ -927,7 +1373,6 @@ static void Pictures(const char* dir) {
         host = FakeHost();
         host.there[0] = r == 0 || r == 2;
         host.there[1] = r == 1 || r == 2;
-        host.seen = kSeen;
         host.now = r == 0 ? LPARAM(dark ? BTN_HARD : BTN_SOFT) : r == 1 ? LPARAM(BTN_NEXT) : 0;
         host.start = host.s.timerOn = true;
         host.s.alarmAt = 890;
@@ -946,6 +1391,30 @@ static void Pictures(const char* dir) {
                 if (r == 0) Use(Get("act.6"), int(KeyAction::Custom));
               }
               Shot(dir, QString("1-tasten%1").arg(k + 1) + end);
+              if (dir && r < 2) {  // the mouse is on something, and a real press
+                host.now = 0;
+                Move(k == 0 ? Get(r ? "light.laser" : "second.magnifier") : Get(k == 1 ? "act.4" : "act.9"));
+                Spin(1900);
+                CHECK(Remote()->Shown().press == (k == 0 ? int(r ? demo::kLight : demo::kHard) : k == 1 ? 4 : 9));
+                Shot(dir, QString("1-tasten%1-demo").arg(k + 1) + end);
+                Away();
+                host.now = k == 0 ? LPARAM(BTN_HARD) : LPARAM(BTN_NEXT);
+                if (k == 0) Press(r ? SPOTLIGHT_1 : SPOTLIGHT_2, r ? demo::kLight : demo::kHard, KeyAction::Default, Effect::Spotlight);
+                else Press(r ? SPOTLIGHT_1 : SPOTLIGHT_2, G_NEXT, KeyAction::NextSlide);
+                Spin(900);
+                Shot(dir, QString("1-tasten%1-echt").arg(k + 1) + end);
+                Press(r ? SPOTLIGHT_2 : SPOTLIGHT_1, G_NEXT);  // the other remote: ends it, else it would still be there in the next picture
+                host.now = 0;
+                RefreshSettingsWindow();
+                if (k == 2) {  // with the keyboard
+                  Get("act.9")->setFocus();
+                  Type(Qt::Key_Tab, KEY_TAB, {}, "\t");
+                  Spin(1100);
+                  CHECK(Remote()->Shown().press == demo::kLaserHold);
+                  Shot(dir, "1-tasten3-laser" + end);
+                  Click(Get("status"), {4, 4});
+                }
+              }
               if (dir && k == 0 && r == 0) {
                 auto* list = static_cast<QComboBox*>(Get("act.1"));
                 list->showPopup();
@@ -977,6 +1446,7 @@ static void Pictures(const char* dir) {
           }
         }
         if (r) continue;
+        if (dir) DemoSheet(QString(dir) + "/1-demos" + end + ".png");
         // What does not work here: without the rule, on GNOME without the extension, on Sway, on KDE without a package.
         const LinuxInput::Unlock how = LinuxInput::HowToUnlock("/usr/share/freelight/70-freelight.rules", {});
         const Note rule{Note::General, how.why, true, how.commands};
@@ -1020,7 +1490,6 @@ int main(int argc, char** argv) {
       void Quit() override { QCoreApplication::quit(); }
     } live;
     live.there[SPOTLIGHT_1] = false;
-    live.seen = kSeen;
     ShowSettingsWindow(&live);
     const int code = a.exec();
     CloseSettingsWindow();
@@ -1049,6 +1518,11 @@ int main(int argc, char** argv) {
     Notes();
     Dragging();
     OpenList();
+    Demos();
+    DemosAtRest();
+    OpenListDemos();
+    RealPress();
+    AllDemos();
     OwnKey();
     Keyboard();
     Reader();

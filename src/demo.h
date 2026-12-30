@@ -83,5 +83,6 @@ Effect Held(const What& w);  // the effect it is about, if any
 
 std::wstring Title(const What& w);  // "Highlight, twice"
 std::wstring Says(const What& w, const Settings& s);  // what happens, in a sentence
+extern std::wstring (*KeyNames)(uint16_t chord);  // what an own key is called: ChordName, or what the settings window calls it
 
 }  // namespace demo

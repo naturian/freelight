@@ -23,6 +23,7 @@ struct QtUiHost {
   virtual bool HasPressure(Model m) = 0;          // the remote lets us set how hard the hard press is
   virtual LPARAM RemoteButtons(Model m) = 0;      // BTN_* bits pressed right now
   virtual bool RemoteConnected(Model m) = 0;
+  virtual bool AnimationsOn() { return true; }    // false: the user wants none
   virtual bool Typing() { return false; }         // Freelight presses a key at this moment, or has just done so: it is for the slides
   virtual std::wstring TimerLine() = 0;           // "12:34 left", changes every second
   virtual bool TimerRunning() = 0;
@@ -51,5 +52,6 @@ struct QtUiHost {
 void ShowSettingsWindow(QtUiHost* host);
 void RefreshSettingsWindow();  // status, notes or settings changed elsewhere
 void RepaintSettingsWindow();  // only the live parts changed (remote check, timer, breathing)
+void SettingsWindowPressed(const demo::What& w);  // a button was really pressed (Platform::Pressed)
 void CloseSettingsWindow();    // also before the host goes away
 bool SettingsWindowOpen();
