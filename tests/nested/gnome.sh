@@ -62,10 +62,10 @@ say look spot 190; say show none; wait_ 350
 
 echo "--- the remote"
 say light spotlight; js 'move(100, 100); await wait(50)' >/dev/null
-say hold 900; wait_ 500
-is "held: the effect, in the middle of the slides" 'light; js "return tracker.get_pointer()[0].x"' $'spotlight 0.0 1.0\n288?'
+say hold 5000
+soon "held: the effect, in the middle of the slides" 'light; js "return tracker.get_pointer()[0].x"' $'spotlight 0.0 1.0\n288?'
 is "... the pointer is hidden, Esc still belongs to the show" left '{"seen":true,"hidden":true,"esc":false}'
-wait_ 1100
+wait_ 5500
 is "let go: all of it is gone" left "$NOTHING"
 
 echo "--- Esc and clicks"
@@ -106,9 +106,9 @@ say timer >/dev/null; wait_ 1300; shot clock false >/dev/null
 is "the clock is on the screen of the presenter" 'js "const c = ours()._effects._clock; return [c.c.screen, c.c.text]"' '\[0,"*:*"\]'
 at=$(js "const c = ours()._effects._clock.c; return [c.x + 20, c.y + 20]")
 js "const [x, y] = $at; move(x, y); await wait(50); button(true); await wait(50); for (let i = 1; i <= 10; ++i) { move(x + 30 * i, y + 40 * i); await wait(20); } await wait(1100); button(false); await wait(200)" >/dev/null
-is "it can be dragged, also while it goes on" 'js "const c = ours()._effects._clock.c; const [x, y] = $at; return [c.x + 20 - x, c.y + 20 - y]"' '\[30[01],40[01]\]'
+soon "it can be dragged, also while it goes on" 'js "const c = ours()._effects._clock.c; const [x, y] = $at; return [c.x + 20 - x, c.y + 20 - y]"' '\[30[01],40[01]\]'
 js "const [x, y] = $at; move(x + 300, y + 400); await wait(50); button(true); await wait(50); for (let i = 1; i <= 10; ++i) { move(x + 300 + 200 * i, y + 400); await wait(20); } button(false); await wait(200)" >/dev/null
-is "... but not to the audience" 'js "const c = ours()._effects._clock.c; return c.x + c.w"' '1920'
+soon "... but not to the audience" 'js "const c = ours()._effects._clock.c; return c.x + c.w"' '1920'
 sleep 2.5
 yes "its place is kept" 'grep -q "^ClockX=[1-9]" "$XDG_CONFIG_HOME/freelight/settings.ini"'
 shot clock-moved false >/dev/null

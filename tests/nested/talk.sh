@@ -12,7 +12,7 @@ set -u
 B=$(cd "$1" && pwd); what=$2
 export NEST=${NEST:-talk-$what}
 . "$(dirname "$0")/gnome_env.sh" 2>/dev/null; unset XDG_CURRENT_DESKTOP XDG_SESSION_TYPE GSETTINGS_BACKEND
-SHOTS=${3:-$N/shots}; mkdir -p "$SHOTS" "$N/tmp"; export TMPDIR=$N/tmp
+SHOTS=${3:-$N/shots}; mkdir -p "$SHOTS" "$N/tmp"; SHOTS=$(cd "$SHOTS" && pwd); export TMPDIR=$N/tmp
 PARTS=${4:-console clock settings crash}
 D=${D:-29}
 trap nest_stop EXIT

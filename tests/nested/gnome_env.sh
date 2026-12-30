@@ -3,7 +3,7 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.sh"
 UUID=freelight@naturian.github.io
 EXT=$XDG_DATA_HOME/gnome-shell/extensions
-SHOTS=${SHOTS:-$N/shots}; mkdir -p "$SHOTS"
+SHOTS=${SHOTS:-$N/shots}; mkdir -p "$SHOTS"; SHOTS=$(cd "$SHOTS" && pwd)  # the shell has another folder than we
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=ubuntu:GNOME GSK_RENDERER=cairo GSETTINGS_BACKEND=keyfile
 W=freelight-$NEST
 
@@ -63,6 +63,8 @@ screens() { python3 "$HERE/gnome_screens.py" "$@"; js 'await wait(700)' >/dev/nu
 bad=0
 yes() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; fi; }
 is() { local got; got=$(eval "$2"); if [[ "$got" == $3 ]]; then echo "ok    $1"; else echo "FAIL  $1: $got"; bad=1; fi; }
+# The same, but it may take a while: without a graphics card and with few cores the shell is busy for a second or two after many pictures.
+soon() { local got i; for i in $(seq 40); do got=$(eval "$2"); [[ "$got" == $3 ]] && { echo "ok    $1"; return; }; sleep 0.1; done; echo "FAIL  $1: $got"; bad=1; }
 wait_() { js "await wait($1)" >/dev/null; }
 NOTHING='{"seen":false,"hidden":false,"esc":false}'
 # Nothing may be left, nor be taken more often than it was given back.
@@ -71,9 +73,13 @@ left() { js "const e = ours(); return {seen: !!layer()?.visible, hidden: !tracke
 light() { js "const e = ours()._effects; return e._effect + ' ' + e._places.map(p => p.dim.toFixed(1)).join(' ')"; }
 # Is the picture what the other systems would draw? near NAME EFFECT X Y [most pixels that differ a little]
 near() {
-  local name=$1 fx=$2 x=$3 y=$4 few=${5:-20} r; local much=${6:-$((few / 20))}
-  say show "$fx"; js "move($x, $y); await wait(500)" >/dev/null; shot "$name" false >/dev/null
-  r=$("$T" compare "$SHOTS/before.png" "$SHOTS/$name.png" "$scale" "$x" "$y" "$fx" "wide=$wide")
+  local name=$1 fx=$2 x=$3 y=$4 few=${5:-20} r i; local much=${6:-$((few / 20))}
+  say show "$fx"
+  for i in 1 2 3; do  # a slow PC may need longer until it looks as it should
+    js "move($x, $y); await wait($((i * 500)))" >/dev/null; shot "$name" false >/dev/null
+    r=$("$T" compare "$SHOTS/before.png" "$SHOTS/$name.png" "$scale" "$x" "$y" "$fx" "wide=$wide")
+    [[ $r =~ more\ than\ 2:\ ([0-9]+).*24:\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -le "$few" ] && [ "${BASH_REMATCH[2]}" -le "$much" ] && break
+  done
   say show none; wait_ 350
   if [[ $r =~ more\ than\ 2:\ ([0-9]+).*24:\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -le "$few" ] && [ "${BASH_REMATCH[2]}" -le "$much" ]; then
     echo "ok    $name: as on X11 and KDE ($r)"
