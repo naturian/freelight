@@ -50,6 +50,19 @@ static COLORREF At(int x, int y) {
   return c;
 }
 
+// How many of these pixels are white, all of the same moment.
+static int White(int x, int y, int w) {
+  HDC s = GetDC(nullptr), d = CreateCompatibleDC(s);
+  HBITMAP b = CreateCompatibleBitmap(s, w, 1);
+  HGDIOBJ old = SelectObject(d, b);
+  BitBlt(d, 0, 0, w, 1, s, x, y, SRCCOPY | CAPTUREBLT);
+  int n = 0;
+  for (int i = 0; i < w; ++i) n += GetGValue(GetPixel(d, i, 0)) > 200;
+  SelectObject(d, old);
+  DeleteObject(b), DeleteDC(d), ReleaseDC(nullptr, s);
+  return n;
+}
+
 static bool Near(COLORREF a, COLORREF b) {
   const bool same = std::abs(GetRValue(a) - GetRValue(b)) < 24 && std::abs(GetGValue(a) - GetGValue(b)) < 24 && std::abs(GetBValue(a) - GetBValue(b)) < 24;
   if (!same) printf("      %06lx is not %06lx\n", a, b);
@@ -104,7 +117,14 @@ int main() {
   // The ring is there, and the lens is not in its own picture: all of it is as smooth as the window.
   const float scale = float(GetDpiForSystem()) / 96.f;
   int white = 0;
-  for (int x = 0; x < int(170 * scale); ++x) white += GetGValue(At(cx + x, cy)) > 200;
+  for (int i = 0; i < 5; ++i) {  // somebody may move the mouse
+    SetCursorPos(cx, cy);
+    Run(150);
+    white = White(cx, cy, int(170 * scale));
+    POINT p;
+    if (GetCursorPos(&p) && p.x == cx && p.y == cy) break;
+  }
+  printf("the ring is %d pixels wide\n", white);
   CHECK(white >= 1 && white <= int(8 * scale));
   // Switched off, it is a still picture.
   s.liveLens = false;
