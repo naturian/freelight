@@ -26,20 +26,6 @@ NSFont* Body() { return [NSFont systemFontOfSize:13]; }
 NSFont* Small() { return [NSFont systemFontOfSize:11]; }
 NSFont* Head() { return [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold]; }
 
-NSTextField* Label(const std::wstring& text, NSFont* font, NSColor* color) {
-  NSTextField* l = [NSTextField wrappingLabelWithString:Ns(text)];
-  l.selectable = NO;
-  l.font = font;
-  l.textColor = color;
-  return l;
-}
-// A text field keeps two points free on both sides; the text itself shall stand at x.
-CGFloat Place(NSTextField* l, CGFloat x, CGFloat y, CGFloat w) {
-  const CGFloat h = ceil([l.cell cellSizeForBounds:NSMakeRect(0, 0, w + 4, 1000)].height);
-  l.frame = NSMakeRect(x - 2, y, w + 4, h);
-  return h;
-}
-
 NSImage* Symbol(NSString* name, CGFloat size) {
   NSImage* i = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
   return [i imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size weight:NSFontWeightRegular]];
@@ -65,6 +51,13 @@ NSString* PaneSymbol(int p) {
 
 namespace {
 
+// Where a press is set, for its demo: the rectangle on the page and the control, or the box of the tiles.
+struct Spot {
+  NSRect r;
+  int press;  // a Gesture, demo::kLight ...
+  NSView* control;
+};
+
 struct Ui {
   MacUiHost* host = nullptr;
   FLSettingsWindow* window = nil;
@@ -88,7 +81,24 @@ struct Ui {
   NSTimer* watch = nil;           // looks after the live preview
   NSRunningApplication* before = nil;  // who had the keyboard last, besides us
   id others = nil;                // tells when another program gets it
+  id scrolled = nil;
   int taken = -1;                 // the key that was just chosen as an own key
+  std::vector<Spot> spots;
+  FLRemote* remote = nil;         // nil on the other pages
+  NSPoint mouse{};                // where the pointer was last, on the screen: the window changes its height
+  bool mouseIn = false;
+  bool keysLead = false;          // the keyboard was used last: a pointer that rests does not count
+  bool byKeys = false;            // the keyboard was used since the last click
+  int menuPress = -1;             // whose menu is open
+  demo::What menuShows;           // ... and what is lit in it
+  demo::What demo;                // what is shown in the left column right now
+  double demoStart = 0;
+  demo::What demoNext;            // what the pointer or the keyboard is on, since demoSince
+  double demoSince = 0;
+  NSTimer* demoTimer = nil;
+  demo::What told;                // what a button really pressed does, shown until then
+  double toldUntil = 0;
+  bool demoTold = false;          // the demo on show is that one
 };
 Ui* g_ui = nullptr;
 
@@ -132,6 +142,163 @@ void Hold(bool on) {
   if (!g_ui->busy && g_ui->stale) Later([] { Refresh(); });
 }
 
+// ---------------------------------------------------------------- demo
+// What the left column of the Buttons pane shows, as on Windows: the press the pointer or the keyboard is on, and
+// what it does.
+bool Animations() { return !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
+
+demo::What DemoOfAction(Model m, int press, KeyAction a) {
+  const KeyPrefs& k = g_ui->host->Prefs().keys[m];
+  demo::What d;
+  d.model = m;
+  d.press = press;
+  d.action = a;
+  if (a == KeyAction::Custom && k.act[press] == a) d.chord = k.chord[press];
+  return d;
+}
+
+demo::What DemoOf(int press, Effect* tile = nullptr) {
+  const KeyPrefs& k = g_ui->host->Prefs().keys[g_ui->model];
+  if (press >= 0 && press < G_COUNT) return DemoOfAction(g_ui->model, press, k.act[press]);
+  demo::What d;
+  d.model = g_ui->model;
+  d.press = press;
+  if (press == demo::kLight) d.effect = tile ? *tile : k.light;
+  if (press == demo::kHard) d.effect = tile ? *tile : k.second;
+  return d;
+}
+
+demo::What DemoAtPointer() {
+  Ui& u = *g_ui;
+  const NSPoint at = [u.window convertPointFromScreen:u.mouse];
+  if (!NSPointInRect(at, [u.scroll convertRect:u.scroll.bounds toView:nil])) return {};
+  if (const int press = [u.remote pressAt:[u.remote convertPoint:at fromView:nil]]; press >= 0) return DemoOf(press);
+  for (const Spot& s : u.spots) {
+    if (!NSPointInRect([u.page convertPoint:at fromView:nil], s.r)) continue;
+    for (NSView* v in s.control.subviews)
+      if ([v isKindOfClass:FLTile.class] && NSPointInRect([v convertPoint:at fromView:nil], v.bounds)) {
+        Effect e = ((FLTile*)v).effect;
+        return DemoOf(s.press, &e);
+      }
+    return DemoOf(s.press);
+  }
+  return {};
+}
+
+demo::What DemoAtKeyboard() {
+  NSView* v = [g_ui->window.firstResponder isKindOfClass:NSView.class] ? (NSView*)g_ui->window.firstResponder : nil;
+  for (const Spot& s : g_ui->spots) {
+    if (!v || ![v isDescendantOf:s.control]) continue;
+    Effect e = [v isKindOfClass:FLTile.class] ? ((FLTile*)v).effect : Effect::None;
+    return DemoOf(s.press, [v isKindOfClass:FLTile.class] ? &e : nullptr);
+  }
+  return {};
+}
+
+bool Told() {
+  const Ui& u = *g_ui;
+  return u.told && u.remote && u.told.model == u.model && NowMs() < u.toldUntil;
+}
+
+demo::What DemoTarget() {
+  Ui& u = *g_ui;
+  if (Told()) return u.told;
+  if (!u.remote || u.host->RemoteButtons(u.model)) return {};  // the real button lights up instead
+  if (u.menuPress >= 0) return u.menuShows;
+  if (u.mouseIn && !u.keysLead)
+    if (const demo::What d = DemoAtPointer()) return d;
+  return u.byKeys ? DemoAtKeyboard() : demo::What();
+}
+
+constexpr int kDemoRuns = 3;  // then it rests on one picture
+
+bool DemoMoves(double now) {
+  const Ui& u = *g_ui;
+  return u.demo && Animations() && !u.demoTold && now - u.demoStart < kDemoRuns * demo::Length(u.demo, u.host->Prefs());
+}
+
+void ShowDemo() {
+  Ui& u = *g_ui;
+  if (!u.remote) return;
+  const Settings& s = u.host->Prefs();
+  const double now = NowMs();
+  const bool moves = DemoMoves(now);
+  DemoShow d;
+  d.what = u.demo;
+  d.told = u.demoTold;
+  if (u.demoTold && Animations()) {
+    const demo::Take t = demo::Once(u.demo, s);
+    d.frame = demo::At(u.demo, s, std::min(t.from + now - u.demoStart, t.to));
+  } else {
+    d.frame = moves ? demo::At(u.demo, s, now - u.demoStart) : demo::Still(u.demo, s);
+  }
+  if (u.demoTold) {  // the real remote is in the hand: here only what comes of it
+    d.frame.buttons = 0;
+    d.frame.ring = -1;
+    d.frame.swayX = d.frame.swayY = 0;
+    d.frame.upDown = d.frame.around = d.frame.laser = false;
+  }
+  if (moves || (u.demoTold && Animations())) d.shake = std::sin(float(std::fmod(now, 60.0)) / 60 * 6.2832f);
+  u.remote.show = d;
+}
+
+// Shows what the pointer or the keyboard is on by now. Runs by itself for as long as something moves.
+void DemoTick() {
+  Ui& u = *g_ui;
+  const double now = NowMs();
+  bool changed = false;
+  if (u.demoTold) {
+    const int press = u.told.press;
+    const LPARAM hold = press == demo::kLight ? BTN_SOFT : press == demo::kHard ? BTN_HARD : press == G_BACK_HOLD ? BTN_BACK_HOLD
+                        : press == G_NEXT_HOLD ? BTN_NEXT_HOLD : 0;
+    if (Told() && (u.host->RemoteButtons(u.model) & hold)) u.toldUntil = std::max(u.toldUntil, now + 1000);  // still held
+    if (!Told()) {
+      u.demoTold = false;
+      u.demo = u.demoNext = u.told = demo::What();
+      changed = true;
+    }
+  }
+  const demo::What want = DemoTarget();
+  if (want != u.demoNext) {
+    u.demoNext = want;
+    u.demoSince = now;
+  }
+  // Not for everything the pointer passes on its way.
+  const double wait = !Animations() || u.host->RemoteButtons(u.model) ? 0 : want ? 120 : 300;
+  if (u.demo != u.demoNext && now - u.demoSince >= wait) {
+    u.demo = u.demoNext;
+    u.demoStart = now;
+    changed = true;
+  }
+  if (changed || u.demoTimer) ShowDemo();
+  const bool runs = u.demo != u.demoNext || DemoMoves(now) || u.demoTold;
+  if (runs == (u.demoTimer != nil)) return;
+  [u.demoTimer invalidate];
+  u.demoTimer = nil;
+  if (!runs) return;
+  u.demoTimer = [NSTimer timerWithTimeInterval:1 / 60. repeats:YES block:^(NSTimer* t) {
+    if (g_ui && g_ui->demoTimer == t) DemoTick();
+    else [t invalidate];
+  }];
+  [NSRunLoop.mainRunLoop addTimer:u.demoTimer forMode:NSRunLoopCommonModes];  // also while a menu is open
+}
+
+void NoDemo() {
+  Ui& u = *g_ui;
+  u.demo = u.demoNext = u.told = demo::What();
+  u.demoTold = false;
+  u.menuPress = -1;
+}
+
+void PointAt(NSPoint inWindow, bool inside) {
+  Ui& u = *g_ui;
+  const NSPoint p = [u.window convertPointToScreen:inWindow];
+  if (!NSEqualPoints(p, u.mouse)) u.keysLead = false;
+  u.mouse = p;
+  u.mouseIn = inside;
+  DemoTick();
+}
+
 // ---------------------------------------------------------------- one page
 // Goes through a page from top to bottom. dry: only to see which texts it would have, which is all it
 // takes to know whether the one that is shown still fits. No views are made then; everything that gets
@@ -139,10 +306,16 @@ void Hold(bool on) {
 class Page {
  public:
   explicit Page(bool only) : dry(only) {
-    if (!dry) view_ = [[FLFlipped alloc] initWithFrame:NSMakeRect(0, 0, kWidth, 100)];
+    if (dry) return;
+    view_ = [[FLPage alloc] initWithFrame:NSMakeRect(0, 0, kWidth, 100)];
+    view_.pointer = ^(NSPoint at, BOOL inside) {
+      if (g_ui) PointAt(at, inside);
+    };
   }
   const bool dry;
-  FLFlipped* view_ = nil;
+  FLPage* view_ = nil;
+  FLRemote* remote = nil;
+  std::vector<Spot> spots;
   std::vector<std::function<void()>> sync, live;
   std::wstring shape;
   CGFloat x = kMargin, w = kWidth - 2 * kMargin, y = kMargin;
@@ -167,6 +340,12 @@ class Page {
     if (dry) return;
     group_.frame = NSMakeRect(x, y, w, std::max(gy_, least));
     y += group_.frame.size.height + 14;
+  }
+
+  // Everything since from (see Down) sets this press.
+  CGFloat Down() const { return gy_; }
+  void Sets(int press, CGFloat from, NSView* control) {
+    if (!dry) spots.push_back({NSMakeRect(x, y + from, w, gy_ - from), press, control});
   }
 
   // Label and explanation on the left, the control on the right.
@@ -474,11 +653,31 @@ void OnChordKey(uint16_t code, NSEventModifierFlags flags) {
   Changed();
 }
 
+// A picture of what a press does, to the left of its control.
+constexpr CGFloat kPicture = 48;
+FLPicture* PictureOf(const demo::What& w) {
+  FLPicture* i = [[FLPicture alloc] initWithFrame:NSMakeRect(0, 0, kPicture, 27)];
+  i.host = g_ui->host;
+  i.what = w;
+  return i;
+}
+NSView* WithPicture(FLPicture* i, NSView* control) {
+  const NSSize z = control.frame.size;
+  const CGFloat h = std::max(i.frame.size.height, z.height);
+  NSView* box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kPicture + 12 + z.width, h)];
+  [i setFrameOrigin:NSMakePoint(0, (h - i.frame.size.height) / 2)];
+  [control setFrameOrigin:NSMakePoint(kPicture + 12, round((h - z.height) / 2))];
+  [box addSubview:i];
+  [box addSubview:control];
+  return box;
+}
+
 // What a press does: a menu of all actions.
 void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
   const Model model = g_ui->model;
   KeyPrefs* k = &g_ui->host->Prefs().keys[model];
   const std::wstring name = L"act." + std::to_wstring(g);
+  const CGFloat from = p.Down();
   if (g_ui->capture == g) {
     p.Note(L"recorder");
     FLRecorder* r = p.dry ? nil : [[FLRecorder alloc] initWithFrame:NSMakeRect(0, 0, kPopUp, 26)];
@@ -491,8 +690,10 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
         if (g_ui->capture == g && !now) EndCapture();
       });
     };
-    p.Row(label, g_ui->hint.empty() ? Tr(L"Esc: leave it as it was", L"Esc: so lassen, wie es war") : g_ui->hint, r, name + L".key");
-    return;
+    const std::wstring sub = g_ui->hint.empty() ? Tr(L"Esc: leave it as it was", L"Esc: so lassen, wie es war") : g_ui->hint;
+    p.Row(label, sub, p.dry ? nil : WithPicture(PictureOf(DemoOf(g)), r), L"");
+    Page::Name(r, label, sub, name + L".key");
+    return p.Sets(g, from, r);
   }
   p.Note(enabled ? L"on" : L"off");
   if (k->act[g] == KeyAction::Custom) p.Note(MacChordName(k->chord[g]));
@@ -500,6 +701,11 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
   FLPopUp* c = [[FLPopUp alloc] initWithFrame:NSMakeRect(0, 0, kPopUp, 26) pullsDown:NO];
   c.autoenablesItems = NO;
   c.menu.delegate = c;
+  auto entry = [model, g](int tag) {
+    demo::What d = DemoOfAction(model, g, tag == int(KeyAction::Count) ? KeyAction::Custom : KeyAction(tag));
+    if (tag == int(KeyAction::Custom)) d.chord = 0;  // the way to another one
+    return d;
+  };
   const std::vector<KeyAction> actions = ActionChoices(g, k->act[g]);
   for (size_t i = 0; i < actions.size(); ++i) {
     if (i > 0 && ActionGroup(actions[i]) != ActionGroup(actions[i - 1])) [c.menu addItem:NSMenuItem.separatorItem];
@@ -508,13 +714,36 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
       [c.menu addItemWithTitle:Ns(MacChordName(k->chord[g])) action:nil keyEquivalent:@""].tag = int(KeyAction::Count);
     [c.menu addItemWithTitle:Ns(ActionLabel(g, actions[i])) action:nil keyEquivalent:@""].tag = int(actions[i]);
   }
-  [c sizeToFit];
-  c.frame = NSMakeRect(0, 0, kPopUp, c.frame.size.height);
+  for (NSMenuItem* i in c.itemArray)
+    if (!i.separatorItem) i.image = DemoPicture(entry(int(i.tag)), &g_ui->host->Prefs());
+  NSPopUpButtonCell* cell = c.cell;
+  cell.usesItemFromMenu = NO;  // the button shows only the name: the picture stands beside it
+  c.frame = NSMakeRect(0, 0, kPopUp, ceil(c.intrinsicContentSize.height));
   c.enabled = enabled;
+  FLPicture* picture = PictureOf(DemoOf(g));
+  picture.alphaValue = enabled ? 1 : 0.43;
+  // While the menu is open: what is lit in it, else what is set.
+  auto lit = [picture, entry, g](NSMenuItem* i) {
+    if (g_ui) picture.what = g_ui->menuShows = i && !i.separatorItem ? entry(int(i.tag)) : DemoOf(g);
+  };
   c.open = ^(BOOL open) {
     Hold(open);
+    if (!g_ui) return;
+    g_ui->menuPress = open ? g : -1;
+    lit(nil);
+    if (!open && g_ui->window.visible) PointAt(g_ui->window.mouseLocationOutsideOfEventStream, true);  // nobody told us meanwhile
+    DemoTick();
   };
-  auto show = [c, k, g] { [c selectItemWithTag:k->act[g] == KeyAction::Custom ? int(KeyAction::Count) : int(k->act[g])]; };
+  c.lit = ^(NSMenuItem* i) {
+    lit(i);
+    if (g_ui) DemoTick();
+  };
+  auto show = [c, cell, k, g, picture] {
+    [c selectItemWithTag:k->act[g] == KeyAction::Custom ? int(KeyAction::Count) : int(k->act[g])];
+    if (![cell.menuItem.title isEqual:c.titleOfSelectedItem] || cell.menuItem.image)
+      cell.menuItem = [[NSMenuItem alloc] initWithTitle:c.titleOfSelectedItem ?: @"" action:nil keyEquivalent:@""];
+    if (g_ui->menuPress != g) picture.what = DemoOf(g);
+  };
   Page::Act(c, [c, k, g, model, show] {
     const int tag = int(c.selectedTag);
     if (tag == int(KeyAction::Count)) return;  // the key that is set already
@@ -527,7 +756,9 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
   });
   show();
   p.sync.push_back(show);
-  p.Row(label, L"", c, name);
+  p.Row(label, L"", WithPicture(picture, c), L"");
+  Page::Name(c, label, L"", name);
+  p.Sets(g, from, c);
 }
 
 // ---------------------------------------------------------------- permissions
@@ -589,6 +820,14 @@ void ButtonsPage(Page& p, bool single) {
   const wchar_t* hold = Tr(L"Hold", L"Halten");
   const CGFloat top = p.y;
 
+  NSSegmentedControl* remotes = nil;
+  if (!single)
+    remotes = p.Segments({L"Spotlight 1", L"Spotlight 2"}, kLeftCol, [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
+      s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
+      Changed();
+    });
+  const CGFloat above = remotes ? remotes.frame.size.height + 10 : 0;
+
   // Right: what the chosen button does.
   p.x = kMargin + kLeftCol + kGap;
   p.w = kWidth - kMargin - p.x;
@@ -602,23 +841,28 @@ void ButtonsPage(Page& p, bool single) {
   });
   Page::Name(key, Tr(L"Button to set up", L"Taste, die du einstellst"), L"", L"key");
   p.Wide(key, 12, 12);
-  auto tiles = [&](const wchar_t* label, const wchar_t* name, Effect* field) {
+  auto tiles = [&](const wchar_t* label, const wchar_t* name, Effect* field, int sets) {
+    const CGFloat from = p.Down();
     p.Headline(label);
-    p.Wide(p.Tiles(p.w - 2 * kPad, true, label, name, [field] { return *field; }, [field](Effect e) {
+    NSView* box = p.Tiles(p.w - 2 * kPad, true, label, name, [field] { return *field; }, [field](Effect e) {
       *field = e;
       Changed();
-    }), 6, 12);
+    });
+    p.Wide(box, 6, 12);
+    p.Sets(sets, from, box);
   };
   if (u.key == 0) {
-    tiles(one ? hold : Tr(L"Hold lightly", L"Leicht halten"), L"light", &keys->light);
-    if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), L"second", &keys->second);
+    tiles(one ? hold : Tr(L"Hold lightly", L"Leicht halten"), L"light", &keys->light, demo::kLight);
+    if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), L"second", &keys->second, demo::kHard);
     if (!one && (!there || h->HasPressure(model))) {
       const bool can = h->HasPressure(model);
       NSSegmentedControl* c = p.Segments(PressureNames(), 0, [&s] { return Clamp(s.pressure, 0, 3); }, [&s](int i) {
         s.pressure = i;
         Changed();
       }, can);
+      const CGFloat from = p.Down();
       p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure");
+      p.Sets(demo::kHard, from, c);
     }
     ActionRow(p, press, G_TAP, there);
     ActionRow(p, twice, G_TAP2, there);
@@ -637,27 +881,27 @@ void ButtonsPage(Page& p, bool single) {
     const bool has = h->HasActionButton(SPOTLIGHT_2);
     ActionRow(p, press, G_ACTION, has);
     ActionRow(p, twice, G_ACTION2, has);
-    p.Info(hold, Tr(L"Real laser", L"Echter Laser"), p.w - 2 * kPad - kPopUp + 8);
+    const CGFloat from = p.Down();
+    NSTextField* laser = p.dry ? nil : Label(Tr(L"Real laser", L"Echter Laser"), Body(), NSColor.secondaryLabelColor);
+    if (laser) Place(laser, 0, 0, kPopUp - 4);
+    p.Row(hold, L"", p.dry ? nil : WithPicture(PictureOf(DemoOf(demo::kLaserHold)), laser), L"");
+    p.Sets(demo::kLaserHold, from, laser);
     p.Hint(Tr(L"The remote does the laser itself. Never point it at eyes.",
               L"Den Laser schaltet der Spotlight selbst. Nie auf Augen richten."));
   }
-  // As tall as the fullest one, so that nothing jumps when another button is chosen.
-  p.End(one ? 408 : 432);
+  // As tall as the fullest one, so that nothing jumps when another button is chosen or a demo has more to say.
+  p.End(std::max<CGFloat>(one ? 408 : 432, above + kRemoteHeight));
   const CGFloat bottom = p.y;
 
   // Left: the remote, live.
   p.x = kMargin;
   p.w = kLeftCol;
   p.y = top;
-  if (!single) {
-    NSSegmentedControl* c = p.Segments({L"Spotlight 1", L"Spotlight 2"}, kLeftCol, [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
-      s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
-      Changed();
-    });
-    Page::Name(c, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), L"", L"model");
-    [c setFrameOrigin:NSMakePoint(p.x, p.y)];
-    [p.view_ addSubview:c];
-    p.y += c.frame.size.height + 10;
+  if (remotes) {
+    Page::Name(remotes, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), L"", L"model");
+    [remotes setFrameOrigin:NSMakePoint(p.x, p.y)];
+    [p.view_ addSubview:remotes];
+    p.y += above;
   }
   FLGroup* left = p.Begin();
   p.End(NSMaxY(right.frame) - p.y);
@@ -674,10 +918,12 @@ void ButtonsPage(Page& p, bool single) {
     Refresh();
   };
   r.identifier = @"remote";
-  r.toolTip = Ns(Tr(L"Click a button to set it up", L"Klick auf eine Taste, um sie einzustellen"));
+  r.accessibilityHelp = Ns(Tr(L"Click a button to set it up", L"Klick auf eine Taste, um sie einzustellen"));
+  [r look];
   [left addSubview:r];
+  p.remote = r;
   p.live.push_back([r] { [r look]; });
-  p.sync.push_back([r] { r.needsDisplay = YES; });  // the lines below depend on the settings
+  p.sync.push_back([r] { [r look]; });
   p.y = bottom;
 }
 
@@ -724,6 +970,11 @@ void PointerPage(Page& p) {
   p.Begin();
   const bool any = h->RemoteConnected(SPOTLIGHT_1) || h->RemoteConnected(SPOTLIGHT_2);
   if (!any || h->HasPointerSpeed()) p.Slider(SpeedSlider(), h->HasPointerSpeed(), L"speed");
+  Settings& s = h->Prefs();
+  p.Row(SteadyName(), SteadySub(), p.Segments(SteadyNames(), 0, [&s] { return s.steady; }, [&s](int i) {
+    s.steady = i;
+    Changed();
+  }), L"steady");
   int i = 0;
   for (const ToggleOption& o : MovementToggles()) p.Toggle(o, L"movement." + std::to_wstring(i++));
   p.End();
@@ -947,6 +1198,8 @@ void Take(Page& p, bool animate) {
   u.page = p.view_;
   u.sync = std::move(p.sync);
   u.live = std::move(p.live);
+  u.spots = std::move(p.spots);
+  u.remote = p.remote;
   u.shape = std::move(p.shape);
   u.scroll.documentView = u.page;
   Fit(animate);
@@ -956,6 +1209,8 @@ void Take(Page& p, bool animate) {
   if (u.capture >= 0) focus = Ns(L"act." + std::to_wstring(u.capture) + L".key");
   else if ([focus hasSuffix:@".key"]) focus = [focus substringToIndex:focus.length - 4];  // back to its menu
   if (NSView* v = focus ? Find(u.page, focus) : nil) [u.window makeFirstResponder:v];
+  ShowDemo();
+  DemoTick();
   if (old) dispatch_async(dispatch_get_main_queue(), ^{
     Forget(old);  // only now: a control in it may be in the middle of telling us about a click
   });
@@ -975,6 +1230,7 @@ void Refresh() {
     }
   }
   for (const auto& f : u.sync) f();
+  DemoTick();
 }
 
 void ShowPane(int pane) {
@@ -982,6 +1238,7 @@ void ShowPane(int pane) {
   u.pane = (pane + PANE_COUNT) % PANE_COUNT;
   u.capture = -1;
   u.busy = 0;
+  NoDemo();
   EndPreview();
   u.window.title = Ns(PaneName(u.pane));
   u.window.toolbar.selectedItemIdentifier = Ns(L"pane." + std::to_wstring(u.pane));
@@ -1055,6 +1312,13 @@ void MakeWindow(MacUiHost* host) {
   u.scroll.hasVerticalScroller = YES;
   u.scroll.autohidesScrollers = YES;
   u.scroll.scrollerStyle = NSScrollerStyleOverlay;  // does not take room from the page
+  u.scroll.contentView.postsBoundsChangedNotifications = YES;
+  u.scrolled = [NSNotificationCenter.defaultCenter addObserverForName:NSViewBoundsDidChangeNotification
+                                                               object:u.scroll.contentView
+                                                                queue:nil
+                                                           usingBlock:^(NSNotification*) {
+                                                             if (g_ui) DemoTick();  // something else is under the pointer
+                                                           }];
   [root addSubview:u.scroll];
 
   NSBox* line = [[NSBox alloc] initWithFrame:NSMakeRect(0, kFooter - 1, b.size.width, 1)];
@@ -1105,7 +1369,11 @@ void MakeWindow(MacUiHost* host) {
 @implementation FLSettingsWindow
 - (void)sendEvent:(NSEvent*)e {
   if (g_ui && (FromRemote(e) || StillHeld(e))) return;
+  const bool click = e.type == NSEventTypeLeftMouseDown, key = e.type == NSEventTypeKeyDown;
+  if (g_ui && (click || key)) g_ui->keysLead = g_ui->byKeys = key;
+  if (g_ui && click) PointAt(e.locationInWindow, true);
   [super sendEvent:e];
+  if (g_ui && key) DemoTick();  // it may be somewhere else now
 }
 - (BOOL)performKeyEquivalent:(NSEvent*)e {
   if (g_ui && (FromRemote(e) || StillHeld(e))) return YES;
@@ -1167,17 +1435,28 @@ void MakeWindow(MacUiHost* host) {
 }
 // Another window has the keyboard now: a key that is pressed there is not meant for us.
 - (void)windowDidResignKey:(NSNotification*)n {
-  if (g_ui) EndCapture();
+  if (!g_ui) return;
+  EndCapture();
+  g_ui->mouseIn = g_ui->byKeys = false;
+  DemoTick();
+}
+// Dragged by its title bar the window takes the pointer along, and nobody tells where it is then.
+- (void)windowDidMove:(NSNotification*)n {
+  if (!g_ui || !g_ui->window.visible) return;
+  g_ui->mouse = NSEvent.mouseLocation;
+  DemoTick();
 }
 - (void)windowWillClose:(NSNotification*)n {
   if (!g_ui) return;
   EndPreview();
+  [g_ui->demoTimer invalidate];
   // Without the window neither Esc nor its button could end the effect any more.
   if (!g_ui->host->HearsKeys()) g_ui->host->Escape();
   Ui* u = g_ui;
   g_ui = nullptr;
   u->window.delegate = nil;
   [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:u->others];
+  [NSNotificationCenter.defaultCenter removeObserver:u->scrolled];
   // macOS leaves an app without windows in front. Whoever was there before gets the keyboard back.
   if (NSApp.active && u->before && !u->before.terminated) {
     if (@available(macOS 14.0, *)) {
@@ -1278,6 +1557,22 @@ void RefreshSettingsWindow() {
 void RepaintSettingsWindow() {
   if (!g_ui) return;
   for (const auto& f : g_ui->live) f();
+  DemoTick();
+}
+
+void SettingsWindowPressed(const demo::What& w) {
+  if (!g_ui) return;
+  Ui& u = *g_ui;
+  if (!u.remote || w.model != u.model) {  // not on show, and not to turn up later either
+    u.told = demo::What();
+    return;
+  }
+  u.told = u.demo = u.demoNext = w;
+  u.demoStart = NowMs();
+  u.toldUntil = u.demoStart + 3000;
+  u.demoTold = true;
+  ShowDemo();
+  DemoTick();
 }
 
 bool SettingsWindowOpen() { return g_ui != nullptr; }

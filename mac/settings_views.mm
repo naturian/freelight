@@ -11,9 +11,23 @@ NSColor* Rgb(uint32_t rgb, CGFloat alpha) {
   return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255. green:((rgb >> 8) & 255) / 255. blue:(rgb & 255) / 255. alpha:alpha];
 }
 
-bool IsDark(NSView* v) {
-  NSAppearanceName n = [v.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
-  return [n isEqual:NSAppearanceNameDarkAqua];
+bool IsDark(NSAppearance* a) {
+  return [[a bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]] isEqual:NSAppearanceNameDarkAqua];
+}
+bool IsDark(NSView* v) { return IsDark(v.effectiveAppearance); }
+
+NSTextField* Label(const std::wstring& text, NSFont* font, NSColor* color) {
+  NSTextField* l = [NSTextField wrappingLabelWithString:Ns(text)];
+  l.selectable = NO;
+  l.font = font;
+  l.textColor = color;
+  return l;
+}
+// A text field keeps two points free on both sides; the text itself shall stand at x.
+CGFloat Place(NSTextField* l, CGFloat x, CGFloat y, CGFloat w) {
+  const CGFloat h = ceil([l.cell cellSizeForBounds:NSMakeRect(0, 0, w + 4, 1000)].height);
+  l.frame = NSMakeRect(x - 2, y, w + 4, h);
+  return h;
 }
 
 namespace {
@@ -67,10 +81,12 @@ void BeChoice(NSButton* b) {
   b.cell.accessibilityRole = NSAccessibilityRadioButtonRole;
 }
 
-// The same small pictures as on Windows, 48 x 30.
+// The same small pictures as on Windows, 48 x 30 or a little less high.
 void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
-  NSColor* paper = Rgb(dark ? 0xC9CED6 : 0xDFE5EC);
-  NSColor* ink = Rgb(dark ? 0x7C8592 : 0x98A3B1);
+  // What is drawn has to stand out: a white pen on dark, a black one on light.
+  const bool onDark = e == Effect::Laser ? demo::OnDark(laser, dark) : e == Effect::Draw ? demo::OnDark(pen, dark) : dark;
+  NSColor* paper = Rgb(onDark ? demo::kDarkPaper : demo::kLightPaper);
+  NSColor* ink = Rgb(onDark ? 0x8E9AA9 : 0x98A3B1);
   NSColor* night = Rgb(dark ? 0x101215 : 0x353B44);
   const CGFloat cx = NSMidX(r), cy = NSMidY(r);
   if (e == Effect::None) {
@@ -87,10 +103,10 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
   } else if (e == Effect::Squarelight) {
     Fill(Round(NSMakeRect(cx - 14, cy - 8, 28, 16), 2), NSColor.whiteColor);
   } else if (e == Effect::Magnifier) {
-    Fill(Oval({cx + 6, cy}, 11), NSColor.whiteColor);
+    Fill(Oval({cx + 6, cy}, 11), dark ? Rgb(0x20262D) : NSColor.whiteColor);
     Fill(Round(NSMakeRect(cx, cy - 5, 12, 4), 2), ink);
     Fill(Round(NSMakeRect(cx, cy + 2, 9, 4), 2), ink);
-    Stroke(Oval({cx + 6, cy}, 11), night, 2);
+    Stroke(Oval({cx + 6, cy}, 11), dark ? Rgb(0xE6EBF1) : night, 2);
   } else if (e == Effect::Laser) {
     Fill(Oval({cx + 9, cy}, 8), Rgb(laser, 0.33));
     Fill(Oval({cx + 9, cy}, 4), Rgb(laser));
@@ -103,11 +119,145 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
     Stroke(p, Rgb(pen), 2.5);
   }
 }
+
+// ---------------------------------------------------------------- demo
+// The small screen of a demo.
+void DrawShapes(const std::vector<demo::Shape>& shapes, NSRect r) {
+  using demo::Shape;
+  NSGraphicsContext* now = NSGraphicsContext.currentContext;
+  [now saveGraphicsState];
+  NSAffineTransform* t = [NSAffineTransform transform];
+  [t translateXBy:r.origin.x yBy:r.origin.y];
+  [t scaleXBy:r.size.width / demo::kW yBy:r.size.height / demo::kH];
+  [t concat];
+  for (const Shape& s : shapes) {
+    const NSRect b = NSMakeRect(s.x, s.y, s.w, s.h);
+    NSColor* c = Rgb(s.rgb, Clamp(s.a, 0.f, 1.f));
+    NSBezierPath* p = [NSBezierPath bezierPath];
+    for (const demo::Point& q : s.pts) p.empty ? [p moveToPoint:NSMakePoint(q.x, q.y)] : [p lineToPoint:NSMakePoint(q.x, q.y)];
+    switch (s.kind) {
+      case Shape::Box:
+      case Shape::Oval:
+        p = s.kind == Shape::Box ? Round(b, s.r) : [NSBezierPath bezierPathWithOvalInRect:b];
+        s.stroke > 0 ? Stroke(p, c, s.stroke) : Fill(p, c);
+        break;
+      case Shape::Line: Stroke(p, c, s.stroke); break;
+      case Shape::Area: Fill(p, c); break;
+      case Shape::Text: {
+        NSDictionary* how = @{NSFontAttributeName : [NSFont systemFontOfSize:s.size weight:s.bold ? NSFontWeightSemibold : NSFontWeightRegular],
+                              NSForegroundColorAttributeName : c};
+        const NSSize z = [Ns(s.text) sizeWithAttributes:how];
+        [Ns(s.text) drawAtPoint:NSMakePoint(NSMidX(b) - z.width / 2, NSMidY(b) - z.height / 2) withAttributes:how];
+        break;
+      }
+      case Shape::Dim:
+        [p appendBezierPathWithRect:NSMakeRect(-1, -1, demo::kW + 2, demo::kH + 2)];
+        [p appendBezierPath:Round(b, s.r)];
+        p.windingRule = NSWindingRuleEvenOdd;  // what is inside both stays free
+        Fill(p, c);
+        break;
+      case Shape::Clip:
+        [now saveGraphicsState];
+        [[NSBezierPath bezierPathWithOvalInRect:b] addClip];
+        break;
+      case Shape::Unclip: [now restoreGraphicsState]; break;
+    }
+  }
+  [now restoreGraphicsState];
+}
+
+void DrawScreen(const std::vector<demo::Shape>& shapes, NSRect r, CGFloat rad) {
+  [NSGraphicsContext saveGraphicsState];
+  [Round(r, rad) addClip];
+  DrawShapes(shapes, r);
+  [NSGraphicsContext restoreGraphicsState];
+  Stroke(Round(NSInsetRect(r, 0.5, 0.5), rad - 0.5), [NSColor.labelColor colorWithAlphaComponent:0.2], 1);
+}
+
+// The own key a demo is about, 0 = none. Not set for twice, it is that of the single press.
+uint16_t DemoChord(const demo::What& w, const Settings& s) {
+  if (w.action == KeyAction::Custom) return w.chord;
+  if (w.action != KeyAction::Default || (w.press != G_TAP2 && w.press != G_BACK2 && w.press != G_NEXT2)) return 0;
+  const KeyPrefs& k = s.keys[w.model];
+  return k.act[w.press - 1] == KeyAction::Custom ? k.chord[w.press - 1] : uint16_t(0);
+}
+
 }  // namespace
+
+void MacKeys(std::vector<demo::Shape>& shapes, uint16_t chord) {
+  if (!chord) return;
+  const uint16_t vk = chord & 0xFF;
+  std::wstring key = MacChordName(vk);
+  if (vk >= VK_MULTIPLY && vk <= VK_DIVIDE) key = key.substr(key.rfind(L' ') + 1);  // what is printed on it, without "Keypad"
+  const bool other = !key.empty() && key != ChordName(vk);
+  for (demo::Shape& s : shapes) {
+    if (s.kind != demo::Shape::Text) continue;
+    for (const uint16_t m : {CHORD_CTRL, CHORD_ALT, CHORD_SHIFT})
+      if (ChordName(uint16_t(m | vk)) == s.text + L" + " + ChordName(vk)) s.text = MacModifiers(m);
+    if (!other || !s.bold || s.text.size() < 2) continue;  // a sign is right already
+    s.text = key;
+    if (key.size() < 3) s.size = std::max(s.size, s.h * 0.6f);  // a sign instead of a word
+  }
+}
+
+namespace {
+void DrawPicture(const demo::What& w, const Settings& s, NSRect r, CGFloat rad, bool dark) {
+  std::vector<demo::Shape> shapes = demo::Picture(w, s, dark);
+  if (!shapes.empty()) {
+    MacKeys(shapes, DemoChord(w, s));
+    return DrawScreen(shapes, r, rad);
+  }
+  [NSGraphicsContext saveGraphicsState];
+  NSAffineTransform* t = [NSAffineTransform transform];
+  [t translateXBy:r.origin.x yBy:r.origin.y];
+  [t scaleXBy:r.size.width / 48 yBy:r.size.height / 27];
+  [t concat];
+  DrawEffect(demo::Held(w), NSMakeRect(0, 0, 48, 27), dark, s.laserColor, s.penColor);
+  [NSGraphicsContext restoreGraphicsState];
+}
+}  // namespace
+
+std::wstring DemoSays(const demo::What& w, const Settings& s) {
+  std::wstring t = demo::Says(w, s);
+  if (w.action == KeyAction::Custom && w.chord)
+    if (const size_t at = t.find(ChordName(w.chord)); at != std::wstring::npos) t.replace(at, ChordName(w.chord).size(), MacChordName(w.chord));
+  return t;
+}
+
+NSImage* DemoPicture(const demo::What& w, const Settings* s) {
+  const demo::What what = w;
+  NSImage* i = [NSImage imageWithSize:NSMakeSize(32, 18) flipped:YES drawingHandler:^(NSRect r) {
+    DrawPicture(what, *s, r, 3, IsDark(NSAppearance.currentDrawingAppearance));
+    return YES;
+  }];
+  i.cacheMode = NSImageCacheNever;  // it may be light now and dark later
+  return i;
+}
 
 @implementation FLFlipped
 - (BOOL)isFlipped {
   return YES;
+}
+@end
+
+@implementation FLPage
+- (instancetype)initWithFrame:(NSRect)f {
+  if ((self = [super initWithFrame:f]))
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                       options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
+                                                               NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+                                                         owner:self
+                                                      userInfo:nil]];
+  return self;
+}
+- (void)mouseEntered:(NSEvent*)e {
+  if (self.pointer) self.pointer(e.locationInWindow, YES);
+}
+- (void)mouseMoved:(NSEvent*)e {
+  if (self.pointer) self.pointer(e.locationInWindow, YES);
+}
+- (void)mouseExited:(NSEvent*)e {
+  if (self.pointer) self.pointer(e.locationInWindow, NO);
 }
 @end
 
@@ -206,10 +356,33 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 }
 @end
 
+// ---------------------------------------------------------------- action
+@implementation FLPicture
+- (void)setWhat:(demo::What)w {
+  _what = w;
+  self.needsDisplay = YES;  // its colours may have changed as well
+}
+- (void)drawRect:(NSRect)dirty {
+  DrawPicture(self.what, self.host->Prefs(), self.bounds, 4, IsDark(self));
+}
+@end
+
 // ---------------------------------------------------------------- remote
+constexpr CGFloat kDemoEdge = 14, kDemoTop = 244;
+const CGFloat kRemoteHeight = 420;
+
 @implementation FLRemote {
-  LPARAM now_, seen_;
+  LPARAM now_;
   BOOL on_;
+  NSTextField *first_, *second_;  // below the picture
+}
+- (instancetype)initWithFrame:(NSRect)f {
+  if ((self = [super initWithFrame:f])) {
+    [self addSubview:first_ = Label(L"", [NSFont systemFontOfSize:13], NSColor.labelColor)];
+    [self addSubview:second_ = Label(L"", [NSFont systemFontOfSize:11], NSColor.secondaryLabelColor)];
+    first_.accessibilityElement = second_.accessibilityElement = NO;  // the picture says it
+  }
+  return self;
 }
 // Proportions as on the real remotes. The Spotlight 1 has no action button.
 - (NSRect)body {
@@ -222,13 +395,18 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
   if (self.model == SPOTLIGHT_1) return {round(25, 31, 23), round(25, 100, 23), round(25, 65.5, 39)};
   return {round(27, 39, 49), round(13.8, 78.5, 23), round(40.2, 78.5, 23), NSMakeRect(b.origin.x + 51, b.origin.y + 26, 7, 27)};
 }
-- (int)keyAt:(NSPoint)p {
+- (int)pressAt:(NSPoint)p {
+  static const int presses[] = {demo::kLight, G_BACK, G_NEXT, G_ACTION};
   const std::vector<NSRect> keys = [self keys];
   for (size_t i = 0; i < keys.size(); ++i) {
     const CGFloat more = keys[i].size.width < 10 ? 7 : keys[i].size.width < 30 ? 1.5 : 0;
-    if (NSPointInRect(p, NSInsetRect(keys[i], -more, -more))) return i == 0 ? 0 : i == 3 ? 2 : 1;
+    if (NSPointInRect(p, NSInsetRect(keys[i], -more, -more))) return presses[i];
   }
   return -1;
+}
+- (int)keyAt:(NSPoint)p {
+  const int press = [self pressAt:p];
+  return press < 0 ? -1 : press == demo::kLight ? 0 : press == G_ACTION ? 2 : 1;
 }
 - (BOOL)acceptsFirstMouse:(NSEvent*)e {
   return YES;
@@ -244,12 +422,49 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 }
 - (void)look {
   const BOOL on = self.host->RemoteConnected(self.model);
-  const LPARAM now = on ? self.host->RemoteButtons(self.model) : 0, seen = 0;
-  if (on == on_ && now == now_ && seen == seen_) return;
+  const LPARAM now = on ? self.host->RemoteButtons(self.model) : 0;
+  if (on == on_ && now == now_ && second_.stringValue.length + first_.stringValue.length) return;
   on_ = on;
   now_ = now;
-  seen_ = seen;
   self.needsDisplay = YES;
+  [self words];
+}
+- (void)setShow:(DemoShow)show {
+  const bool other = show.what != _show.what || show.told != _show.told;
+  _show = std::move(show);
+  self.needsDisplay = YES;
+  if (other) [self words];
+}
+- (BOOL)plays {  // else what is really pressed comes first
+  return _show.what && (_show.told || !now_);
+}
+- (NSRect)screen {
+  const CGFloat w = self.bounds.size.width - 2 * kDemoEdge;
+  return NSMakeRect(kDemoEdge, kDemoTop + 20, w, round(w * demo::kH / demo::kW));
+}
+- (void)words {
+  const CGFloat w = self.bounds.size.width - 2 * kDemoEdge;
+  auto put = [&](NSTextField* l, const std::wstring& t, NSTextAlignment a, CGFloat y) {
+    l.stringValue = Ns(t);
+    l.hidden = t.empty();
+    l.alignment = a;
+    return t.empty() ? 0 : Place(l, kDemoEdge, y, w);
+  };
+  NSFont* head = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+  if (self.plays) {
+    first_.font = head;
+    put(first_, demo::Title(_show.what), NSTextAlignmentLeft, kDemoTop - 2);
+    put(second_, DemoSays(_show.what, self.host->Prefs()), NSTextAlignmentLeft, NSMaxY(self.screen) + 6);
+    return;
+  }
+  // What is pressed right now, by its name: light and hard look much the same.
+  const wchar_t* name = PressedName(now_, self.model == SPOTLIGHT_1);
+  first_.font = name ? head : [NSFont systemFontOfSize:12];
+  const CGFloat h = put(first_, name ? name : on_ ? L"" : Tr(L"Not connected. Press a button on the remote.", L"Nicht verbunden. Drück eine Taste am Spotlight."),
+                        NSTextAlignmentCenter, kDemoTop - 2);
+  put(second_, name ? L"" : Tr(L"Press a button on the remote or point at an action to see here what it does.",
+                               L"Drück eine Taste am Spotlight oder zeig auf eine Aktion, dann siehst du hier, was passiert."),
+      NSTextAlignmentCenter, kDemoTop + (h > 0 ? h + 8 : 0));
 }
 - (BOOL)isAccessibilityElement {
   return YES;
@@ -259,16 +474,18 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 }
 - (NSString*)accessibilityLabel {
   std::wstring t = self.model == SPOTLIGHT_1 ? L"Spotlight 1" : L"Spotlight 2";
-  if (!on_) return Ns(t + L", " + Tr(L"not connected", L"nicht verbunden"));
-  for (const CheckRow& r : CheckRows(self.host->Prefs(), self.model == SPOTLIGHT_1)) {
-    if (now_ & r.bits) t += std::wstring(L", ") + r.name + Tr(L": pressed", L": gedrückt");
-    else if (seen_ & r.bits) t += std::wstring(L", ") + r.name + Tr(L": works", L": funktioniert");
-  }
+  if (!on_) t += std::wstring(L", ") + Tr(L"not connected", L"nicht verbunden");
+  if (const wchar_t* name = PressedName(now_, self.model == SPOTLIGHT_1)) t += std::wstring(L", ") + name + Tr(L": pressed", L": gedrückt");
   return Ns(t);
 }
+- (id)accessibilityValue {
+  return self.plays ? [NSString stringWithFormat:@"%@: %@", first_.stringValue, second_.stringValue] : second_.stringValue;
+}
 - (void)drawRect:(NSRect)dirty {
-  [self look];
-  const bool dark = IsDark(self), one = self.model == SPOTLIGHT_1, hard = now_ & BTN_HARD, soft = (now_ & BTN_SOFT) && !hard;
+  const bool demo = self.plays;
+  const demo::Frame shown = demo ? _show.frame : demo::Frame();
+  const LPARAM now = demo && !_show.told ? shown.buttons : now_;
+  const bool dark = IsDark(self), one = self.model == SPOTLIGHT_1, hard = now & BTN_HARD, soft = (now & BTN_SOFT) && !hard;
   const CGFloat a = on_ ? 1 : 0.43;
   NSColor* accent = NSColor.controlAccentColor;
   NSColor* chosen = [NSColor colorWithWhite:1 alpha:on_ ? 0.94 : 0.6];  // the button whose settings are shown
@@ -290,10 +507,23 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 
   const NSRect body = [self body];
   const std::vector<NSRect> keys = [self keys];
+  [NSGraphicsContext saveGraphicsState];
+  if (demo) {  // held at its lower end and moved
+    [Round(self.bounds, 10) addClip];
+    NSAffineTransform* t = [NSAffineTransform transform];
+    [t translateXBy:NSMidX(body) + shown.swayX * 6 + (shown.buzz > 0 ? 1.6 * _show.shake : 0)
+                yBy:NSMaxY(body) + shown.swayY * 7 - std::fabs(shown.swayX) * 2];
+    [t rotateByDegrees:shown.swayX * 8];
+    [t translateXBy:-NSMidX(body) yBy:-NSMaxY(body)];
+    [t concat];
+    if (shown.laser)
+      for (const CGFloat width : {7., 2.})
+        Stroke(Lines({{NSMidX(body), body.origin.y + 1}, {NSMidX(body), body.origin.y - 60}}), Rgb(0xFF2020, width > 3 ? 0.27 : 1), width);
+  }
   if (one) {
     metal(body, 4, 0x5E6063, 0x8E9094);
   } else {
-    const bool lit = now_ & (BTN_ACTION | BTN_ACTION_SHORT);
+    const bool lit = now & (BTN_ACTION | BTN_ACTION_SHORT);
     Fill(Round(keys[3], 2), lit ? accent : Rgb(dark ? 0x9A9DA2 : 0x1C1C1C, a));  // sticks out of the side
     if (lit || self.key == 2) Stroke(Round(NSInsetRect(keys[3], -2.5, -2.5), 4), lit ? accent : NSColor.labelColor, 2);
     metal(body, 18, 0x262626, 0x4C4C4C);
@@ -304,7 +534,7 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
     for (int i = 1; i <= 2; ++i)
       Stroke(Oval(Middle(pad), pad.size.width / 2 + (i == 1 ? 9 : 15)), [accent colorWithAlphaComponent:i == 1 ? 0.5 : 0.27], 2);
   roundKey(pad, one ? 0x7C7E82 : 0x2C2C2C, one ? 0x86888C : 0x7E7E7E, hard, self.key == 0);
-  if (soft || (now_ & (BTN_TAP | BTN_DOUBLETAP))) {
+  if (soft || (now & (BTN_TAP | BTN_DOUBLETAP))) {
     Fill([NSBezierPath bezierPathWithOvalInRect:pad], [accent colorWithAlphaComponent:0.47]);
     Stroke([NSBezierPath bezierPathWithOvalInRect:NSInsetRect(pad, 1.5, 1.5)], accent, 3);
   }
@@ -315,29 +545,45 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
   }
   const LPARAM bits[] = {0, BTN_BACK | BTN_BACK_HOLD, BTN_NEXT | BTN_NEXT_HOLD};
   for (size_t i = 1; i < 3; ++i) {
-    const bool lit = now_ & bits[i], big = one && i == 2;
+    const bool lit = now & bits[i], big = one && i == 2;
     if (one && !big) roundKey(keys[i], 0x7C7E82, 0x86888C, lit, self.key == 1);
     else roundKey(keys[i], 0x2A2A2A, big ? 0x3C3E40 : 0x333333, lit, self.key == 1);
     arrow(keys[i], i == 2 ? 1 : -1, big ? 6 : 4, lit ? On(accent) : one && !big ? Rgb(0x2E2F31, a) : Rgb(0xC8C8C8, a));
   }
 
-  const CGFloat ly = NSMaxY(body) + 14, w = self.bounds.size.width;
-  NSFont* font = [NSFont systemFontOfSize:12];
-  if (!on_ || (!seen_ && !now_))
-    return Text(on_ ? Tr(L"Press a button. It lights up here.", L"Drück eine Taste. Sie leuchtet hier auf.")
-                    : Tr(L"Not connected. Press a button on the remote.", L"Nicht verbunden. Drück eine Taste am Spotlight."),
-                NSMakeRect(12, ly, w - 24, 64), font, NSColor.secondaryLabelColor, NSTextAlignmentCenter);
-  const std::vector<CheckRow> rows = CheckRows(self.host->Prefs(), one);
-  for (size_t i = 0; i < rows.size(); ++i) {
-    const CGFloat y = ly + 22 * CGFloat(i);
-    const bool lit = i == 0 ? soft : (now_ & rows[i].bits) != 0;
-    if (lit || (seen_ & rows[i].bits))
-      Tick({30, y + 8}, 7, lit ? accent : [NSColor.labelColor colorWithAlphaComponent:0.2], lit ? On(accent) : NSColor.labelColor);
-    else
-      Stroke(Oval({30, y + 8}, 6), NSColor.tertiaryLabelColor, 1.3);
-    Text(rows[i].name, NSMakeRect(44, y, w - 50, 18), lit ? [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold] : font,
-         lit ? NSColor.labelColor : NSColor.secondaryLabelColor, NSTextAlignmentLeft);
+  if (shown.ring >= 0) {
+    const LPARAM at = shown.ringAt;
+    const NSRect r = keys[at & (BTN_BACK | BTN_BACK_HOLD) ? 1 : at & (BTN_NEXT | BTN_NEXT_HOLD) ? 2 : at & (BTN_ACTION | BTN_ACTION_SHORT) && !one ? 3 : 0];
+    Stroke(Oval(Middle(r), std::min(r.size.width, r.size.height) / 2 + 3 + 16 * shown.ring), [accent colorWithAlphaComponent:0.86 * (1 - shown.ring)], 2.5);
   }
+  [NSGraphicsContext restoreGraphicsState];
+  if (!demo) return;
+
+  if (shown.buzz > 0)  // it vibrates: arcs on both sides
+    for (int i = 0; i < 2; ++i)
+      for (const CGFloat from : {-28., 152.}) {
+        NSBezierPath* p = [NSBezierPath bezierPath];
+        [p appendBezierPathWithArcWithCenter:Middle(body) radius:body.size.width / 2 + 13 + 9 * i startAngle:from endAngle:from + 56];
+        Stroke(p, [accent colorWithAlphaComponent:i ? 0.51 : 0.94], 2.6);
+      }
+  if (shown.upDown) {  // beside it: which way it is moved
+    const CGFloat cx = shown.around ? 24 : 30, cy = body.origin.y + body.size.height * 0.62;
+    auto head = [&](CGFloat dx, CGFloat dy, float way) {
+      const NSPoint m = NSMakePoint(cx + dx * 13, cy + dy * 13);
+      const bool on = way > 0.12f;
+      Stroke(Lines({{m.x - dx * 5 - dy * 5, m.y - dy * 5 - dx * 5}, m, {m.x - dx * 5 + dy * 5, m.y - dy * 5 + dx * 5}}),
+             on ? accent : [NSColor.labelColor colorWithAlphaComponent:0.25], on ? 2.6 : 2);
+    };
+    head(0, -1, -shown.swayY);
+    head(0, 1, shown.swayY);
+    if (shown.around) {
+      head(-1, 0, -shown.swayX);
+      head(1, 0, shown.swayX);
+    }
+  }
+  std::vector<demo::Shape> shapes = shown.shapes;
+  MacKeys(shapes, DemoChord(_show.what, self.host->Prefs()));
+  DrawScreen(shapes, self.screen, 5);
 }
 @end
 
@@ -412,6 +658,9 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 }
 - (void)menuDidClose:(NSMenu*)menu {
   if (self.open) self.open(NO);
+}
+- (void)menu:(NSMenu*)menu willHighlightItem:(NSMenuItem*)item {
+  if (self.lit) self.lit(item);
 }
 @end
 

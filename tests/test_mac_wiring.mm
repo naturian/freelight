@@ -18,6 +18,7 @@
 #include "../mac/guard_mac.h"
 #include "../mac/input_mac.h"
 #include "../mac/session_mac.h"
+#include "../src/demo.h"
 
 extern char** environ;
 static int g_failures = 0;
@@ -140,6 +141,11 @@ struct Desk : Links, MacSession {
   void RefreshLens() override { log += " lens"; }
   void StatusChanged() override {}
   void LiveChanged() override {}
+  void Pressed(const demo::What& w) override {
+    if (w.press >= G_COUNT) pressed += std::string(w.press == demo::kLight ? " light " : " hard ") + EffectKey(w.effect);
+    else pressed += " " + std::to_string(w.press) + ":" + std::to_string(int(w.action));
+  }
+  std::string pressed;  // what the settings window is told
   void ShowToast(const std::wstring& t) override { log += t.empty() ? " quiet" : " message"; }
   void CloseOverlay() override { log += " closed"; }
   void ForgetButtons() override { log += " forgotten"; }
@@ -293,6 +299,34 @@ void TestHardAndKeys() {
   k.os.log.clear();
   k.os.End();
   CHECK(k.os.log == " noclock closed returned");
+}
+
+// The settings window hears of every real press, at once.
+void TestPressed() {
+  printf("what the settings window is told\n");
+  const WPARAM buttons = PE_BUTTONS | SPOTLIGHT_2 << 8;
+  Setup s;
+  for (int i = 0; i < 40; ++i) s.Motion(1, 1), s.Step();
+  CHECK(s.os.pressed == " light spotlight");
+  s.engine.OnRemoteEvent(buttons, BTN_HARD);
+  CHECK(s.os.pressed == " light spotlight hard laser");
+  s.engine.OnRemoteEvent(buttons, 0);
+  s.Wait(700);
+  CHECK(s.os.pressed == " light spotlight hard laser");
+
+  Setup k;  // typed by the remote itself
+  k.Key(0x4F);
+  k.Wait(100);
+  CHECK(k.os.pressed == " " + std::to_string(G_NEXT) + ":0");
+  k.os.pressed.clear();
+  k.engine.OnRemoteEvent(buttons, BTN_BACK_HOLD);
+  k.engine.OnRemoteEvent(buttons, 0);
+  CHECK(k.os.pressed == " " + std::to_string(G_BACK_HOLD) + ":" + std::to_string(int(KeyAction::FirstSlide)));
+  k.os.pressed.clear();
+  k.os.TogglePause();
+  k.engine.OnRemoteEvent(buttons, BTN_HARD);
+  k.engine.OnRemoteEvent(buttons, 0);
+  CHECK(k.os.pressed.empty());
 }
 
 // A quick firm press never was a light one. How long it lasted is only in the log.
@@ -744,6 +778,7 @@ int main(int argc, char** argv) {
     TestIdle();
     TestHold();
     TestHardAndKeys();
+    TestPressed();
     TestHardAtOnce();
     TestEveryEffect();
     TestPointerStays();

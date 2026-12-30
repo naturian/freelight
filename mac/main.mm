@@ -130,6 +130,7 @@ class App : Remotes, public MacSession, public MacUiHost {
     RefreshSettingsWindow();
   }
   void LiveChanged() override { RepaintSettingsWindow(); }
+  void Pressed(const demo::What& w) override { SettingsWindowPressed(w); }
   bool SeesMotion(Model m) override {
     if (m == SPOTLIGHT_1) return input_.Hears(Source::Spotlight1);
     return input_.Hears(Source::Spotlight2) || input_.Hears(Source::SharedReceiver);

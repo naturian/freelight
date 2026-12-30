@@ -6,6 +6,10 @@
 #include "../src/common.h"
 #include "../src/settings.h"
 
+namespace demo {
+struct What;
+}
+
 enum class MacPermission { InputMonitoring = 0, Accessibility, ScreenRecording };
 
 // What the window and the menu want to know of the app, and what they ask it to do: UiHost of
@@ -62,6 +66,7 @@ bool WantsMagnifier(MacUiHost* host);
 // it: it would come up over a running show.
 void ShowSettingsWindow(MacUiHost* host);
 void RefreshSettingsWindow();  // status, permissions or settings changed elsewhere
-void RepaintSettingsWindow();  // only the live parts changed (remote check, timer, breathing)
+void RepaintSettingsWindow();  // only the live parts changed (pressed buttons, timer, breathing)
+void SettingsWindowPressed(const demo::What& w);  // a button was really pressed: shows what that does
 void CloseSettingsWindow();    // also before the host goes away
 bool SettingsWindowOpen();
