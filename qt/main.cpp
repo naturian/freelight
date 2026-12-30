@@ -55,12 +55,14 @@ class App : Remotes, public QtSession, public QtUiHost {
   bool CanTry(Effect e) override { return CanShow(e); }
   void Preview(Effect e) override { engine_.Preview(CanShow(e) ? e : Effect::None); }
   void Escape() override { engine_.OnKey(Source::Other, VK_ESCAPE, true); }
+  bool EscEnds() override { return HearsEsc(); }
   bool HasActionButton(Model m) override { return engine_.HasActionButton(m); }
   bool HasPointerSpeed() override { return engine_.HasPointerSpeed(); }
   bool HasPressure(Model m) override { return engine_.HasPressure(m); }
   LPARAM RemoteButtons(Model m) override { return engine_.RemoteButtons(m); }
   LPARAM RemoteSeen(Model m) override { return engine_.RemoteSeen(m); }
   bool RemoteConnected(Model m) override { return engine_.RemoteConnected(m); }
+  bool Typing() override { return Now() - typed_ < 300; }
   std::wstring TimerLine() override { return engine_.TimerLine(); }
   bool TimerRunning() override { return engine_.TimerRunning(); }
   void ToggleTimer() override { engine_.ToggleTimer(); }
@@ -78,6 +80,7 @@ class App : Remotes, public QtSession, public QtUiHost {
   bool HasInk() override { return QtSession::HasInk(); }
   void ClearInk() override { QtSession::ClearInk(); }  // for the engine as well
   void TogglePause() override { QtSession::TogglePause(); }
+  bool HasTray() override { return tray_.Shown(); }
   void Quit() override { QCoreApplication::quit(); }
 
   // Platform and DesktopHost, as far as they are about the app
@@ -96,6 +99,10 @@ class App : Remotes, public QtSession, public QtUiHost {
   }
 
  private:
+  void Press(uint16_t chord, ShowApp front) override {
+    typed_ = Now();
+    QtSession::Press(chord, front);
+  }
   void StartDevices() override;
   void StopDevices(bool forGood) override;
   void ForgetButtons() override {
@@ -112,6 +119,7 @@ class App : Remotes, public QtSession, public QtUiHost {
   SeatWatch seat_;
   Tray tray_;
   const wchar_t* otherApp_ = nullptr;
+  double typed_ = -1e9;  // when we sent a key last
   bool started_ = false, otherAppWarned_ = false, sendingAllowed_ = true, locked_ = false;
 };
 

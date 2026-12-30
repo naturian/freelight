@@ -185,6 +185,7 @@ void Tray::Make() {
   icon_->setContextMenu(menu_.get());
   icon_->show();
   Log("tray: there is one");
+  RefreshSettingsWindow();  // it offers to quit as long as there is none
 }
 
 void Tray::Fill(QMenu* menu) {

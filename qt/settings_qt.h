@@ -16,6 +16,7 @@ struct QtUiHost {
   virtual void TryEffect(Effect e) = 0;     // toggle an effect on/off
   virtual bool CanTry(Effect e) = 0;        // false: it cannot be shown here
   virtual void Escape() = 0;                // Esc was pressed in the window: ends such an effect
+  virtual bool EscEnds() { return true; }   // Esc anywhere else ends it, too (Platform::HearsEsc)
   virtual void Preview(Effect e) = 0;       // live preview while a slider is dragged (None = stop)
   virtual bool HasActionButton(Model m) = 0;
   virtual bool HasPointerSpeed() = 0;             // a connected remote lets us set its speed
@@ -23,6 +24,7 @@ struct QtUiHost {
   virtual LPARAM RemoteButtons(Model m) = 0;      // BTN_* bits pressed right now
   virtual LPARAM RemoteSeen(Model m) = 0;         // BTN_* bits pressed at least once so far
   virtual bool RemoteConnected(Model m) = 0;
+  virtual bool Typing() { return false; }         // Freelight presses a key at this moment, or has just done so: it is for the slides
   virtual std::wstring TimerLine() = 0;           // "12:34 left", changes every second
   virtual bool TimerRunning() = 0;
   virtual void ToggleTimer() = 0;
@@ -32,6 +34,7 @@ struct QtUiHost {
   virtual bool Autostart() = 0;
   virtual void SetAutostartPref(bool on) = 0;
   virtual void OpenLogFolder() = 0;
+  virtual bool HasTray() { return true; }         // false: there is no icon, so the window has to offer what is only there
 
   // What does not work here, or not yet, and what to do about it: a missing udev rule, a missing extension. The most important
   // first. Empty: all is well. Changes come with RefreshSettingsWindow.
