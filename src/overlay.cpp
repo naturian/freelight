@@ -1025,7 +1025,7 @@ struct Overlay::Impl {
         if (wasBusy) LogStats();
         wasBusy = false;
         // Ahead of time: Windows takes a while for it, which would delay the first lens.
-        if (P.live && !live.Running() && !RunningOnWine()) live.Start();
+        if (P.live && !live.Running() && !RunningOnWine() && live.Start()) lensDirty = true;
         if (!P.live) live.Stop();
         bool inkVisible = false;
         for (auto& k : inks)

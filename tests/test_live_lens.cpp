@@ -140,6 +140,7 @@ int main() {
   CHECK(Near(At(cx - 60, cy), g_left));  // gone
   s.liveLens = true;
   o.SetParams(OverlayParams::From(s));
+  Run(400);  // it starts ahead of time, after a still picture
   o.SetEffect(Effect::Magnifier);  // and once more
   Run(600);
   g_left = RGB(40, 180, 60);
