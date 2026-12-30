@@ -25,11 +25,13 @@ const QString kName = "io.github.naturian.Freelight.Shell", kPath = "/io/github/
               kIface = "io.github.naturian.Freelight.Shell1", kUuid = "freelight@naturian.github.io";
 const QString kShell = "org.gnome.Shell", kShellPath = "/org/gnome/Shell", kExtensions = "org.gnome.Shell.Extensions",
               kProperties = "org.freedesktop.DBus.Properties";
-constexpr uint kVersion = 1;       // of the extension that comes with this Freelight. One that is older still has to do
+constexpr char kCode[] = FREELIGHT_EXTENSION;  // the extension that comes with this Freelight, see CODE in extension.js. An older one still has to do
 constexpr int kStart = 800;        // ms, while nothing is shown yet
 constexpr int kPointer = 100;      // ... in the middle of everything
 constexpr int kLimit = 5000;       // ... when nobody waits
 constexpr int kAgain = 5000;       // ... until we ask for Esc once more, if somebody else has it
+constexpr int kTries = 5;          // to say hello, one a second. After that it is no matter of a moment any more:
+constexpr int kLater = 10000;      // ms, until the next one
 constexpr int kBack = 1500;        // GNOME switches it off and on again: that is no reason to complain
 
 QString Json(const QJsonObject& o) { return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)); }
@@ -186,6 +188,7 @@ void GnomeDesktop::OwnerChanged(const QString& name, const QString&, const QStri
     return;
   }
   tries_ = 0;
+  ++round_;
   now.isEmpty() ? Lost() : Greet(false);
 }
 
@@ -198,18 +201,20 @@ void GnomeDesktop::Greet(bool wait) {
 void GnomeDesktop::Greeted(const QDBusMessage& m) {
   const QJsonObject o = Object(First(m));
   if (m.type() != QDBusMessage::ReplyMessage || !o.contains("version")) {
-    Log("gnome: the extension does not answer: %s", qPrintable(m.errorMessage()));
-    if (++tries_ <= 5) QTimer::singleShot(1000, this, [this] {
-      if (host_ && state_ != State::Works && bus_.interface()->isServiceRegistered(kName)) Greet(false);
+    if (++tries_ <= kTries) Log("gnome: the extension does not answer: %s", qPrintable(m.errorMessage()));
+    QTimer::singleShot(tries_ < kTries ? 1000 : kLater, this, [this, round = round_] {
+      if (host_ && round == round_ && state_ != State::Works && !greeted_) Greet(false);  // another round: it has gone, and may have come again
     });
+    if (tries_ == kTries) Set(State::Silent);
     return;
   }
-  version_ = uint(o["version"].toInt());
+  tries_ = 0;
+  old_ = o["code"].toString() != kCode;
   animations_ = o["animations"].toBool(true);
   windows_ = WindowsFrom(Text(o["windows"]));
   escFree_ = true;
   ink_ = false;
-  Log("gnome: the extension is there, version %u", version_);
+  Log("gnome: the extension is there, version %d%s", o["version"].toInt(), old_ ? ", but not the code that came with us" : "");
   if (o["failed"].toBool()) return Set(State::Failed);
   greeted_ = true;
   NewScreens(ScreensFrom(Text(o["screens"])), state_ == State::Asking && boxes_.empty());
@@ -251,7 +256,7 @@ void GnomeDesktop::AskGnome() {
     if (m.type() == QDBusMessage::ReplyMessage) user_ = m.arguments().value(0).value<QDBusVariant>().variant().toBool();
   }, kLimit);
   Ask(To(kShell, kShellPath, kExtensions, "GetExtensionInfo", {kUuid}), [this](const QDBusMessage& m) {
-    if (state_ == State::Works || state_ == State::Failed || greeted_) return;
+    if (state_ == State::Works || state_ == State::Silent || state_ == State::Failed || greeted_) return;
     if (m.type() != QDBusMessage::ReplyMessage) {  // GNOME has only just started, or it is not there: then its name will come
       if (++asked_ <= 20 && bus_.interface()->isServiceRegistered(kShell)) AskSoon();
       return;
@@ -292,7 +297,8 @@ Abilities GnomeDesktop::Can() const {
 
 std::vector<Note> GnomeDesktop::Notes() const {
   switch (state_) {
-    case State::Works: return version_ < kVersion ? std::vector<Note>{notes::ExtensionOld()} : std::vector<Note>();
+    case State::Works: return old_ ? std::vector<Note>{notes::ExtensionOld()} : std::vector<Note>();
+    case State::Silent: return {notes::ExtensionSilent()};
     case State::Failed:
     case State::Unfit: return {notes::ExtensionUnfit()};
     case State::Missing: return {notes::ExtensionMissing()};

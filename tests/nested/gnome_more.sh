@@ -40,10 +40,23 @@ if [ "$part" = all ] || [ "$part" = notes ]; then
   sed -i 's/"45".*"51"/"12"/' "$EXT/$UUID/metadata.json"
   shell_again --virtual-monitor 1920x1080; sleep 1.7
   says "a GNOME it is not made for" 'note - Die Erweiterung kennt diese GNOME-Version noch nicht*'
-  sed -i 's/"12"/"46"/' "$EXT/$UUID/metadata.json"; sed -i 's/^const VERSION = 1;/const VERSION = 0;/' "$EXT/$UUID/extension.js"
+  cp "$HERE/../../linux/gnome-extension/metadata.json" "$EXT/$UUID/"; echo '// as it was before an update' >>"$EXT/$UUID/effects.js"
   kill "$(pid gnome)"; gone "$(pid gnome)"; shell_again --virtual-monitor 1920x1080
   is "an older one still works" 'say state | head -1' 'can draws*'
   says "... and the user is told" 'note ! Freelight wurde aktualisiert*'
+  cp "$HERE/../../linux/gnome-extension/effects.js" "$EXT/$UUID/"  # the package brings the new one, and Freelight starts again
+  export QT_QPA_PLATFORM=offscreen  # or it would go with the shell
+  say quit; gone "$(pid drive)"; drive; sleep 0.3
+  says "... until the next login, for GNOME has the old code still" 'note ! Freelight wurde aktualisiert*'
+  kill "$(pid gnome)"; gone "$(pid gnome)"; shell_again --virtual-monitor 1920x1080
+  is "... then no more" 'say state | head -1; say notes | grep -c aktualisiert' $'can draws*\n0'
+
+  echo "--- another program is faster"
+  as_other() { js "Gio.DBus.session.call('io.github.naturian.Freelight.Shell', '/io/github/naturian/Freelight/Shell', 'io.github.naturian.Freelight.Shell1', '$1', null, null, 0, -1, null, null); await wait(300)" >/dev/null; }
+  say quit; gone "$(pid drive)"; as_other Hello; drive; sleep 5
+  says "it has the extension" 'note - Die Freelight-Erweiterung antwortet nicht*'
+  as_other Bye; sleep 10.5
+  is "it leaves: everything works" 'say state | head -1' 'can draws lens sees places esc'
   say quit; unset FREELIGHT_DESKTOP; export QT_QPA_PLATFORM=wayland
 fi
 

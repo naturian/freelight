@@ -7,7 +7,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
-import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -19,6 +18,16 @@ const NAME = 'io.github.naturian.Freelight.Shell';
 const PATH = '/io/github/naturian/Freelight/Shell';
 const IFACE = 'io.github.naturian.Freelight.Shell1';
 const VERSION = 1;  // of what follows. GNOME runs the old code until the next login, so the app may be newer than we are
+// The code that runs here, in the numbers with which CMake writes it into the app (FREELIGHT_EXTENSION): after an update they differ until the
+// next login, also if VERSION is the same. Read now, for later there may be other files in this place.
+const CODE = ['compat', 'effects', 'extension', 'shapes'].map(name => {
+  try {
+    const file = Gio.File.new_for_uri(import.meta.url).get_parent().get_child(`${name}.js`);
+    return GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, file.load_bytes(null)[0]).slice(0, 8);
+  } catch {
+    return '';
+  }
+}).join('');
 
 // What has several parts is JSON; the app and src/ know what it means. Signals go to the app alone, not to everybody on the bus.
 const XML = `<node><interface name="${IFACE}">
@@ -78,10 +87,7 @@ export default class FreelightExtension extends Extension {
     // Only its events: nothing runs while nothing changes.
     const soon = () => this._lookSoon();
     global.display.connectObject('in-fullscreen-changed', soon, 'restacked', soon, 'notify::focus-window', soon,
-      'workareas-changed', () => this._show(() => this._screensChanged()),
-      'accelerator-activated', (_d, action) => this._show(() => this._escPressed(action)), this);
-    if (compat.tellsRelease)
-      global.display.connectObject('accelerator-deactivated', (_d, action) => this._show(() => this._escReleased(action)), this);
+      'workareas-changed', () => this._show(() => this._screensChanged()), this);
     global.workspace_manager.connectObject('active-workspace-changed', soon, this);
     Main.layoutManager.connectObject('monitors-changed', () => this._show(() => this._screensChanged()), this);
     St.Settings.get().connectObject('notify::enable-animations', () =>
@@ -123,10 +129,12 @@ export default class FreelightExtension extends Extension {
       this._app = sender;
       this._watch = Gio.bus_watch_name_on_connection(Gio.DBus.session, sender, Gio.BusNameWatcherFlags.NONE, null, () => this._forgetApp());
     }
+    this._bindEsc();
     this._watchWindows(this._windowsThatCount());
     this._toldWindows = JSON.stringify(this._listWindows());
     return ['(s)', [JSON.stringify({
       version: VERSION,
+      code: CODE,
       failed: this._failed,
       animations: St.Settings.get().enable_animations,
       screens: this._screens,
@@ -140,9 +148,11 @@ export default class FreelightExtension extends Extension {
       () => this._watch && Gio.bus_unwatch_name(this._watch),
       () => this._soon && GLib.Source.remove(this._soon),
       () => this._watchWindows([]),
-      () => this._ungrabEsc(),
+      () => this._stopEsc(),
+      () => this._escBound && compat.unbindEsc(),
       () => this._effects?.clear());
     this._watch = this._soon = 0;
+    this._escBound = false;
     this._app = null;
   }
 
@@ -166,7 +176,7 @@ export default class FreelightExtension extends Extension {
   _fail(e) {
     logError(e, 'Freelight');
     this._failed = true;
-    each(() => this._effects.clear(), () => this._ungrabEsc(), () => this._tell('Failed'));
+    each(() => this._effects.clear(), () => this._stopEsc(), () => this._tell('Failed'));
   }
 
   // Whatever the app or GNOME calls.
@@ -226,44 +236,40 @@ export default class FreelightExtension extends Extension {
   }
 
   // ---------------------------------------------------------------------- Esc
-  // Taken from the show, so that the first one ends the effect and not the talk. False: another program has it already.
+  // Taken from the show, so that the first one ends the effect and not the talk. Ours as long as the app is there, but only while _esc is set
+  // GNOME stops at it; else it goes on to the program as if we were not here. False: another program has it already.
   TakeEsc(take) {
-    if (!take) {
-      // Not while it is held: the show would get it after all, or hear it being let go of.
-      this._escUnwanted = true;
-      if (!this._escHeld)
-        this._ungrabEsc();
-      return ['(b)', [true]];
-    }
-    this._escUnwanted = false;
-    if (!this._esc && !this._failed) {
-      const action = global.display.grab_accelerator('Escape', compat.escFlags());
-      if (action !== Meta.KeyBindingAction.NONE) {
-        this._esc = action;
-        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.ALL);
-      }
-    }
-    return ['(b)', [!!this._esc]];
+    this._escUnwanted = !take;
+    if (take)
+      this._setEsc(!this._failed && this._bindEsc());
+    else if (!this._escHeld)  // while it is held the show would get it after all, or hear it being let go of
+      this._setEsc(false);
+    return ['(b)', [!take || this._esc]];
   }
 
-  _ungrabEsc() {
-    const action = this._esc;
-    this._esc = 0;
-    this._letGoOfEsc();
-    if (!action)
-      return;
-    global.display.ungrab_accelerator(action);
-    Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
+  _bindEsc() {
+    this._escBound ||= compat.bindEsc(() => this._show(() => this._escPressed()), () => this._show(() => this._escReleased()));
+    return this._escBound;
   }
 
-  _escPressed(action) {
-    if (!this._esc || action !== this._esc)
+  _setEsc(on) {
+    this._esc = on;
+    compat.allowEsc(on);
+  }
+
+  _stopEsc() {
+    this._letGoOfEsc();
+    this._setEsc(false);
+  }
+
+  _escPressed() {
+    if (!this._esc)
       return;
     this._letGoOfEsc();
-    this._escHeld = compat.untilRelease(() => this._escReleased(action));
+    this._escHeld = compat.untilRelease(() => this._escReleased());
     this._escTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ESC_PATIENCE, () => {
       this._escTimer = 0;
-      this._escReleased(action);
+      this._escReleased();
       return GLib.SOURCE_REMOVE;
     });
     this._tell('Escape');
@@ -278,12 +284,10 @@ export default class FreelightExtension extends Extension {
     held?.();
   }
 
-  _escReleased(action) {
-    if (!this._esc || action !== this._esc)
-      return;
+  _escReleased() {
     this._letGoOfEsc();
     if (this._escUnwanted)
-      this._ungrabEsc();
+      this._setEsc(false);
   }
 
   // ---------------------------------------------------------------------- what is on the screens
@@ -356,7 +360,7 @@ export default class FreelightExtension extends Extension {
       if (!this._watched?.includes(w)) {
         const soon = () => this._lookSoon();
         w.connectObject('notify::title', soon, 'position-changed', soon, 'size-changed', soon,
-          'unmanaged', () => (this._watched = this._watched.filter(other => other !== w)), this);
+          'unmanaged', () => this._watchWindows(this._watched.filter(other => other !== w)), this);  // or GNOME would keep it for good
       }
     }
     this._watched = windows;

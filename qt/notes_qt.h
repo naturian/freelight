@@ -46,13 +46,23 @@ inline Note ExtensionOld() {
   return {Note::General, Tr(L"Freelight was updated. Please log out and in again once.",
                             L"Freelight wurde aktualisiert. Bitte melde dich einmal ab und wieder an."), true};
 }
+inline Note ExtensionSilent() {
+  return {Note::General,
+          Tr(L"The Freelight extension does not answer, perhaps because another program is using it. Freelight goes on trying.",
+             L"Die Freelight-Erweiterung antwortet nicht, vielleicht weil ein anderes Programm sie benutzt. Freelight versucht es weiter.")};
+}
 inline Note ExtensionUnfit() {
   return {Note::General,
           Tr(L"The extension does not know this version of GNOME yet. The buttons work, the effects do not. Start the timer by hand.",
              L"Die Erweiterung kennt diese GNOME-Version noch nicht. Die Tasten gehen, die Effekte nicht. Starte den Timer von Hand.")};
 }
 
-// ---- KDE
+// ---- KDE and others with a layer shell
+// Only where there is a touch screen, and we may not pass a tap on.
+inline Note NoTouch() {
+  return {Note::General, Tr(L"While an effect is on, tapping on the touch screen does nothing here.",
+                            L"Während ein Effekt an ist, bewirkt Tippen auf dem Touchscreen hier nichts.")};
+}
 inline Note LensNeedsPackage() {
   return {Note::Lens, Tr(L"The magnifier needs Freelight to be installed as a package.",
                          L"Für die Lupe muss Freelight als Paket installiert sein.")};

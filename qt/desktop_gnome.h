@@ -70,6 +70,7 @@ class GnomeDesktop : public QObject, public Desktop {
   enum class State {
     Asking,   // not known yet, or it went a moment ago and may be back at once
     Works,
+    Silent,   // it is there, but does not answer us, perhaps because another program uses it. We go on asking
     Failed,   // it says so itself
     Missing,  // not installed
     Unknown,  // installed, but GNOME has not looked since
@@ -97,10 +98,10 @@ class GnomeDesktop : public QObject, public Desktop {
   QDBusConnection bus_;
   State state_ = State::Asking;
   bool user_ = true;  // GNOME runs extensions at all
-  uint version_ = 0;
+  bool old_ = false;  // GNOME still runs the extension from before an update
   bool animations_ = true, escFree_ = true;
   bool greeted_ = false;  // it has answered, only the screens are still to come
-  int tries_ = 0, asked_ = 0, errors_ = 0;
+  int tries_ = 0, round_ = 0, asked_ = 0, errors_ = 0;
   std::vector<Screen> screens_, coming_;
   std::vector<DisplayBox> boxes_;
   std::vector<WindowInfo> windows_;

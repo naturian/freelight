@@ -90,13 +90,31 @@ yes "... so the show gets that one" '[ "$(grep -c "^key 1000000" "$N/log/slides.
 say latch laser >/dev/null; wait_ 1900
 is "switched off from the settings: nothing is left" left "$NOTHING"
 yes "... and all of it was given back" none_left
+bg vm python3 "$HERE/gnome_inhibit.py"; sleep 2; js 'await key(Clutter.KEY_Return); await wait(700)' >/dev/null  # "Allow"
+yes "a program in front that has switched off GNOME's shortcuts" 'grep -q "inhibited True" "$N/log/vm.log"'
+say latch laser >/dev/null; wait_ 400; js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 400
+is "... Esc ends the effect all the same" 'say state | grep "^show"; left' '*effect none*"hidden":false,"esc":false*'
+yes "... and the program has not heard it" '! grep -q Escape "$N/log/vm.log"'
+js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 100
+yes "... the next one is for it" 'grep -q "press Escape" "$N/log/vm.log" && grep -q "release Escape" "$N/log/vm.log"'
+kill "$(pid vm)"; wait_ 500
+play closes other - 'Closes'
+js 'const w = global.display.focus_window, real = w.disconnectObject; global.freed = 0;
+  w.disconnectObject = function (o) { if (o === ours()) ++global.freed; return real.call(this, o); }' >/dev/null
+kill "$(pid closes)"; wait_ 500
+is "a window that is closed is let go of" 'js "return global.freed"' 1
+say quit; gone "$(pid drive)"; wait_ 300
+is "without the app Esc is nobody's" 'js "return global.display.get_keybinding_action(9, 0)"' 0
 js 'global.other = global.display.grab_accelerator("Escape", 0); Main.wm.allowKeybinding(Meta.external_binding_name_for_action(global.other), Shell.ActionMode.ALL)' >/dev/null
+drive
 before=$(grep -c . "$XDG_STATE_HOME/freelight/freelight.log")
 say latch laser >/dev/null; wait_ 800
 is "another program has Esc: the effect is there all the same" 'say state | head -1; light' '*places*laser*'
 yes "... and nobody quarrels about it" '[ "$(($(grep -c . "$XDG_STATE_HOME/freelight/freelight.log") - before))" -le 6 ]'
 say latch laser >/dev/null; js 'global.display.ungrab_accelerator(global.other)' >/dev/null; wait_ 5200
 is "... later we ask again" 'say state | head -1' '*esc*'
+say latch laser >/dev/null; wait_ 400; js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 350
+is "... and have it" 'say state | grep "^show"; left' '*effect none*"hidden":false,"esc":false*'
 is "dragging is not for a show" 'say pan' 'pan no'
 
 echo "--- the clock"

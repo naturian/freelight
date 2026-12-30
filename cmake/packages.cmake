@@ -8,6 +8,16 @@ endforeach()
 install(FILES res/freelight-512.png DESTINATION share/icons/hicolor/512x512/apps RENAME freelight.png)
 # GNOME looks for it in a folder with the name that is in its metadata.json. One file each, so that everybody may read them.
 file(GLOB EXTENSION CONFIGURE_DEPENDS linux/gnome-extension/*.js linux/gnome-extension/metadata.json)
+# The app has to know whether GNOME already runs this code or still that of before an update, see CODE in extension.js.
+set(code)
+foreach(part compat effects extension shapes)
+  set(file ${CMAKE_SOURCE_DIR}/linux/gnome-extension/${part}.js)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
+  file(SHA256 ${file} hash)
+  string(SUBSTRING ${hash} 0 8 hash)
+  string(APPEND code ${hash})
+endforeach()
+target_compile_definitions(freelight_qt PRIVATE FREELIGHT_EXTENSION="${code}")
 install(FILES ${EXTENSION} DESTINATION share/gnome-shell/extensions/freelight@naturian.github.io)
 
 if(NOT FREELIGHT_PACKAGE)

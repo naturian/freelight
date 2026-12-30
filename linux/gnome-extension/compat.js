@@ -3,6 +3,7 @@
 // 49.10, 50.7 and 51.2 of GNOME Shell, and the last release of Mutter that goes with it. For a new GNOME start here.
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -42,6 +43,8 @@ const Round = Shell.GLSLEffect
     }
   });
 
+const ESC_NAME = 'favorite-apps', ESC_CODE = 9;  // see bindEsc; the key itself, as X numbers it
+
 export const compat = {
   // Whoever is alone on a screen may be shown past the compositor, and so past us. false: not now. Each has to be taken back once.
   letPast(yes) {
@@ -74,10 +77,25 @@ export const compat = {
 
   // From 47 on GNOME says when a key is let go of. It matters from 49 on, where a key that is held is told to programs again and again.
   tellsRelease: Meta.KeyBindingFlags.TRIGGER_RELEASE !== undefined,
-  escFlags() {
+
+  // Esc as a key binding of the shell, not with grab_accelerator, for two reasons. Whoever gives that back while GNOME tells of the key makes
+  // it write into memory that is gone (from 47 on, seen). And it does not count while a virtual machine or a remote desktop in front has
+  // switched off the shortcuts, whatever flags it is given; a binding with NON_MASKABLE does. So it is bound once and only switched on and off.
+  // A binding needs a setting with its keys. This one only exists in memory: it has the name and the type of one that every GNOME has, and
+  // nothing of the user's is read or written. False: another program has Esc.
+  bindEsc(pressed, released) {
+    if (global.display.get_keybinding_action(ESC_CODE, 0) !== Meta.KeyBindingAction.NONE)
+      return false;
+    const schema = Gio.SettingsSchemaSource.get_default().lookup('org.gnome.shell', true);
+    const settings = Gio.Settings.new_full(schema, Gio.memory_settings_backend_new(), null);
+    settings.set_strv(ESC_NAME, ['Escape']);
     const f = Meta.KeyBindingFlags;
-    return f.IGNORE_AUTOREPEAT | f.NON_MASKABLE | (f.TRIGGER_RELEASE ?? 0);
+    return Main.wm.addKeybinding(ESC_NAME, settings, f.IGNORE_AUTOREPEAT | f.NON_MASKABLE | (f.TRIGGER_RELEASE ?? 0), Shell.ActionMode.NONE,
+      (_display, _window, event) => (this.tellsRelease && event.type() === Clutter.EventType.KEY_RELEASE ? released() : pressed())) !==
+      Meta.KeyBindingAction.NONE;
   },
+  unbindEsc: () => Main.wm.removeKeybinding(ESC_NAME),
+  allowEsc: yes => Main.wm.allowKeybinding(ESC_NAME, yes ? Shell.ActionMode.ALL : Shell.ActionMode.NONE),
 
   // Up to 46 it tells nobody, and passes the release on to the program, though that has never heard of the press. Impress ends its show with
   // that alone. So from the press on everything goes to GNOME itself, until the key is let go of. Returns what ends it.
