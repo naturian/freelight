@@ -461,8 +461,11 @@ void HidChannel::ReaderLoop() {
                         [this] { return closing_ || !mock::toHost.empty(); });
       if (closing_) break;
       if (mock::toHost.empty()) continue;
-      auto it = std::find_if(mock::toHost.begin(), mock::toHost.end(),
-                             [](const auto& e) { return e.first <= NowMs(); });
+      // Each channel only gets reports of its own length, as on a real system. Otherwise the
+      // two readers could overtake each other.
+      auto it = std::find_if(mock::toHost.begin(), mock::toHost.end(), [this](const auto& e) {
+        return e.first <= NowMs() && e.second.size() == info_.inLen;
+      });
       if (it == mock::toHost.end()) {
         lk.unlock();
         Sleep(2);
