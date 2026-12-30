@@ -11,7 +11,8 @@
 // - However we end, the kernel gives the mouse back at once, and our own is gone with its buttons.
 // - A thread of its own does it, so a front end that hangs changes nothing.
 // - Nothing is taken before our own mouse is old enough for the desktop to know it, nor while a button is
-//   down, nor from a device that has other keys as well. A second without motion, or any error: given back.
+//   down, nor from a device that has other keys as well. Any error: given back. A second without motion: given back
+//   until it moves again, so should the end of a hold ever get lost, a still mouse is not ours.
 // Only if the whole process is stopped (a debugger, SIGSTOP) in the middle of a hold, the pointer of the
 // remote stands still until it goes on or is ended.
 //
@@ -26,7 +27,8 @@ double Factor(int level);
 
 class PointerSpeed {
  public:
-  explicit PointerSpeed(const std::string& onlyThis = "");  // the name of a device, for the tests
+  // For the tests: the name of the only device to take, and where the files are.
+  explicit PointerSpeed(const std::string& onlyThis = "", const std::string& dev = "/dev/input");
   PointerSpeed(const PointerSpeed&) = delete;
   PointerSpeed& operator=(const PointerSpeed&) = delete;
   ~PointerSpeed();  // gives everything back
@@ -37,7 +39,7 @@ class PointerSpeed {
   void Hold(int level);  // the button is held; again and again does no harm
   void Release();
   bool Holding() const;  // the mouse of a remote is ours right now
-  bool Locked() const;   // it could not be opened: the udev rule is missing
+  bool Locked() const;   // the mouse of a remote is there, but may not be opened: the udev rule is missing
 
   struct Impl;
 

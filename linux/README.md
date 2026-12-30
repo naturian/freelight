@@ -16,7 +16,8 @@ sudo udevadm control --reload && sudo udevadm trigger
 
 Then unplug the receiver and plug it in again.
 
-What the rule allows, always only to the person sitting at the computer, but to every program they run:
+What the rule allows, only to the person sitting at the computer, but to every program they run. (Whoever sits there may open the files.
+A program that has them open keeps them, even when another user takes over the screen without the first one logging out.)
 
 - **`/dev/uinput`, to send keys and clicks:** any program of yours can then type and click as if you did it, into every
   window, also on Wayland, which otherwise keeps programs apart (on X11 every program can do that anyway). Whoever does

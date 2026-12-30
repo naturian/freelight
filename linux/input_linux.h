@@ -38,7 +38,14 @@ class LinuxInput {
   bool Hears(Source from) const;  // is a mouse of this kind being listened to?
   // A remote or its receiver is there, but Linux does not let us use it: the udev rule is missing.
   bool Locked() const { return !locked_.empty(); }
-  static std::wstring HowToUnlock();  // for the user: what to type once
+  // For the user. commands: what to type once, empty if the rule is installed and only has to come into effect.
+  // ownRule: the full path of the 70-freelight.rules that came with this program. places: where udev looks.
+  struct Unlock {
+    std::wstring why, commands;
+  };
+  static Unlock HowToUnlock(const std::string& ownRule,
+                            const std::vector<std::string>& places = {"/etc/udev/rules.d", "/usr/local/lib/udev/rules.d",
+                                                                      "/usr/lib/udev/rules.d", "/lib/udev/rules.d"});
 
  private:
   struct Device {

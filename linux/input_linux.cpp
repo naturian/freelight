@@ -176,13 +176,22 @@ bool LinuxInput::Hears(Source from) const {
   return false;
 }
 
-std::wstring LinuxInput::HowToUnlock() {
-  return std::wstring(Tr(L"Linux does not let Freelight use the Spotlight yet. Type this once in a terminal, in Freelight's folder:",
-                         L"Linux lässt Freelight noch nicht an den Spotlight. Gib das einmal in einem Terminal ein, "
-                         L"im Ordner von Freelight:")) +
-         L"\n\nsudo cp 70-freelight.rules /etc/udev/rules.d/\n"
-         L"sudo modprobe uinput\n"
-         L"sudo udevadm control --reload && sudo udevadm trigger\n\n" +
-         Tr(L"If that does not help, unplug the receiver and plug it in again.",
-            L"Hilft das nicht, zieh den Empfänger ab und steck ihn wieder ein.");
+LinuxInput::Unlock LinuxInput::HowToUnlock(const std::string& ownRule, const std::vector<std::string>& places) {
+  for (const std::string& p : places)
+    if (access((p + "/70-freelight.rules").c_str(), F_OK) == 0)
+      return {Tr(L"Freelight is allowed to use the Spotlight, but not yet for what is connected right now. Unplug the receiver and "
+                 L"plug it in again. If that does not help, restart the computer once.",
+                 L"Freelight darf an den Spotlight, nur noch nicht an das, was gerade angeschlossen ist. Zieh den Empfänger ab und "
+                 L"steck ihn wieder ein. Hilft das nicht, starte den Computer einmal neu."),
+              {}};
+  std::string quoted;  // for the shell
+  for (const char c : ownRule) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+  // Read by the user and not by root, who may not look into a mounted AppImage.
+  return {Tr(L"Linux does not let Freelight use the Spotlight yet. Type this once in a terminal, then unplug the receiver and "
+             L"plug it in again:",
+             L"Linux lässt Freelight noch nicht an den Spotlight. Gib das einmal in einem Terminal ein, zieh dann den Empfänger "
+             L"ab und steck ihn wieder ein:"),
+          L"cat '" + Widen(quoted) + L"' | sudo tee /etc/udev/rules.d/70-freelight.rules >/dev/null\n"
+          L"sudo modprobe uinput\n"
+          L"sudo udevadm control --reload && sudo udevadm trigger\n"};
 }

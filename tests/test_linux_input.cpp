@@ -218,7 +218,21 @@ void TestHidraw() {
     in.Dispatch();
     CHECK(!in.Locked() && in.Hears(Source::Spotlight1));
   }
-  CHECK(LinuxInput::HowToUnlock().find(L"70-freelight.rules") != std::wstring::npos);
+  // What the user is told: what to type, or that the rule is there and only has to come into effect.
+  const std::string own = f.root + "/it's mine.rules", etc = f.root + "/etc";
+  mkdir(etc.c_str(), 0700);
+  std::ofstream(own) << "the rule\n";
+  const std::wstring type = LinuxInput::HowToUnlock(own, {f.root, etc}).commands;
+  std::string first(type.begin(), type.begin() + std::ptrdiff_t(type.find(L" | sudo")));
+  std::string said(16, 0);
+  if (FILE* p = popen(first.c_str(), "r")) {
+    said.resize(fread(&said[0], 1, said.size(), p));
+    pclose(p);
+  }
+  CHECK(said == "the rule\n" && type.find(L"/etc/udev/rules.d/70-freelight.rules") != std::wstring::npos);
+  std::ofstream(etc + "/70-freelight.rules") << "the rule\n";
+  const LinuxInput::Unlock there = LinuxInput::HowToUnlock(own, {f.root, etc});
+  CHECK(there.commands.empty() && !there.why.empty());
 
   // Nobody watched and something was missed: Check finds it.
   f.Unplug("hidraw1");
@@ -363,7 +377,10 @@ bool WaitFor(const std::function<bool()>& what, int ms) {
 // Only this one is taken: a real remote may be connected, or somebody else be testing.
 const char kRemote[] = "Test remote mouse";
 bool MakeRemote(VirtualDevice* d) {
-  return d->Open(kRemote, 0xC548, {BTN_LEFT, BTN_RIGHT, BTN_MIDDLE}, {REL_X, REL_Y, REL_WHEEL}, 0x046D);
+  // What the kernel makes of kMouse in test_reports.h: 16 buttons and two wheels.
+  std::vector<uint16_t> buttons;
+  for (uint16_t b = 0; b < 16; ++b) buttons.push_back(uint16_t(BTN_LEFT + b));
+  return d->Open(kRemote, 0xC548, buttons, {REL_X, REL_Y, REL_WHEEL, REL_HWHEEL}, 0x046D);
 }
 std::vector<InputFrame> Motion(int dx, int dy) { return {{{EV_REL, REL_X, dx}, {EV_REL, REL_Y, dy}}}; }
 
@@ -408,6 +425,11 @@ void TestSpeed() {
   CHECK(speed.Holding());  // a button is down: it has to be let go on the same mouse
   remote.Send({{{EV_KEY, BTN_LEFT, 0}}});
   CHECK(ours.Hear() == "k272+ | r8:1 | k272- | " && desktop.Hear(50).empty());
+  speed.Hold(0);
+  CHECK(WaitFor([&] { return speed.Holding(); }, 500));
+  remote.Send({{{EV_KEY, BTN_LEFT + 15, 1}}, {{EV_KEY, BTN_LEFT + 15, 0}}, {{EV_REL, REL_HWHEEL, -1}}});
+  CHECK(ours.Hear() == "k287+ | k287- | r6:-1 | ");  // whatever else it has
+  speed.Release();
   CHECK(WaitFor([&] { return !speed.Holding(); }, 500));
   remote.Send(Motion(3, 3));
   CHECK(desktop.Hear() == "r0:3 r1:3 | " && ours.Hear(50).empty());
@@ -419,10 +441,21 @@ void TestSpeed() {
   CHECK(!speed.Holding());
   remote.Send({{{EV_KEY, BTN_LEFT, 0}}});
   CHECK(WaitFor([&] { return speed.Holding(); }, 500) && desktop.Hear(50) == "k272+ | k272- | ");
-  // Nobody ever says that the hold is over.
+  // The hand is still, or nobody ever says that the hold is over: given back. It moves again: the speed is as
+  // before, without another Hold.
   CHECK(WaitFor([&] { return !speed.Holding(); }, 1500));
+  remote.Send({{{EV_KEY, BTN_RIGHT, 1}}, {{EV_KEY, BTN_RIGHT, 0}}});
+  CHECK(desktop.Hear(50) == "k273+ | k273- | " && !speed.Holding());
   remote.Send(Motion(2, 0));
-  CHECK(desktop.Hear(50) == "r0:2 | ");
+  CHECK(WaitFor([&] { return speed.Holding(); }, 500) && desktop.Hear(50) == "r0:2 | " && ours.Hear(50).empty());
+  remote.Send(Motion(10, 0));
+  CHECK(ours.Hear() == "r0:27 | " && desktop.Hear(50).empty());
+  CHECK(WaitFor([&] { return !speed.Holding(); }, 1500));
+  speed.Release();  // while it is still
+  Sleep(60);
+  remote.Send(Motion(2, 0));
+  Sleep(100);
+  CHECK(!speed.Holding() && desktop.Hear(50) == "r0:2 | " && ours.Hear(50).empty());
   speed.Hold(9);
   CHECK(WaitFor([&] { return speed.Holding(); }, 500));
   // The receiver is pulled out in the middle of it, and comes back.
@@ -439,6 +472,44 @@ void TestSpeed() {
   speed.Hold(9);
   Sleep(300);
   CHECK(!speed.Holding());
+}
+
+// Who may not open the mouse is told so, and nobody else.
+void TestLocked() {
+  printf("the rule for the mouse\n");
+  if (geteuid() == 0) {
+    printf("  --    root may do everything: the missing permission is not tested\n");
+    return;
+  }
+  Files f;
+  VirtualDevice keyboard, mouse;  // of the same receiver
+  CHECK(keyboard.Open(kRemote, 0xC548, {KEY_A}, {}, 0x046D) && MakeRemote(&mouse));
+  const auto place = [&](const VirtualDevice& d) { return f.dev + d.Node().substr(d.Node().rfind('/')); };
+  const auto closed = [&](const VirtualDevice& d) {
+    unlink(place(d).c_str());
+    close(open(place(d).c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0));
+  };
+  const auto opened = [&](const VirtualDevice& d) {
+    unlink(place(d).c_str());
+    if (symlink(d.Node().c_str(), place(d).c_str())) perror("symlink");
+  };
+  CHECK(WaitFor([&] { return access(mouse.Node().c_str(), R_OK) == 0; }, 3000));
+  closed(keyboard);  // as with our rule
+  opened(mouse);
+  linuxspeed::PointerSpeed speed(kRemote, f.dev);
+  mouse.Send({{{EV_KEY, BTN_LEFT, 1}}});
+  speed.Hold(9);
+  Sleep(1900);
+  CHECK(!speed.Holding() && !speed.Locked());  // a button is down, that is all
+  mouse.Send({{{EV_KEY, BTN_LEFT, 0}}});
+  CHECK(WaitFor([&] { return speed.Holding(); }, 500) && !speed.Locked());
+  speed.Release();
+  CHECK(WaitFor([&] { return !speed.Holding(); }, 500));
+  closed(mouse);
+  speed.Hold(9);
+  CHECK(WaitFor([&] { return speed.Locked(); }, 500) && !speed.Holding());
+  opened(mouse);
+  CHECK(WaitFor([&] { return speed.Holding(); }, 500) && !speed.Locked());
 }
 
 // kill -9 in the middle of a hold, with a button down.
@@ -532,6 +603,7 @@ int main(int argc, char** argv) {
   if (HaveUinput()) {
     TestSending();
     TestSpeed();
+    TestLocked();
     TestCrash("/proc/self/exe");
   }
   printf(g_failures ? "%d FAILED\n" : "all good\n", g_failures);

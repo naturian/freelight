@@ -20,11 +20,12 @@
 namespace linuxspeed {
 namespace {
 constexpr double kDesktopNeeds = 1500;  // ms until every desktop has surely found a new mouse
-constexpr double kStill = 1000;         // ms without any motion: the hold is over, whatever we were told
+constexpr double kStill = 1000;         // ms without any motion: the mouse is given back until it moves again
 constexpr double kButtonAtMost = 5000;  // ms to wait for the end of a click before giving the mouse back anyway
-constexpr size_t kKeyBytes = KEY_MAX / 8 + 1, kRelBytes = REL_MAX / 8 + 1;
+constexpr size_t kKeyBytes = KEY_MAX / 8 + 1;
+constexpr int kLastButton = BTN_LEFT + 15;  // the receiver of the Spotlight 2 says it has 16 buttons
 bool Bit(const uint8_t* bits, int n) { return bits[n / 8] >> (n % 8) & 1; }
-bool MouseButton(int code) { return code >= BTN_LEFT && code <= BTN_TASK; }
+bool MouseButton(int code) { return code >= BTN_LEFT && code <= kLastButton; }
 
 unsigned Number(const std::string& file) {
   std::ifstream f(file);
@@ -33,7 +34,17 @@ unsigned Number(const std::string& file) {
   return v;
 }
 
-// The mouse of a remote, taken.
+// Does it move the pointer? Known without opening it: the keyboard of a receiver is none of our business, and
+// stays closed to us.
+bool MovesPointer(const std::string& device) {
+  std::ifstream f(device + "capabilities/rel");
+  std::string word, last;  // the lowest bits come last
+  while (f >> word) last = word;
+  const unsigned long both = 1ul << REL_X | 1ul << REL_Y;
+  return (strtoul(last.c_str(), nullptr, 16) & both) == both;
+}
+
+// The mouse of a remote.
 struct Mouse {
   int fd = -1;
   std::string name;
@@ -52,7 +63,7 @@ struct PointerSpeed::Impl {
   std::atomic<int> want{-1};  // the level while held, -1 = not held
   std::atomic<bool> prepare{false}, quit{false}, holding{false}, locked{false};
   int wake = -1;
-  std::string onlyThis;
+  std::string onlyThis, dev;
   std::thread thread;
 
   // From here on only the thread.
@@ -61,6 +72,8 @@ struct PointerSpeed::Impl {
   std::set<int> down;  // buttons we pressed
   double lastMotion = 0, lastTry = -1e9, endSince = -1;
   bool failed = false, told = false;
+  bool resting = false;  // the mice are only watched: the hand is still
+  bool again = false;    // ... and now it is not any more
   std::set<std::string> refused;
 
   void Wake() {
@@ -77,6 +90,7 @@ struct PointerSpeed::Impl {
   void MakeMouse();
   void Take(int level);
   void GiveBack(const char* why);
+  void Rest();
   enum Result { Fine, Gone, CannotSend };
   Result Read(Mouse& m, double factor);
   bool Pass(Mouse& m, double factor);
@@ -85,7 +99,7 @@ struct PointerSpeed::Impl {
 void PointerSpeed::Impl::MakeMouse() {
   if (out.IsOpen() || failed) return;
   std::vector<uint16_t> buttons;
-  for (int b = BTN_LEFT; b <= BTN_TASK; ++b) buttons.push_back(uint16_t(b));
+  for (int b = BTN_LEFT; b <= kLastButton; ++b) buttons.push_back(uint16_t(b));
   if (!out.Open("Freelight pointer", 3, buttons, {REL_X, REL_Y, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL, REL_HWHEEL_HI_RES}) && !told) {
     told = true;
     Log("pointer: the speed cannot be changed: /dev/uinput: %s", strerror(errno));
@@ -99,28 +113,28 @@ void PointerSpeed::Impl::Take(int level) {
   if (!out.IsOpen() || out.Age() < kDesktopNeeds) return;
   DIR* dir = opendir("/sys/class/input");
   if (!dir) return;
-  bool noAccess = false;
+  bool noAccess = false, access = false;
   while (dirent* e = readdir(dir)) {
     if (strncmp(e->d_name, "event", 5) != 0) continue;
-    const std::string id = std::string("/sys/class/input/") + e->d_name + "/device/id/";
-    if (SourceOf(uint16_t(Number(id + "vendor")), uint16_t(Number(id + "product"))) == Source::Other) continue;
+    const std::string device = std::string("/sys/class/input/") + e->d_name + "/device/";
+    if (SourceOf(uint16_t(Number(device + "id/vendor")), uint16_t(Number(device + "id/product"))) == Source::Other) continue;
+    if (!MovesPointer(device)) continue;
     std::string name;
-    if (!onlyThis.empty() && (!std::getline(std::ifstream(id + "../name"), name) || name != onlyThis)) continue;
+    if (!onlyThis.empty() && (!std::getline(std::ifstream(device + "name"), name) || name != onlyThis)) continue;
     Mouse m;
-    m.name = std::string("/dev/input/") + e->d_name;
+    m.name = dev + "/" + e->d_name;
     m.fd = open(m.name.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (m.fd < 0) {
       noAccess |= errno == EACCES;
       continue;
     }
-    uint8_t keys[kKeyBytes] = {}, motions[kRelBytes] = {}, held[kKeyBytes] = {};
+    access = true;
+    uint8_t keys[kKeyBytes] = {}, held[kKeyBytes] = {};
     ioctl(m.fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
-    ioctl(m.fd, EVIOCGBIT(EV_REL, sizeof motions), motions);
     bool other = false;
     for (int k = 0; k <= KEY_MAX; ++k) other |= Bit(keys, k) && !MouseButton(k);
-    const bool mouse = Bit(motions, REL_X) && Bit(motions, REL_Y);
-    if (mouse && other && refused.insert(m.name).second) Log("pointer: %s has keys, too: its speed stays", m.name.c_str());
-    bool ok = mouse && !other && ioctl(m.fd, EVIOCGRAB, 1) == 0;
+    if (other && refused.insert(m.name).second) Log("pointer: %s has keys, too: its speed stays", m.name.c_str());
+    bool ok = !other && ioctl(m.fd, EVIOCGRAB, 1) == 0;
     if (ok) {
       // What came before that the desktop has seen, too. A button it knows to be down must also be let go by
       // that mouse: then not now.
@@ -133,7 +147,7 @@ void PointerSpeed::Impl::Take(int level) {
     else close(m.fd);  // which gives it back
   }
   closedir(dir);
-  locked = noAccess && mice.empty();
+  locked = noAccess && !access;
   if (locked && !told) {
     told = true;
     Log("pointer: the speed cannot be changed: the udev rule for the mouse of the remote is missing, see linux/README.md");
@@ -154,6 +168,13 @@ void PointerSpeed::Impl::GiveBack(const char* why) {
   down.clear();
   for (const Mouse& m : mice) close(m.fd);
   mice.clear();
+  holding = resting = again = false;
+}
+
+// Gives the mice back, but keeps listening: nobody tells us that the same hold goes on.
+void PointerSpeed::Impl::Rest() {
+  for (const Mouse& m : mice) ioctl(m.fd, EVIOCGRAB, 0);
+  resting = true;
   holding = false;
 }
 
@@ -187,7 +208,9 @@ PointerSpeed::Impl::Result PointerSpeed::Impl::Read(Mouse& m, double factor) {
     if (n < 0 && (errno == EAGAIN || errno == EINTR)) return Fine;
     if (n <= 0) return Gone;
     for (size_t i = 0; i < size_t(n) / sizeof e[0]; ++i) {
-      if (e[i].type == EV_SYN && e[i].code == SYN_DROPPED) {
+      if (resting) {
+        again |= e[i].type == EV_REL && (e[i].code == REL_X || e[i].code == REL_Y);
+      } else if (e[i].type == EV_SYN && e[i].code == SYN_DROPPED) {
         m.lost = true;
       } else if (e[i].type == EV_SYN && e[i].code == SYN_REPORT) {
         if (m.lost) {  // let go of what is not down any more
@@ -211,23 +234,21 @@ void PointerSpeed::Impl::Run() {
   while (!quit) {
     const int level = want;
     if (prepare.exchange(false)) MakeMouse();
-    if (mice.empty() && level >= 0 && Factor(level) != 1 && NowMs() - lastTry >= 45) Take(level);
+    const bool end = level < 0 || Factor(level) == 1;
+    if (mice.empty() && !end && NowMs() - lastTry >= 45) Take(level);
     if (level >= 0) factor = Factor(level);
-    if (!mice.empty()) {
+    if (resting) {
+      if (end) GiveBack(nullptr);
+    } else if (!mice.empty()) {
       const double now = NowMs();
-      const bool end = level < 0 || Factor(level) == 1;
       if (!end) endSince = -1;
       else if (endSince < 0) endSince = now;
       if (end && (down.empty() || now - endSince > kButtonAtMost)) GiveBack(nullptr);
-      else if (!end && down.empty() && now - lastMotion > kStill) {
-        GiveBack(nullptr);
-        int same = level;
-        want.compare_exchange_strong(same, -1);  // the next Hold takes it again
-      }
+      else if (!end && down.empty() && now - lastMotion > kStill) Rest();
     }
     std::vector<pollfd> p = {{wake, POLLIN, 0}};
     for (const Mouse& m : mice) p.push_back({m.fd, POLLIN, 0});
-    const bool waiting = !mice.empty() || (want >= 0 && Factor(want) != 1 && !failed);
+    const bool waiting = !resting && (!mice.empty() || (want >= 0 && Factor(want) != 1 && !failed));
     if (poll(p.data(), p.size(), waiting ? 50 : -1) < 0 && errno != EINTR) break;
     uint64_t n;
     if (p[0].revents && read(wake, &n, sizeof n) < 0) continue;
@@ -241,12 +262,19 @@ void PointerSpeed::Impl::Run() {
       }
       break;
     }
+    if (again) {  // take them anew, at once
+      GiveBack(nullptr);
+      lastTry = -1e9;
+    }
   }
   GiveBack(nullptr);
   out.Close();
 }
 
-PointerSpeed::PointerSpeed(const std::string& onlyThis) : impl_(new Impl) { impl_->onlyThis = onlyThis; }
+PointerSpeed::PointerSpeed(const std::string& onlyThis, const std::string& dev) : impl_(new Impl) {
+  impl_->onlyThis = onlyThis;
+  impl_->dev = dev;
+}
 PointerSpeed::~PointerSpeed() {
   if (impl_->thread.joinable()) {
     impl_->quit = true;
