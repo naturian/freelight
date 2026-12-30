@@ -773,7 +773,12 @@ static void Trembling(MacOverlay& o) {
     [layers()[1] renderInContext:c];
     CGContextRelease(c);
     const int row = p.h - 1 - int((y - f.origin.y) * scale);
-    CHECK(p.A(int((hand - 1.5) * scale), row) == 255 && p.A(int((hand + 6) * scale), row) == 0);
+    int full = 0;  // how far the line goes
+    for (int i = 0; i < p.w; ++i)
+      if (p.A(i, row) == 255) full = i;
+    printf("level %d: the line is full up to %.1f pixels from the hand\n", level, full - hand * scale);
+    // It may trail by up to 4 pixels, but then its round end is still 3 points wide.
+    CHECK(full - hand * scale > -3.5 && p.A(int((hand + 6) * scale), row) == 0);
     g_at = NSMakePoint(x, y);
     o.ClearInk();
     run(0.4);

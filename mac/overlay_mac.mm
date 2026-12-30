@@ -473,6 +473,11 @@ void MacOverlay::HideCursor(bool hide) {
 
 void MacOverlay::SetEffect(Effect e) {
   if (!impl_ || e == impl_->effect) return;
+  // The line ends where the pen is let go, not where the last picture was drawn.
+  if (impl_->penDown && impl_->effect == Effect::Draw) {
+    const NSPoint m = NSEvent.mouseLocation;
+    impl_->penAt = {m.x, m.y};
+  }
   impl_->effect = e;
   if (e == Effect::Magnifier && !(impl_->mayRecord = MayRecord())) impl_->SayMissing();
   impl_->Wake();

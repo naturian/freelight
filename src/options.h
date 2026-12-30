@@ -272,19 +272,3 @@ inline const wchar_t* PressedName(LPARAM now, bool one) {
   if (!one && now & (BTN_ACTION | BTN_ACTION_SHORT)) return L"Action";
   return nullptr;
 }
-
-// The live check: which bits of RemoteButtons belong to which line below the picture.
-struct CheckRow {
-  const wchar_t* name;
-  LPARAM bits;
-};
-inline std::vector<CheckRow> CheckRows(const Settings& s, bool one) {
-  std::vector<CheckRow> rows = {{one ? Tr(L"Hold", L"Halten") : Tr(L"Light press", L"Leichter Druck"), BTN_SOFT},
-                                {Tr(L"Hard press", L"Fester Druck"), BTN_HARD},
-                                {Tr(L"Short press", L"Kurzer Druck"), BTN_TAP | BTN_DOUBLETAP},
-                                {Tr(L"Back", L"Zurück"), BTN_BACK | BTN_BACK_HOLD},
-                                {Tr(L"Next", L"Weiter"), BTN_NEXT | BTN_NEXT_HOLD}};
-  if (one) rows.erase(rows.begin() + 1);  // no pressure sensor
-  if (!one) rows.push_back({L"Action", BTN_ACTION | BTN_ACTION_SHORT});
-  return rows;
-}
