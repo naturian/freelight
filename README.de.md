@@ -13,7 +13,7 @@ und bleibt deshalb klein: 0,7 MB unter Windows, 2 MB auf dem Mac.
 |---|---|
 | **Windows 10 und 11** | Fertig, Version 1.2.0 |
 | **macOS ab 12**, Apple und Intel | Läuft, wird noch erprobt. Noch kein Download, [selbst bauen](README.md#building-from-source) |
-| **Linux** | In Arbeit: Tasten und Timer gehen, angezeigt wird noch nichts. Siehe [Plan](linux/PLAN.md) (englisch) |
+| **Linux**, X11, KDE und GNOME | Experimentell: vollständig, aber noch nicht mit echter Fernbedienung auf einem echten Desktop erprobt. Noch kein Download, siehe [Linux](linux/README.md) (englisch) |
 
 Freelight ist aus [Limelight](https://github.com/raganapa/limelight) von
 **[raganapa](https://github.com/raganapa)** entstanden, der die Grundlage dieser App gebaut hat.
@@ -124,7 +124,7 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 |---|---|---|
 | **Windows 11** | Spotlight 1 und 2 am USB-Empfänger, mit PowerPoint: Effekte, Tasten, Halten und Bewegen, eigene Tasten, Zeigertempo, Vibration, Durchatmen, Uhr auf dem eigenen Bildschirm | Bluetooth, Akku-Alarm, die blinkende Uhr am Vortragsende |
 | **macOS 27** | Spotlight 2 am USB-Empfänger, mit PowerPoint: alle Tasten, Spotlight, Lupe, ausgeblendeter Mauszeiger, Zeigertempo | Spotlight 1, Bluetooth, Stift, Uhr mit zwei Bildschirmen, Start beim Anmelden, ältere macOS-Versionen |
-| **Linux** | Der Empfänger des Spotlight 2 wird gefunden und gelesen | Alles Übrige |
+| **Linux** | Der Empfänger des Spotlight 2 wird gefunden und gelesen | Alles Übrige: mit gespielter Fernbedienung und LibreOffice Impress, in KWin 5.27, GNOME Shell 46 und Xorg ohne Bildschirm |
 
 Technische Einzelheiten und die Bauanleitung stehen in der [englischen Fassung](README.md).
 

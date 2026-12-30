@@ -3,14 +3,12 @@
 Windows and macOS are done. They share the core (`src/hidpp`, `presenter`, `settings`, `nav`, `talk`), and the engine
 (`src/engine.*`) with what the buttons do. It asks a `Platform` (`src/platform.h`) for everything else. Linux gets a third one.
 
-**Done:** access to the remotes (`src/hid_linux.cpp`, udev rule, `freelight-probe`) and the whole input side in `linux/`:
-motion and keys of the remotes, sending with the right keyboard layout, pointer speed. It has no thread the front end has to
-know of: that watches two files and calls `Dispatch`. And steps 1 and 2 below: `qt/` has the app without effects. **Missing:**
-everything one can see. That is this plan.
+**Done:** steps 1 to 6 below. The remotes and the input side in `linux/`, the app in `qt/` with its settings window, and all effects on X11, KDE
+and GNOME. **Missing:** packages, and everything that needs a real desktop, a real remote or a newer Plasma or GNOME, see "Not tried yet".
 
 "Seen" below means: in a nested desktop without a screen, drawn by the processor, with made-up input (Ubuntu 24.04, December
 2026). Stacking, focus and where clicks go should be the same on a real one. How smooth it is, real graphics drivers and real
-remotes are not tried at all. "Read" means: in the source of that version. What it was tried with is in `prototypes/`.
+remotes are not tried at all. "Read" means: in the source of that version. How to see it again: `tests/nested/`, see [README.md](README.md).
 
 ## One program, three ways to draw
 
@@ -74,10 +72,15 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
 - **Pointer speed on Wayland is not tried:** nested desktops do not read uinput. KDE keeps speed and acceleration for each mouse. If
   the user changed them for the receiver, our own mouse does not have them while the button is held. Try it on a real Plasma first; if it
   matters, copy them over D-Bus (`org.kde.KWin.InputDevice`). GNOME has one setting for all mice.
-- **Esc on Wayland** is taken only while an effect stays or there is ink. The first Esc then ends the effect, the second the show.
+- **Esc on Wayland** is taken only while an effect stays or there is ink. The first Esc then ends the effect, the second the show. Impress
+  ends its show when Esc is let go of, even if it never got the press (seen), and both desktops pass that on in some versions: GNOME 45 and 46
+  always, KWin up to Plasma 6.2 the first time since it runs. So it is kept until the key is up. On X11 everybody gets Esc, as on Windows: one Esc
+  ends the effect and the show.
   What we send ourselves is taken as well: give Esc back before sending one ("End the show" on a button), and wait for that.
 - **KDE, clicks:** empty the input region, move the pointer by one and back (KWin only looks again when it moves), wait for
   "leave", click, take the pointer back. While we drag, the region stays empty. A drag with another mouse does not get through.
+- **KDE, keyboard:** in Plasma 5 a click on our clock takes the keyboard away from the show; the script gives it back at once.
+- **KDE, start:** KWin's screenshot service comes a moment after KWin itself, so wait for it.
 - **KDE, window:** needs `fractional-scale-v1` and `viewporter`, else everything is blurred at 125 or 150 %. While it has the pointer
   and "hide pointer" is off, it has to set a visible one itself (`cursor-shape-v1`, or the cursor theme).
 - **KDE, permission:** up to Plasma 6.7 screenshots and fake input need an installed `.desktop` file with the real path of the program in `Exec` and
@@ -102,6 +105,8 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
   switched off or updated (read). It comes back knowing nothing: no effect, and sizes as built in (seen). So the app watches its name on
   the bus. Gone: end the effect, `CanShow` false, `ApplySettings`. There: send look, clock, message and effect again, `ApplySettings`. That is also
   how it goes at login, when the app is first. Test: switch it off and on during an effect.
+- **GNOME, late frames:** a frame counts for at most 50 ms of a fade, so a slow PC fades in a few steps and not in slow motion (`src/fades.h`, the
+  same in `effects.js`). The very first magnifier may take a second where there is no graphics card: its shader has to be made.
 - **GNOME, versions:** the D-Bus interface has a `Version`. After an update GNOME runs the old code until the next login, so
   the app has to get along with the version before, and says what to do.
 - **Locked screen, sleep, screens that change:** end the effect (`Engine::AllReleased`), as on the Mac.
@@ -168,6 +173,8 @@ shader for the round lens (`vfunc_get_static_snippet`). Sway and Hyprland may ge
      `udevadm trigger` for `hidraw`, `input` and `misc`. None of them may make the installation fail (containers have no udev).
    - **The extension:** the running GNOME does not know a new one, and `enableExtension` then just returns false (read). So the app looks first
      (`GetExtensionInfo`). Known: it offers to switch it on. Unknown: "log out and in again", and it offers again after that.
+   - **Depends on `qt6-wayland`,** which no other package brings: without it Qt finds no Wayland and the app does not start where there is no X server.
+     KDE needs the `.desktop` file with the real path of the program, GNOME the extension in a folder with the name from its `metadata.json`.
 2. **AppImage**, second: cannot bring the rule, so the app shows the commands (`HowToUnlock` with the rule inside the image); it writes its `.desktop` file at
    each start (the path changes) and copies the extension to `~/.local/share`.
 3. **No Flatpak:** it can install neither a udev rule nor an extension, and KWin would not find the program by its path.
@@ -180,17 +187,17 @@ Everything is called experimental until a real remote has been tried on that des
 Each step ends with something that runs, and with tests in the nested desktops where there is one. Wayland comes first: current Ubuntu
 and Fedora have nothing else, and it is where we know least.
 
-0. **The prototypes on two real desktops,** started from a USB stick with a remote: a current Fedora KDE and a current Ubuntu. A few hours that may
-   change the rest: does the extension load (it only names GNOME up to 49, see `prototypes/`), does the lens work, is it smooth, pointer speed, mirrored screens.
+0. **On two real desktops,** started from a USB stick with a remote: a current Fedora KDE and a current Ubuntu. Still to be done, now with the app
+   itself: does the extension load, does the lens work, is it smooth, pointer speed, mirrored screens.
 1. **Done. Share more:** `src/overlay_look.h`, `src/fades.h`, `src/rules.*` (show, clock screen, mirrored screens, timers, file stamp),
    `Platform::HearsEsc()`. Built and tested on Windows and on a Mac again.
 2. **Done. App without effects:** `qt/main.cpp`, `platform_qt.*` (timers, sending, pointer speed), `session_qt.*`, tray, one instance, guard.
    The remote can page, click and start a show on every desktop. Seen: started in Xvfb, KWin and GNOME Shell without a screen; what the
    buttons do only with made-up reports, for a nested desktop hears no uinput.
-3. **GNOME:** `linux/gnome-extension/`, `desktop_gnome.*`. All effects, clock, message, show.
-4. **KDE:** `desktop_layer.*`, `kwin.*` (script, screenshot, Esc), `qt/protocols/`. Independent of 3.
-5. **Settings window:** `settings_qt.*`. Independent of 3 and 4.
-6. **X11:** `desktop_x11.*`, `other_x11.*`. Independent of 3 to 5.
+3. **Done. GNOME:** `linux/gnome-extension/`, `desktop_gnome.*`. All effects, clock, message, show.
+4. **Done. KDE:** `desktop_layer.*`, `kwin.*` (script, screenshot, Esc), `qt/protocols/`. Independent of 3.
+5. **Done. Settings window:** `settings_qt.*`. Independent of 3 and 4.
+6. **Done. X11:** `desktop_x11.*`, `other_x11.*`. Independent of 3 to 5.
 7. **Packages** and CI, README. **Real desktops with real remotes:** a current GNOME, Plasma 6, X11. Only then a release.
 
 | File | What |
@@ -209,16 +216,26 @@ and Fedora have nothing else, and it is where we know least.
 | `linux/freelight.desktop`, `cmake/packages.cmake` | installing |
 | `tests/test_qt_*.cpp`, `tests/nested/*` | the app without a desktop; the desktops without a screen |
 
-### For steps 3 to 6, at the same time
+### Seen together
 
-- **`qt/desktop.h` is the contract.** Its comments say who does what. In short: the desktop tells what is there (`Screens`, `Windows`, `Can`,
-  `Pointer`) and does what it is told; the rules, the moment for Esc and the way of a click are the platform's. It may call its host at any time.
-- **Everybody has files of their own,** and a stub of each is there: GNOME `qt/desktop_gnome.*`, `linux/gnome-extension/`; KDE
-  `qt/desktop_layer.*` (also `.cmake`), `kwin.*`, `kwin_script.js`, `protocols/`; X11 `qt/desktop_x11.*` (also `.cmake`), `other_x11.*`; settings
-  `qt/settings_*`. New files begin with the same names. `CMakeLists.txt` finds `qt/*.cpp` and `tests/test_qt_*.cpp` by itself, so nobody has to change it.
-- **Shared files** (`desktop.h`, `canvas.*`, `platform_qt.*`, `session_qt.*`, `notes_qt.h`, `src/`) only get what cannot be done otherwise, in a small
-  commit of its own, with a test, and so that the others still build. `QtUiHost` in `settings_qt.h` and its answers in `main.cpp` belong to the settings.
-- **Tests:** what can be decided without a desktop in `tests/test_qt_NAME.cpp`, the rest in `tests/nested/NAME.sh`, with `env.sh` and `desk.py`.
+`tests/nested/talk.sh` holds a small talk with LibreOffice Impress 24.2 on two screens in KWin 5.27, GNOME Shell 46 and Xorg with openbox (with and
+without picom). The remote is played, at the level of its reports; all the rest is the real program, and what it types goes through the kernel.
+Start, next, back, spotlight, laser, magnifier, pen, message, Esc, "End the show" on a button, the clock beside the slides, the
+settings window with its preview while the mouse holds a slider, and a crash in the middle: nothing stays on the screen, Esc is
+free, and the remote has its buttons back.
+
+With Impress's presenter console both screens are full, so there is no clock of ours unless one screen is that of a laptop and the main one.
+
+### Not tried yet
+
+- A real desktop, a graphics card, a real remote. So: how smooth it is, tearing without a compositor, the pointer speed on Wayland.
+- Plasma 6 and GNOME 45 and 47 to 51: only read. The most likely surprises: the round lens on GNOME 51, Esc from GNOME 47 on, whether our
+  window lies above the show in Plasma 6.
+- Real screen lockers, sleep and a second user while an effect is on (only with a played logind).
+- The clock on the screen of a laptop next to a presenter console.
+- PowerPoint in the browser, Google Slides and Okular: only their shortcuts are known.
+- labwc, Hyprland, COSMIC; the real Breeze style in the settings window; a screen reader.
+- The CI job as a whole at GitHub. Its steps ran in an Ubuntu 24.04 of its own with two cores, as root and with the rights Docker gives.
 
 ## macOS (branch `macos`)
 

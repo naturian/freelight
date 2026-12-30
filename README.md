@@ -13,7 +13,7 @@ a Mac.
 |---|---|
 | **Windows 10 and 11** | Ready, version 1.2.0 |
 | **macOS 12 or later**, Apple and Intel | Works, still being tried out. No download yet, [build it yourself](#building-from-source) |
-| **Linux** | In work: the buttons and the timer work, nothing on the screen yet. See the [plan](linux/PLAN.md) |
+| **Linux**, X11, KDE and GNOME | Experimental: complete, but not yet tried with a real remote on a real desktop. No download yet, see [Linux](linux/README.md) |
 
 Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 **[raganapa](https://github.com/raganapa)**, who built the app this one stands on. See
@@ -124,7 +124,7 @@ and **Settings → General → Factory settings** brings the defaults back.
 |---|---|---|
 | **Windows 11** | Spotlight 1 and 2 on their USB receivers, with PowerPoint: effects, buttons, hold and move, own keys, pointer speed, vibration, breathing, the clock on your own screen | Bluetooth, battery alarm, the blinking clock at the end of a talk |
 | **macOS 27** | Spotlight 2 on its USB receiver, with PowerPoint: all buttons, spotlight, magnifier, hidden pointer, pointer speed | Spotlight 1, Bluetooth, pen, the clock with two screens, start at login, older macOS versions |
-| **Linux** | The receiver of the Spotlight 2 is found and read | Everything else |
+| **Linux** | The receiver of the Spotlight 2 is found and read | Everything else: with a played remote and LibreOffice Impress, in KWin 5.27, GNOME Shell 46 and Xorg without a screen |
 
 Reports are welcome.
 
@@ -146,8 +146,8 @@ Plain C++17 without other dependencies: Win32 on Windows, AppKit on a Mac.
   Run `mac/zertifikat.sh` once before: it makes a certificate for this Mac only, and later builds keep
   their permissions. Its key stays in `~/.freelight-signing` and never belongs in a repository.
 
-**Linux:** `cmake -B build && cmake --build build` makes `freelight-probe`, which shows whether your
-remote is found. See [linux/README.md](linux/README.md).
+**Linux:** `cmake -B build && cmake --build build` makes `freelight` and `freelight-probe`, which shows
+whether your remote is found. What it needs: see [linux/README.md](linux/README.md).
 
 GitHub Actions builds every push and runs the tests on Windows and Linux, and on a Mac for changes to
 the Mac version. Releases get the Windows files attached.
@@ -176,7 +176,7 @@ the Mac version. Releases get the Windows files attached.
 | `src/ui.cpp` | The settings window |
 | `src/diag.cpp` | `Freelight.exe --diagnostics` |
 | `mac/` | The Mac version around the same engine: input, effects, clock, settings window, menu |
-| `linux/` | Plan and first parts for Linux |
+| `linux/`, `qt/` | The Linux version: remotes and input, app and effects |
 
 What we learned about the remotes (Logitech documents none of it):
 

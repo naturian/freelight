@@ -1,8 +1,17 @@
 # Freelight on Linux
 
-Work in progress, see [PLAN.md](PLAN.md). There is an app, `freelight`: the remote pages, clicks and starts a show on every desktop,
-with timer, tray and notifications. **There are no effects on the screen yet**, and the settings window is only a placeholder. And
-there is `freelight-probe`, which shows whether the remotes are found and what their buttons send.
+**Experimental: not yet tried with a real remote on a real desktop**, only with a played one in desktops without a screen, see
+[PLAN.md](PLAN.md). There is no package yet either. The app, `freelight`, has everything the others have: paging, clicking and starting a show,
+all effects, message, timer with its clock, tray and settings. `freelight-probe` shows whether the remotes are found and what their buttons send.
+
+| Desktop | What works | Seen in |
+|---|---|---|
+| X11, any window manager | everything. Esc ends an effect and also reaches the show | openbox, picom, xcompmgr, xfwm4, marco, muffin, kwin |
+| KDE Plasma on Wayland | everything. The magnifier shows a still picture, renewed twice a second and after each page; it needs the `.desktop` file below | KWin 5.27. Plasma 6: only its source was read |
+| GNOME on Wayland | everything, with the Freelight extension (`gnome-extension/`) | GNOME Shell 46. 45 and 47 to 51: only the source was read |
+| Sway and others with a layer shell | effects but no magnifier; no Esc; it does not know whether a show is running, so start the timer by hand | sway 1.9 |
+
+The settings window says on the page "General" what does not work where you are, and what to do about it.
 
 ## Access to the remotes
 
@@ -34,6 +43,8 @@ white screen or your own shortcut (`layout_linux.*`). On Wayland with several la
 is in use: until the app asks KDE or GNOME for it, the first one counts. For B and W that only matters if one of the
 layouts is French, Dvorak or the like.
 
+When Freelight itself types Esc, to end the show, it first gives Esc back, should it have taken it for an effect.
+
 F5 starts a show in LibreOffice Impress and in the PDF viewer of GNOME; Okular, PowerPoint in the browser and Google Slides
 get their own shortcuts (table in `keys_linux.cpp`), if the desktop tells which program is in front.
 
@@ -41,7 +52,7 @@ get their own shortcuts (table in `keys_linux.cpp`), if the desktop tells which 
 
 ```bash
 sudo apt install cmake g++ pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb-xinput-dev libwayland-dev
-sudo apt install qt6-base-dev libx11-xcb-dev libxcb-present-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev
+sudo apt install qt6-base-dev qt6-wayland libx11-xcb-dev libxcb-present-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev
 cmake -B build && cmake --build build -j
 build/freelight-probe
 build/freelight
@@ -51,17 +62,35 @@ build/freelight
 tray; started again it shows its settings, `freelight --quit` ends it. Without the second line of packages only the parts below
 the app are built. The log is `~/.local/state/freelight/freelight.log`.
 
+Without a package two desktops need something more:
+
+```bash
+# GNOME: then log out and in again once, and switch it on in the settings of Freelight
+cp -r linux/gnome-extension ~/.local/share/gnome-shell/extensions/freelight@naturian.github.io
+# KDE, for the magnifier: with the full path of the program
+sed "s#^Exec=.*#Exec=$PWD/build/freelight#" linux/freelight.desktop > ~/.local/share/applications/freelight.desktop
+```
+
 ## Tests
 
 `ctest --test-dir build` runs everything against a simulated remote; none of it needs a desktop. `test_qt_wiring` is the app without
 one: from the reports of a remote to what the desktop is told. `test_qt_canvas` compares the pixels with those of Windows.
 
-`tests/nested/` tries the app on real desktops without a screen, never on the one you sit at: `app.sh` on a bare X server (needs
-`xvfb openbox xdotool imagemagick python3-dbus python3-gi`), `wayland.sh kde` and `wayland.sh gnome` inside KWin and GNOME Shell.
-`desk.py` plays tray, notifications and logind for them.
+`tests/nested/` tries the app on real desktops without a screen, never on the one you sit at. Each begins with what it needs and says "ok" or
+"FAIL" for everything it looks at, mostly pixels. `$NEST` is the name of its folder in `~/linux-bau`, `$D` the number of its X server, so that several
+can run at the same time. The ones with a star make devices in `/dev/uinput` and have to run alone.
 
-As root: `sudo build/test_linux
-build/virtual_remote` also plugs that remote into the kernel (needs the `uhid` module).
+| Test | What |
+|---|---|
+| `app.sh`, `wayland.sh kde\|gnome` | tray, notifications, one instance, sleep, another user, start and end. `desk.py` plays tray, notifications and logind |
+| `settings.sh` | the settings window with real keys |
+| `x11.sh ... none\|picom\|xcompmgr\|xfwm4\|xfwm4-off\|marco\|muffin\|kwin` | all effects on X11 |
+| `x11_devices.sh` * | who has pressed what, screens that come and go, what it costs |
+| `kde.sh` * | all effects in KWin, and in sway; without `refused` and `sway` it needs no devices |
+| `gnome.sh`, `gnome_more.sh` | the extension in GNOME Shell, other scales, what the user is told |
+| `talk.sh ... x11\|kde\|gnome` * | a small talk with LibreOffice Impress on two screens, with the whole program and a played remote (`tests/played_remote.cpp`), the settings window, and a crash |
+
+As root: `sudo build/test_linux build/virtual_remote` also plugs that remote into the kernel (needs the `uhid` module).
 
 `test_linux_input` sends keys and clicks through the kernel and reads them back, if it may use `/dev/uinput` and
 `/dev/input`; else it says what it skipped. It takes its devices for itself, so nothing is typed on your desktop.

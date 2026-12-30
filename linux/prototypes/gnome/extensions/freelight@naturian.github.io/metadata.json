@@ -1,7 +1,0 @@
-{
-  "uuid": "freelight@naturian.github.io",
-  "name": "Freelight",
-  "description": "Draws the spotlight, magnifier, laser dot and pen of the Freelight app. Does nothing without the app.",
-  "url": "https://github.com/naturian/freelight",
-  "shell-version": ["45", "46", "47", "48", "49"]
-}
