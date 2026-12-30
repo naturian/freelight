@@ -11,7 +11,8 @@ nest_start tray
 shell_start --virtual-monitor 1920x1080
 info() { gdbus call --session -d org.gnome.Shell -o /org/gnome/Shell -m org.gnome.Shell.Extensions.GetExtensionInfo "$UUID"; }
 yes "GNOME knows it, from the package" 'info | grep -q "/usr/share/gnome-shell/extensions/$UUID"'
-bg app freelight --background; sleep 2
+bg app freelight --background
+for i in $(seq 100); do grep -q "gnome: no extension" "$LOG" 2>/dev/null && break; sleep 0.1; done
 yes "it is there and off, and the app says so" 'grep -q "no extension: switched off" "$LOG"'
 gnome-extensions enable $UUID 2>/dev/null || gdbus call --session -d org.gnome.Shell -o /org/gnome/Shell -m org.gnome.Shell.Extensions.EnableExtension $UUID >/dev/null
 for i in $(seq 50); do grep -q "gnome: the extension is there" "$LOG" && break; sleep 0.1; done
