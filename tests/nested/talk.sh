@@ -16,6 +16,9 @@ SHOTS=${3:-$N/shots}; mkdir -p "$SHOTS" "$N/tmp"; SHOTS=$(cd "$SHOTS" && pwd); e
 PARTS=${4:-console clock settings crash}
 D=${D:-29}
 trap nest_stop EXIT
+# What KWin allows is in these files, and it keeps a list of them that it does not renew when only their content has changed.
+rm -f "$XDG_DATA_HOME"/applications/test-*.desktop "$XDG_CACHE_HOME"/ksycoca5*
+prlimit --core=1:1 --pid $$ 2>/dev/null  # one byte: the kernel then keeps no memory of what crashes in here
 export LANG=de_DE.UTF-8
 W=1280 H=720                              # of each screen
 COLOURS=(- a03030 30a030 3030a0 a0a030 a030a0)  # of the slides, see slides.sh
@@ -47,9 +50,10 @@ picture_x11() { import -window root "$1"; }
 
 begin_kde() {
   export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=5 WAYLAND_DISPLAY=freelight-$NEST QT_QPA_PLATFORM=wayland
-  printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nNoDisplay=true\n%s\n%s\n' T "$F" \
-    X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2 X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input >"$XDG_DATA_HOME/applications/test-played.desktop"
-  sed "s#^Exec=.*#Exec=$B/test_qt_layer#" "$XDG_DATA_HOME/applications/test-played.desktop" >"$XDG_DATA_HOME/applications/test-layer.desktop"
+  local n; for n in freelight_played test_qt_layer; do
+    [ -f "$XDG_DATA_HOME/applications/test-$n.desktop" ] || printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nNoDisplay=true\n%s\n%s\n' $n "$B/$n" \
+      X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2 X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input >"$XDG_DATA_HOME/applications/test-$n.desktop"
+  done
   nest_start tray
   bg kwin kwin_wayland --virtual --width $W --height $H --output-count 2 --socket "$WAYLAND_DISPLAY" --no-lockscreen --no-kactivities
   for i in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && break; sleep 0.1; done
@@ -84,14 +88,15 @@ remote() { local i; for i in "$@"; do echo "$i" >&8; sleep 0.12; done; }
 L=$XDG_STATE_HOME/freelight/freelight.log
 logged() { grep -q -- "$1" "$L"; }
 now=
-shot() { now=$SHOTS/$what-$part-$1.png; "picture_$what" "$now"; }
+# Without a picture there is nothing to look at, least of all an old one.
+shot() { now=$SHOTS/$what-$part-$1.png; rm -f "$now"; "picture_$what" "$now"; [ -s "$now" ] || { echo "FAIL  no picture: $1"; bad=1; }; }
 im() { "$@" 2>/dev/null || "$@" 2>/dev/null || "$@"; }  # it gives up when the clock of a virtual machine jumps
 at() { im convert "$now[1x1+$1+$2]" -alpha off -depth 8 -format '%[hex:u.p{0,0}]' info: | tr A-F a-f; }
 like() {  # like COLOUR X Y [PERCENT]: is it that, dimmed to so many percent?
   python3 - "$(at "$2" "$3")" "$1" "${4:-100}" <<'P'
 import sys
 a, b = (bytes.fromhex(s[:6]) for s in sys.argv[1:3])
-sys.exit(any(abs(x - y * int(sys.argv[3]) / 100) > 5 for x, y in zip(a, b)))
+sys.exit(len(a) < 3 or len(b) < 3 or any(abs(x - y * int(sys.argv[3]) / 100) > 5 for x, y in zip(a, b)))
 P
 }
 slide() { local n; for n in 1 2 3 4 5; do like ${COLOURS[$n]} $((S + 1240)) 690 && { echo $n; return; }; done; echo none; }

@@ -8,7 +8,7 @@ mkdir -p "$SHOTS"
 rm -rf "$XDG_CONFIG_HOME/freelight" "$XDG_STATE_HOME/freelight" "$XDG_CONFIG_HOME/autostart"
 trap nest_stop EXIT
 nest_start
-bg x Xvfb :$D -screen 0 1920x1080x24 -nolisten tcp
+bg x Xvfb :$D -screen 0 1920x1080x24 -nolisten tcp -noreset
 export DISPLAY=:$D LANG=de_DE.UTF-8
 for i in $(seq 50); do xprop -root >/dev/null 2>&1 && break; sleep 0.1; done
 setxkbmap de

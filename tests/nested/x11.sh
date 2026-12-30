@@ -10,7 +10,7 @@ SHOTS=${3:-$N/shots}; mkdir -p "$SHOTS" "$N/fb"
 rm -rf "$XDG_CONFIG_HOME/freelight" "$XDG_STATE_HOME/freelight"
 trap nest_stop EXIT
 nest_start
-bg x Xvfb :$D -screen 0 1920x1080x24 -nolisten tcp -fbdir "$N/fb" +extension GLX
+bg x Xvfb :$D -screen 0 1920x1080x24 -nolisten tcp -noreset -fbdir "$N/fb" +extension GLX
 export DISPLAY=:$D
 for i in $(seq 50); do xprop -root >/dev/null 2>&1 && break; sleep 0.1; done
 comp() {

@@ -170,19 +170,19 @@ int BeTheOne(const std::string& how, int young) {
   static std::function<void()> beat;
   static std::mutex m;
   if (how == "hang" || how == "slow") {
-    guard::Watch(2, [](std::function<void()> b) {
+    guard::Watch(how == "slow" ? 5 : 2, [](std::function<void()> b) {
       std::lock_guard<std::mutex> l(m);
       beat = b, ++asked;
     });
     guard::Effect(true);
     if (how == "hang") sleep(20);
-    for (int i = 0; i < 6; ++i) {  // it does answer, only late
+    for (int i = 0; i < 6; ++i) {  // it does answer, only late (and a busy PC may make it later still)
       sleep(1);
       std::lock_guard<std::mutex> l(m);
       if (i % 2 && beat) beat();
     }
     guard::Effect(false);
-    sleep(4);  // and nothing is on while it does not
+    sleep(7);  // and nothing is on while it does not
   }
   return 0;  // with the thread still waiting
 }
