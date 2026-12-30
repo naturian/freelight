@@ -251,6 +251,9 @@ jobs:
       - name: Buttons, effects, timer and alarm on a made-up desktop
         run: .\test_engine.exe
 
+      - name: Stabilizer
+        run: .\test_steady.exe
+
       - name: Settings window
         run: |
           mkdir pictures | Out-Null

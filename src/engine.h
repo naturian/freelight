@@ -76,7 +76,6 @@ class Engine {
     const Remote& r = r_[m];
     return r.buttons | (r.MotionLight() ? LPARAM(BTN_SOFT) : 0) | (NowMs() < r.navUntil ? r.navLit : 0);
   }
-  LPARAM RemoteSeen(Model m) { return r_[m].seen; }
   bool RemoteConnected(Model m) { return r_[m].p.Connected(); }
   std::wstring TimerLine();
   bool TimerRunning() { return talk_.Running(); }
@@ -86,6 +85,8 @@ class Engine {
   // Haptic waveforms of feature 0x19B0.
   static constexpr uint8_t kWaveSharp = 0x00;
   static constexpr uint8_t kWaveSubtle = 0x04;
+  // A finger leaving a hard press passes through the light one for up to this long (ms).
+  static constexpr double kLettingGo = 350;
 
   // One of the two remotes: its connection and what its buttons are doing right now.
   struct Remote {
@@ -94,7 +95,6 @@ class Engine {
     RemoteLink& p;
     PressLogic presses;
     LPARAM buttons = 0;
-    LPARAM seen = 0;         // buttons seen since start (for the live test in Settings)
     double lastButtonChange = -1e9;
     double motionUntil = 0;  // the pointer is moving: the highlight button is held
     double motionBurstStart = 0;
@@ -123,11 +123,19 @@ class Engine {
     // Set by a press: holding the highlight button shows this instead of the usual effect.
     Effect holdFx = Effect::None;
     Effect usual = Effect::None;  // the usual effect, to notice when it is changed in Settings
+    // For the settings window, which shows what a press does.
+    int holdTold = -1;            // demo::kLight or kHard: told that this is held
+    double lastPress = 0;         // when a press that may wait for a second one came in
 
     // The light press, when it is left to the remote: it is held while the remote moves the
     // pointer (its gyro reports constantly while the button is down).
     bool MotionLight() const { return p.LightFromMotion() && NowMs() < motionUntil; }
     bool Held() const { return (buttons & (BTN_SOFT | BTN_HARD)) || MotionLight(); }
+    // Letting go of a hard press passes through the light press for a moment.
+    // Left to the remote, the light press only counts once motion arrives after that.
+    bool StillHard(double now) const {
+      return now < holdHardUntil || (!(buttons & BTN_SOFT) && motionUntil - 250 < hardUp + kLettingGo);
+    }
 
    private:
     double NowMs() const { return os_.Now(); }
@@ -151,6 +159,9 @@ class Engine {
   void Released(Remote& r);
   void OnPresses(Remote& r, LPARAM mask, LPARAM old);
   void ShowNav(Remote& r, LPARAM bits);
+  void Tell(const Remote& r, Gesture g, KeyAction a);
+  void TellHolds();
+  Effect HoldAfter(const Remote& r, KeyAction a) const;
   void Do(Remote& r, KeyAction a, Gesture g);
   void OnMove(Remote& r, int dx, int dy);
   void EndMove(Remote& r);

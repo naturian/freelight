@@ -60,7 +60,6 @@ class App : Remotes, public QtSession, public QtUiHost {
   bool HasPointerSpeed() override { return engine_.HasPointerSpeed(); }
   bool HasPressure(Model m) override { return engine_.HasPressure(m); }
   LPARAM RemoteButtons(Model m) override { return engine_.RemoteButtons(m); }
-  LPARAM RemoteSeen(Model m) override { return engine_.RemoteSeen(m); }
   bool RemoteConnected(Model m) override { return engine_.RemoteConnected(m); }
   bool Typing() override { return Now() - typed_ < 300; }
   std::wstring TimerLine() override { return engine_.TimerLine(); }

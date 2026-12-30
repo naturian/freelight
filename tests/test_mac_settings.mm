@@ -58,7 +58,6 @@ struct FakeHost : MacUiHost {
   bool HasPointerSpeed() override { return there[0] && speed; }
   bool HasPressure(Model m) override { return there[0] && m == SPOTLIGHT_2 && pressure; }
   LPARAM RemoteButtons(Model) override { return now; }
-  LPARAM RemoteSeen(Model) override { return seen; }
   bool RemoteConnected(Model m) override { return there[m]; }
   std::wstring TimerLine() override { return timer ? Tr(L"12:34 left", L"Noch 12:34") : Tr(L"Not running", L"Läuft gerade nicht"); }
   bool TimerRunning() override { return timer; }

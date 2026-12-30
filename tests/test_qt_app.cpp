@@ -45,7 +45,6 @@ struct Host : QtUiHost {
   bool HasPointerSpeed() override { return true; }
   bool HasPressure(Model) override { return true; }
   LPARAM RemoteButtons(Model) override { return 0; }
-  LPARAM RemoteSeen(Model) override { return 0; }
   bool RemoteConnected(Model m) override { return m == SPOTLIGHT_1 ? one : two; }
   std::wstring TimerLine() override { return L"12:34 left"; }
   bool TimerRunning() override { return timer; }

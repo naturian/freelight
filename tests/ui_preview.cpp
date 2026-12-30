@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Prints the settings window to PNG files without a remote and without touching settings.
-//   ui_preview.exe <folder>
+//   ui_preview.exe <folder> [pictures | demos | menu | input]   without the last: everything
 #include <cstdio>
 #include <memory>
 
@@ -10,15 +10,20 @@ using std::min;
 }
 #include "../src/ui.h"
 #include "../src/timerwin.h"
+#include "../src/demo.h"
+#include <functional>
 #include <gdiplus.h>
 
 void UiPreviewKey(int k);
 void UiPreviewCapture(int gesture);
+void UiPreviewDemo(const demo::What& w, double ms);
+demo::What UiPreviewShown();
+float UiPreviewScroll();
 HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark);
 
 struct FakeHost : UiHost {
   Settings s;
-  LPARAM now = 0, seen = 0;
+  LPARAM now = 0;
   bool connected = true, paused = false;
   int only = -1;  // the one remote that is connected, -1 = both
   Settings& Prefs() override { return s; }
@@ -40,7 +45,6 @@ struct FakeHost : UiHost {
   bool HasPointerSpeed() override { return connected; }
   bool HasPressure(Model m) override { return connected && m == SPOTLIGHT_2; }
   LPARAM RemoteButtons(Model) override { return now; }
-  LPARAM RemoteSeen(Model) override { return seen; }
   bool RemoteConnected(Model m) override { return connected && (only < 0 || only == m); }
   bool timer = false;
   double breath = -1;
@@ -118,7 +122,7 @@ static void TestInput(FakeHost& host) {
   CHECK(host.breath < 0);
   click(321, 94);
   CHECK(s.pane == 2);
-  click(690, 240);
+  click(690, 300);
   CHECK(!s.recenter);
   click(558, 94);
   CHECK(s.pane == 4);
@@ -199,6 +203,68 @@ static void TestInput(FakeHost& host) {
   CHECK(s.keys[0].light == Effect::Squarelight);
   host.only = -1;
   RefreshSettingsWindow();
+  printf("demos\n");
+  UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
+  s = Settings();
+  UiPreviewDemo(demo::What(), 0);
+  auto move = [&](int x, int y) { SendMessageW(h, WM_MOUSEMOVE, 0, MAKELPARAM(x, y)); };
+  auto wait = [&](int ms) {
+    Sleep(ms);
+    SendMessageW(h, WM_TIMER, 2, 0);
+  };
+  move(350, 380);  // the squarelight tile of the hard press
+  CHECK(!UiPreviewShown());  // not at once
+  wait(150);
+  CHECK(UiPreviewShown().press == demo::kHard && UiPreviewShown().effect == Effect::Squarelight);
+  move(250, 344);  // its heading: what is set now
+  wait(150);
+  CHECK(UiPreviewShown().effect == s.keys[0].second);
+  host.now = BTN_NEXT;  // the real button comes first
+  RepaintSettingsWindow();
+  CHECK(!UiPreviewShown());
+  host.now = 0;
+  RepaintSettingsWindow();
+  wait(150);
+  CHECK(UiPreviewShown().press == demo::kHard);
+  move(110, 230);
+  wait(150);
+  CHECK(UiPreviewShown().press == demo::kLight && UiPreviewShown().effect == s.keys[0].light);
+  SendMessageW(h, WM_MOUSELEAVE, 0, 0);
+  wait(330);
+  CHECK(!UiPreviewShown());
+  move(350, 380);
+  wait(150);
+  click(202, 94);  // another page
+  CHECK(!UiPreviewShown());
+  int bad = 0, demos = 0;
+  for (int m = 0; m < MODEL_COUNT; ++m)
+    for (int g = 0; g <= demo::kLaserHold; ++g)
+      for (int a = 0; a < (g < G_COUNT ? int(KeyAction::Count) : int(Effect::Count)); ++a) {
+        demo::What w;
+        w.model = Model(m);
+        w.press = g;
+        if (g < G_COUNT) w.action = KeyAction(a);
+        else w.effect = Effect(a);
+        const double len = demo::Length(w, s);
+        ++demos;
+        if (!(len > 1000 && len < 9000) || demo::Title(w).empty() || demo::Says(w, s).empty() || !demo::Still(w, s).buttons) ++bad;
+        bool pressed = false;
+        for (double t = 0; t < len; t += 37) {
+          const demo::Frame f = demo::At(w, s, t);
+          pressed |= f.buttons != 0;
+          int open = 0;
+          for (const demo::Shape& p : f.shapes) {
+            if (!std::isfinite(p.x + p.y + p.w + p.h + p.r + p.a) || p.w < 0 || p.h < 0 || p.a < 0 || p.a > 1.001f) ++bad;
+            if (p.kind == demo::Shape::Clip) ++open;
+            if (p.kind == demo::Shape::Unclip && --open < 0) ++bad;
+            if (p.kind == demo::Shape::Area && p.pts.size() < 3) ++bad;
+          }
+          if (open || f.shapes.empty()) ++bad;
+        }
+        if (!pressed) ++bad;
+      }
+  printf("  %d demos\n", demos);
+  CHECK(bad == 0);
   printf("keyboard\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
   s = Settings();
@@ -234,6 +300,10 @@ static void TestInput(FakeHost& host) {
   key(VK_TAB);
   key(VK_RIGHT);
   CHECK(s.keys[0].act[G_ACTION2] == KeyAction::VolumeUp);
+  key(VK_TAB);  // the real laser: nothing to set, but its demo
+  wait(150);
+  key(VK_RIGHT);
+  CHECK(s.keys[0].act[G_ACTION2] == KeyAction::VolumeUp);
   key(VK_TAB);
   key(VK_RIGHT);
   key(VK_RIGHT);
@@ -241,6 +311,9 @@ static void TestInput(FakeHost& host) {
   key(VK_TAB);
   key(VK_RIGHT);
   CHECK(s.pointerSpeed == 5);
+  key(VK_TAB);
+  key(VK_RIGHT);
+  CHECK(s.steady == 3);
   key(VK_TAB);
   key(VK_SPACE);
   CHECK(!s.recenter);
@@ -260,6 +333,233 @@ static void TestInput(FakeHost& host) {
   CHECK(!IsWindow(h));
 }
 
+static void Save(HWND h, const std::wstring& file);
+
+// The menu of a pop-up button. It runs its own loop, so a timer goes through it, step by step.
+static HWND g_menuOwner;
+static std::vector<std::function<void(HWND)>> g_menuSteps;
+static size_t g_menuStep;
+static HWND OpenMenu() {
+  HWND menu = nullptr;
+  while ((menu = FindWindowExW(nullptr, menu, L"FreelightMenu", nullptr)) != nullptr)
+    if (GetWindowThreadProcessId(menu, nullptr) == GetCurrentThreadId()) return menu;
+  return nullptr;
+}
+static std::vector<uint32_t> Grab(HWND h) {
+  RECT rc;
+  GetClientRect(h, &rc);
+  BITMAPINFO bi{};
+  bi.bmiHeader = {sizeof bi.bmiHeader, rc.right, -rc.bottom, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+  void* bits = nullptr;
+  HDC dc = CreateCompatibleDC(nullptr);
+  HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+  HGDIOBJ old = SelectObject(dc, bmp);
+  SendMessageW(h, WM_PRINTCLIENT, WPARAM(dc), PRF_CLIENT);
+  GdiFlush();
+  const uint32_t* p = static_cast<const uint32_t*>(bits);
+  std::vector<uint32_t> out(p, p + size_t(rc.right) * size_t(rc.bottom));
+  SelectObject(dc, old);
+  DeleteObject(bmp);
+  DeleteDC(dc);
+  return out;
+}
+static void CALLBACK MenuStep(HWND, UINT, UINT_PTR id, DWORD) {
+  HWND menu = OpenMenu();
+  if (g_menuStep >= g_menuSteps.size() || !menu) {
+    CHECK(g_menuStep >= g_menuSteps.size());  // else it closed too early
+    KillTimer(nullptr, id);
+    if (menu) PostMessageW(g_menuOwner, WM_KEYDOWN, VK_ESCAPE, 0);
+    return;
+  }
+  g_menuSteps[g_menuStep++](menu);
+}
+static void WithMenu(HWND h, int x, int y, std::vector<std::function<void(HWND)>> steps) {
+  g_menuOwner = h;
+  g_menuSteps = std::move(steps);
+  g_menuStep = 0;
+  const UINT_PTR id = SetTimer(nullptr, 0, 160, MenuStep);  // longer than a demo waits
+  SendMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+  SendMessageW(h, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+  KillTimer(nullptr, id);
+  CHECK(g_menuStep == g_menuSteps.size());
+  CHECK(!OpenMenu());
+}
+static void TestMenu(FakeHost& host, const std::wstring& dir) {
+  printf("menu\n");
+  Settings& s = host.s;
+  auto key = [](WPARAM vk) { PostMessageW(g_menuOwner, WM_KEYDOWN, vk, 0); };
+  auto tick = [] { SendMessageW(g_menuOwner, WM_TIMER, 2, 0); };
+  auto shows = [&](int press, KeyAction a) {
+    tick();
+    CHECK(UiPreviewShown().press == press && UiPreviewShown().action == a);
+  };
+  for (int dark = 0; dark < 2; ++dark) {
+    s = Settings();
+    s.model = SPOTLIGHT_2;
+    HWND h = UiPreviewSetup(0, Effect::Spotlight, 96, false, dark == 1);
+    WithMenu(h, 600, 549, {
+        [&](HWND) { shows(G_TAP2, KeyAction::Default); key(VK_DOWN); },
+        [&](HWND) { shows(G_TAP2, KeyAction::MouseClick); key(VK_DOWN); },
+        [&](HWND m) {
+          shows(G_TAP2, KeyAction::HoldSpotlight);
+          Save(m, dir + (dark ? L"\\menue-dunkel.png" : L"\\menue-hell.png"));
+          key(VK_RIGHT);
+        },
+        [&](HWND) {
+          tick();
+          CHECK(UiPreviewShown().action > KeyAction::EndShow);  // the other column
+          key(VK_ESCAPE);
+        }});
+    CHECK(s.keys[SPOTLIGHT_2].act[G_TAP2] == KeyAction::Default);  // left as it was
+    CHECK(IsWindow(h));                                  // Esc closed only the menu
+    WithMenu(h, 600, 549, {[&](HWND) { key(VK_DOWN); key(VK_DOWN); key(VK_RETURN); }});
+    CHECK(s.keys[SPOTLIGHT_2].act[G_TAP2] == KeyAction::HoldSpotlight);
+    WithMenu(h, 600, 549, {  // the pointer
+        [&](HWND m) { SendMessageW(m, WM_MOUSEMOVE, 0, MAKELPARAM(60, 20)); },
+        [&](HWND m) { shows(G_TAP2, KeyAction::Default); SendMessageW(m, WM_MOUSEMOVE, 0, MAKELPARAM(60, 52)); },
+        [&](HWND m) { shows(G_TAP2, KeyAction::MouseClick); SendMessageW(m, WM_LBUTTONUP, 0, MAKELPARAM(60, 52)); }});
+    CHECK(s.keys[SPOTLIGHT_2].act[G_TAP2] == KeyAction::MouseClick);
+    WithMenu(h, 600, 549, {[&](HWND m) { SendMessageW(m, WM_LBUTTONDOWN, 0, MAKELPARAM(-40, 20)); }});  // beside it
+    WithMenu(h, 600, 549, {[&](HWND) { SendMessageW(g_menuOwner, WM_KILLFOCUS, 0, 0); }});
+    CHECK(s.keys[SPOTLIGHT_2].act[G_TAP2] == KeyAction::MouseClick);
+  }
+  {  // In a small, scrolled window the menu looks the same, and what is pointed at is what is seen.
+    s = Settings();
+    s.model = SPOTLIGHT_2;
+    HWND h = UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
+    std::vector<uint32_t> tall, low;
+    WithMenu(h, 600, 549, {[&](HWND m) { tall = Grab(m); }, [&](HWND m) { SendMessageW(m, WM_KEYDOWN, 0, 0); key(VK_ESCAPE); }});
+    RECT rc;
+    GetWindowRect(h, &rc);
+    SetWindowPos(h, nullptr, 0, 0, rc.right - rc.left, 470, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SendMessageW(h, WM_MOUSEWHEEL, MAKEWPARAM(0, -5 * WHEEL_DELTA), 0);
+    for (int i = 0; i < 60; ++i) SendMessageW(h, WM_TIMER, 1, 0);
+    CHECK(UiPreviewScroll() > 60);
+    WithMenu(h, 600, 549 - int(UiPreviewScroll()), {[&](HWND m) { low = Grab(m); key(VK_ESCAPE); }});
+    CHECK(!tall.empty() && tall == low);
+    SetWindowPos(h, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    WithMenu(h, 600, 549, {[&](HWND) { PostMessageW(h, WM_KEYDOWN, VK_RETURN, 1 << 30); },  // held on since it opened
+                           [&](HWND) { host.now = BTN_NEXT; key(VK_RIGHT); },               // from the remote
+                           [&](HWND) { host.now = 0; tick(); },
+                           [&](HWND) { shows(G_TAP2, KeyAction::Default); key(VK_ESCAPE); }});
+    SendMessageW(h, WM_KEYDOWN, VK_ESCAPE, 1 << 30);
+    CHECK(IsWindow(h));
+  }
+  {  // A real press shows what is set for it, for three seconds.
+    s = Settings();
+    s.model = SPOTLIGHT_2;
+    HWND h = UiPreviewSetup(0, Effect::Spotlight, 96, false, true);
+    g_menuOwner = h;
+    UiPreviewDemo(demo::What(), 0);
+    auto pressed = [](Model m, int press, Effect e = Effect::None, KeyAction a = KeyAction::Default, bool after = false) {
+      demo::What w;
+      w.model = m;
+      w.press = press;
+      w.effect = e;
+      w.action = a;
+      w.after = after;
+      SettingsWindowPressed(w);
+    };
+    pressed(SPOTLIGHT_1, G_NEXT);  // the other remote
+    CHECK(!UiPreviewShown());
+    // On another page: nothing there, and nothing that turns up when this one is opened.
+    SendMessageW(h, WM_LBUTTONDOWN, 0, MAKELPARAM(202, 94));
+    SendMessageW(h, WM_LBUTTONUP, 0, MAKELPARAM(202, 94));
+    CHECK(s.pane == 1);
+    pressed(SPOTLIGHT_2, G_TAP);
+    SendMessageW(h, WM_LBUTTONDOWN, 0, MAKELPARAM(82, 94));
+    SendMessageW(h, WM_LBUTTONUP, 0, MAKELPARAM(82, 94));
+    SendMessageW(h, WM_MOUSELEAVE, 0, 0);
+    CHECK(s.pane == 0);
+    tick();
+    CHECK(!UiPreviewShown());
+    host.now = BTN_NEXT;
+    pressed(SPOTLIGHT_2, G_NEXT);
+    shows(G_NEXT, KeyAction::Default);
+    host.now = 0;
+    Sleep(1000);
+    Save(h, dir + L"\\gedrueckt-weiter.png");
+    pressed(SPOTLIGHT_2, demo::kHard, Effect::Magnifier);  // the next one takes over at once
+    host.now = BTN_HARD;
+    Sleep(1500);
+    tick();
+    CHECK(UiPreviewShown().press == demo::kHard && UiPreviewShown().effect == Effect::Magnifier);
+    Save(h, dir + L"\\gedrueckt-fest.png");
+    Sleep(1400);
+    tick();
+    host.now = 0;
+    Sleep(300);
+    tick();
+    CHECK(UiPreviewShown().press == demo::kHard);  // held for longer: until a moment after
+    Sleep(900);
+    tick();
+    CHECK(!UiPreviewShown());
+    for (int g = 0; g <= demo::kLaserHold; ++g)
+      for (int a = 0; a < (g < G_COUNT ? int(KeyAction::Count) : int(Effect::Count)); ++a) {
+        demo::What w;
+        w.press = g;
+        if (g < G_COUNT) w.action = KeyAction(a);
+        else w.effect = Effect(a);
+        const demo::Take t = demo::Once(w, s);
+        if (!(t.from >= 0 && t.to > t.from + 500 && t.to < demo::Length(w, s))) {
+          printf("  %d %d\n", g, a);
+          CHECK(false);
+        }
+      }
+  }
+  // Clicked without moving after the keyboard was used: the demo is that of what was clicked.
+  s = Settings();
+  s.model = SPOTLIGHT_2;
+  HWND h = UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
+  SendMessageW(h, WM_MOUSEMOVE, 0, MAKELPARAM(515, 260));
+  SendMessageW(h, WM_KEYDOWN, VK_TAB, 0);
+  SendMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(515, 260));
+  SendMessageW(h, WM_LBUTTONUP, 0, MAKELPARAM(515, 260));
+  Sleep(150);
+  SendMessageW(h, WM_TIMER, 2, 0);
+  CHECK(s.keys[SPOTLIGHT_2].light == Effect::Laser && UiPreviewShown().press == demo::kLight && UiPreviewShown().effect == Effect::Laser);
+
+  // What a press just made has changed, not what the next one would do.
+  {
+    demo::What w;
+    w.press = G_TAP2;
+    w.action = KeyAction::NextEffect;
+    w.after = true;
+    w.effect = Effect::Squarelight;
+    CHECK(demo::Says(w, s).find(EffectName(Effect::Squarelight)) != std::wstring::npos);
+    w.action = KeyAction::HoldMagnifier;  // switched back
+    w.effect = Effect::Spotlight;
+    CHECK(demo::Says(w, s).find(EffectName(Effect::Spotlight)) != std::wstring::npos);
+    bool dims = false;
+    for (double ms = 0; ms < demo::Length(w, s); ms += 100)
+      for (const demo::Shape& p : demo::At(w, s, ms).shapes) dims |= p.kind == demo::Shape::Dim;
+    CHECK(dims);
+    w.effect = Effect::None;
+    CHECK(demo::Says(w, s).find(EffectName(Effect::Magnifier)) == std::wstring::npos);
+  }
+
+  // A double press that is not set shows what two short presses do.
+  auto says = [&](const demo::What& w, double ms, const wchar_t* text) {
+    for (const demo::Shape& p : demo::At(w, s, ms).shapes)
+      if (p.kind == demo::Shape::Text && p.text == text && p.x >= 0 && p.x < demo::kW) return true;
+    return false;
+  };
+  demo::What two;
+  two.model = SPOTLIGHT_2;
+  two.press = G_BACK2;
+  s.keys[SPOTLIGHT_2].act[G_BACK] = KeyAction::FirstSlide;
+  CHECK(says(two, 100, L"5") && says(two, 2000, L"1"));
+  s.keys[SPOTLIGHT_2].act[G_BACK] = KeyAction::Default;
+  CHECK(says(two, 2000, L"3"));
+  s.keys[SPOTLIGHT_2].act[G_BACK] = KeyAction::Custom;
+  s.keys[SPOTLIGHT_2].chord[G_BACK] = VK_F7;
+  CHECK(says(two, 700, L"F7"));
+  two.press = G_ACTION2;  // the picture that stays: highlight is held while the effect shows
+  two.action = KeyAction::HoldMagnifier;
+  CHECK(demo::Still(two, s).buttons == BTN_SOFT && demo::Still(two, s).ringAt == BTN_ACTION);
+  s = Settings();
+}
+
 static void Save(HWND h, const std::wstring& file) {
   RECT rc;
   GetClientRect(h, &rc);
@@ -277,6 +577,73 @@ static void Save(HWND h, const std::wstring& file) {
   DeleteObject(bmp);
   DeleteDC(dc);
   ReleaseDC(nullptr, sdc);
+}
+
+// Every demo in eight moments and its still picture, only the left column.
+static void SaveDemos(FakeHost& host, const std::wstring& dir) {
+  std::vector<demo::What> all;
+  auto add = [&](Model m, int press, KeyAction a, Effect e = Effect::None, uint16_t chord = 0) {
+    demo::What w;
+    w.model = m;
+    w.press = press;
+    w.action = a;
+    w.effect = e;
+    w.chord = chord;
+    all.push_back(w);
+  };
+  for (int e = 0; e < int(Effect::Count); ++e) add(e & 1 ? SPOTLIGHT_1 : SPOTLIGHT_2, demo::kLight, KeyAction::Default, Effect(e));
+  add(SPOTLIGHT_2, demo::kHard, KeyAction::Default, Effect::Laser);
+  add(SPOTLIGHT_2, demo::kLaserHold, KeyAction::Default);
+  add(SPOTLIGHT_2, G_ACTION, KeyAction::Default);
+  for (int a = int(KeyAction::Nothing); a < int(KeyAction::Count); ++a) {
+    static const int presses[] = {G_TAP2, G_BACK, G_NEXT2, G_ACTION, G_TAP, G_ACTION2};
+    const bool hold = KeyAction(a) == KeyAction::PageBack || KeyAction(a) == KeyAction::PageForward || IsMove(KeyAction(a));
+    add(a % 4 ? SPOTLIGHT_2 : SPOTLIGHT_1, hold ? (a & 1 ? G_BACK_HOLD : G_NEXT_HOLD) : presses[a % (a % 4 ? 6 : 3)], KeyAction(a),
+        Effect::None, KeyAction(a) == KeyAction::Custom ? CHORD_CTRL | CHORD_SHIFT | VK_F5 : 0);
+  }
+  add(SPOTLIGHT_2, G_NEXT_HOLD, KeyAction::VolumeUp);
+  constexpr int kCols = 9, kPerSheet = 4, kCw = 196, kCh = 520;
+  for (size_t at = 0; at < all.size(); at += kPerSheet) {
+    Gdiplus::Bitmap sheet(kCols * kCw, kPerSheet * kCh, PixelFormat32bppRGB);
+    Gdiplus::Graphics g(&sheet);
+    for (size_t i = at; i < all.size() && i < at + kPerSheet; ++i)
+      for (int c = 0; c < kCols; ++c) {
+        host.s.model = all[i].model;
+        HWND h = UiPreviewSetup(0, Effect::Spotlight, 96, false, i % 8 > 5);
+        const double ms = demo::Length(all[i], host.s) * (c + 0.75) / (kCols - 1);
+        UiPreviewDemo(all[i], c == kCols - 1 ? -1 : ms);
+        RECT rc;
+        GetClientRect(h, &rc);
+        HDC sdc = GetDC(nullptr), dc = CreateCompatibleDC(sdc);
+        HBITMAP bmp = CreateCompatibleBitmap(sdc, rc.right, rc.bottom);
+        HGDIOBJ old = SelectObject(dc, bmp);
+        SendMessageW(h, WM_PRINTCLIENT, WPARAM(dc), PRF_CLIENT);
+        SelectObject(dc, old);
+        Gdiplus::Bitmap b(bmp, nullptr);
+        g.DrawImage(&b, INT(c * kCw), INT((i - at) * kCh), 12, 124, kCw, kCh, Gdiplus::UnitPixel);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        ReleaseDC(nullptr, sdc);
+      }
+    CLSID png;
+    CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
+    sheet.Save((dir + L"\\demo-" + std::to_wstring(10 + at / kPerSheet) + L".png").c_str(), &png, nullptr);
+  }
+  UiPreviewDemo(demo::What(), 0);
+  // The pictures in the rows: every action once.
+  for (int part = 0; part < 6; ++part) {
+    host.s = Settings();
+    KeyPrefs& k = host.s.keys[0];
+    for (int g = 0; g < 6; ++g) {
+      static const int presses[] = {G_BACK, G_BACK2, G_BACK_HOLD, G_NEXT, G_NEXT2, G_NEXT_HOLD};
+      k.act[presses[g]] = KeyAction((part * 6 + g) % int(KeyAction::Count));
+      k.chord[presses[g]] = CHORD_CTRL | VK_F5;
+    }
+    UiPreviewKey(1);
+    Save(UiPreviewSetup(0, Effect::Spotlight, 144, false, part % 2 == 1), dir + L"\\zeilen-" + std::to_wstring(part) + L".png");
+  }
+  UiPreviewKey(0);
+  host.s = Settings();
 }
 
 // The clock on the presenter's screen, in its three looks and with a long text.
@@ -301,20 +668,20 @@ int wmain(int argc, wchar_t** argv) {
   ULONG_PTR tok;
   Gdiplus::GdiplusStartupInput in;
   Gdiplus::GdiplusStartup(&tok, &in, nullptr);
-  SaveTimers(dir + L"\\29-uhr.png");
+  const std::wstring only = argc > 2 ? argv[2] : L"";
+  auto part = [&](const wchar_t* name) { return only.empty() || only == name; };
+  if (part(L"pictures")) SaveTimers(dir + L"\\29-uhr.png");
   FakeHost host;
   host.s.keys[0].second = Effect::Magnifier;
   ShowSettingsWindow(GetModuleHandleW(nullptr), &host);
   auto shot = [&](const wchar_t* name, int pane, Effect fx, int dpi, bool dark, bool de, bool focus = false) {
     g_german = de;
-    Save(UiPreviewSetup(pane, fx, dpi, focus, dark), dir + L"\\" + name + L".png");
+    if (part(L"pictures")) Save(UiPreviewSetup(pane, fx, dpi, focus, dark), dir + L"\\" + name + L".png");
   };
   shot(L"1-tasten-hell", 0, Effect::Spotlight, 144, false, true);
   host.now = BTN_SOFT;
-  host.seen = BTN_SOFT;
   shot(L"2-tasten-leicht-dunkel", 0, Effect::Spotlight, 144, true, true);
   host.now = BTN_HARD;
-  host.seen = BTN_SOFT | BTN_HARD;
   shot(L"3-tasten-fest-hell", 0, Effect::Spotlight, 144, false, true);
   host.now = 0;
   shot(L"4-effekt-spotlight-hell", 1, Effect::Spotlight, 144, false, true);
@@ -333,7 +700,6 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"8-fokus-100-prozent", 0, Effect::Spotlight, 96, false, true, true);
   UiPreviewKey(1);
   host.now = BTN_BACK;
-  host.seen |= BTN_BACK | BTN_NEXT;
   host.s.keys[0].act[G_NEXT_HOLD] = KeyAction::BlackScreen;
   shot(L"11-zurueck-weiter-hell", 0, Effect::Spotlight, 144, false, true);
   host.now = 0;
@@ -346,7 +712,6 @@ int wmain(int argc, wchar_t** argv) {
   UiPreviewKey(0);
   host.s.model = SPOTLIGHT_1;
   host.now = BTN_SOFT;
-  host.seen |= BTN_TAP;
   shot(L"15-spotlight1-hell", 0, Effect::Spotlight, 144, false, true);
   host.now = 0;
   shot(L"16-spotlight1-dunkel", 0, Effect::Spotlight, 144, true, true);
@@ -376,7 +741,10 @@ int wmain(int argc, wchar_t** argv) {
   host.connected = false;
   shot(L"10-getrennt", 0, Effect::Spotlight, 96, false, true);
   host.connected = true;
-  TestInput(host);
+  g_german = true;
+  if (part(L"demos")) SaveDemos(host, dir);
+  if (part(L"menu")) TestMenu(host, dir);
+  if (part(L"input")) TestInput(host);
   Gdiplus::GdiplusShutdown(tok);
   printf("\n%s (%d failures)\n", g_failures ? "FAILED" : "PASSED", g_failures);
   return g_failures ? 1 : 0;

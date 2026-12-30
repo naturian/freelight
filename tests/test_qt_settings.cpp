@@ -75,7 +75,6 @@ struct FakeHost : QtUiHost {
   bool HasPointerSpeed() override { return there[0] && speed; }
   bool HasPressure(Model m) override { return there[0] && m == SPOTLIGHT_2 && pressure; }
   LPARAM RemoteButtons(Model) override { return now; }
-  LPARAM RemoteSeen(Model) override { return seen; }
   bool RemoteConnected(Model m) override { return there[m]; }
   bool Typing() override { return typing; }
   std::wstring TimerLine() override {

@@ -20,7 +20,7 @@ FLAGS="-std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-ini
 for a in ${ARCHS:-arm64 x86_64}; do FLAGS="$FLAGS -arch $a"; done
 LIBS="-framework AppKit -framework ApplicationServices -framework Carbon -framework CoreVideo -framework IOKit -framework QuartzCore"
 LIBS="$LIBS -framework ServiceManagement"  # (ScreenCaptureKit is loaded while running, macOS 12.0 has none)
-SHARED="src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp"
+SHARED="src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp src/demo.cpp"
 CORE="$SHARED src/hid_desc.cpp src/hid_mac.cpp src/report.cpp src/rules.cpp"
 LOGIC="mac/keys_mac.cpp mac/rules_mac.cpp"
 
@@ -65,15 +65,16 @@ if [ "${1:-}" = "test" ]; then
   T=build/mac/tests
   mkdir -p "$T"
   MAC="mac mac_overlay mac_wiring mac_clock mac_settings"
-  compile tests/test_*.mm tests/test_{presenter,nav,engine,linux,rules}.cpp tests/mock_hid.cpp
+  compile tests/test_*.mm tests/test_{presenter,nav,steady,engine,linux,rules}.cpp tests/mock_hid.cpp
   FRONT="$CORE $LOGIC $(ls mac/*.mm | grep -v main.mm)"
   for t in $MAC; do clang++ $FLAGS $(objects tests/test_$t.mm $FRONT) $LIBS -o "$T/$t"; done
   for t in engine linux rules; do clang++ $FLAGS $(objects tests/test_$t.cpp $CORE) $LIBS -o "$T/$t"; done
   clang++ $FLAGS $(objects tests/test_nav.cpp src/log.cpp) $LIBS -o "$T/nav"
+  clang++ $FLAGS $(objects tests/test_steady.cpp) $LIBS -o "$T/steady"
   clang++ $FLAGS $(objects tests/test_presenter.cpp tests/mock_hid.cpp $SHARED) $LIBS -o "$T/presenter"
   pids="" bad=""
   run() { local n=$1${2:+-$2}; "$T/$1" ${2:-} >"$T/$n.txt" 2>&1 & pids="$pids $!:$n"; }
-  for t in $MAC engine linux rules nav; do run $t; done
+  for t in $MAC engine linux rules nav steady; do run $t; done
   for mode in bluetooth receiver quirky slow one; do run presenter $mode; done
   for p in $pids; do
     if wait "${p%%:*}"; then echo "ok      ${p#*:}"; else echo "FAILED  ${p#*:}, see $T/${p#*:}.txt"; bad=1; fi

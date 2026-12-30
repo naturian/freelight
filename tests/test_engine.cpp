@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "../src/demo.h"
 #include "../src/engine.h"
 
 namespace {
@@ -17,6 +18,7 @@ int g_bad = 0;
 // What happened, one word each. The letter in front says what kind of thing it was, so that a
 // test can ask for only what it is about:
 //   k keys and mouse   e effect   c clock   p pointer   v vibration   t told   d drawing, lens   s saved
+//   w what a real press does (for the settings window)
 //   r connection   u status (tray and settings window)   l live part of the settings window
 struct Journal {
   std::vector<std::pair<char, std::string>> all;
@@ -165,6 +167,13 @@ struct FakePlatform : Platform {
 
   void StatusChanged() override { log.Add('u', "status"); }
   void LiveChanged() override { log.Add('l', "live"); }
+  // The press, and the action or the effect that goes with it.
+  void Pressed(const demo::What& w) override {
+    static const char* names[] = {"tap", "tap2", "back", "back2", "backHold", "next", "next2", "nextHold", "action", "action2"};
+    const std::string fx = w.effect == Effect::None ? "none" : Narrow(EffectName(w.effect));
+    if (w.press == demo::kLight || w.press == demo::kHard) return log.Add('w', (w.press == demo::kLight ? "light:" : "hard:") + fx);
+    log.Add('w', names[w.press] + std::string(":") + std::to_string(int(w.action)) + (w.after ? ">" + fx : ""));
+  }
   void Notify(const wchar_t* title, const wchar_t* text) override { log.Add('t', Narrow(title) + "/" + Narrow(text)); }
   void SaveSettings(const Settings& s) override {
     log.AddAt('s', "saved");
@@ -1034,7 +1043,7 @@ void ByItself() {
     d.Wait(100);
     if (vk) d.Key(from, vk);
     else d.Click(from);
-    const bool good = d.e.BreathMs() < 0 && d.e.RemoteButtons(m) == lit && (d.e.RemoteSeen(m) & lit);
+    const bool good = d.e.BreathMs() < 0 && d.e.RemoteButtons(m) == lit;
     d.Wait(300);
     d.Yes(what, good && !d.e.RemoteButtons(m));
   };
@@ -1443,6 +1452,90 @@ void ActionOnce() {
   d.Is("set to start: that, also in a show", "k", "F5@0");
 }
 
+// What the settings window is told, so that it can show what a real press does.
+void Told() {
+  printf("told to the settings window\n");
+  const std::string light = "light:Spotlight", hard = "hard:Laser dot";
+  {
+    Desk d;
+    d.Buttons(S2, BTN_SOFT);
+    d.Wait(500);
+    d.Is("held lightly: once", "w", light);
+    d.Buttons(S2, BTN_SOFT | BTN_HARD);
+    d.Wait(500);
+    d.Buttons(S2, BTN_SOFT);
+    d.Wait(100);
+    d.Is("pressed hard", "w", hard);
+    d.Wait(400);
+    d.Is("eased into the light press", "w", light);
+    d.Buttons(S2, 0);
+    d.Wait(1000);
+    d.Is("let go: nothing new", "w", "");
+    d.Press(S2, BTN_NEXT);
+    d.Press(S2, BTN_ACTION_SHORT);
+    d.Is("next and action", "w", "next:0 action:0");
+  }
+  {
+    // A tap that still waits for a second one is told before the hold, which is what stays.
+    Desk d;
+    d.s.keys[S2].act[G_TAP2] = KeyAction::BlackScreen;
+    d.Changed();
+    d.Press(S2, BTN_TAP);
+    d.Wait(200);
+    d.Buttons(S2, BTN_SOFT);
+    d.Wait(1500);
+    d.Is("a tap, then held", "w", "tap:0 " + light);
+    d.Press(S2, BTN_NEXT | BTN_SOFT);
+    d.Wait(500);
+    d.Is("next in the middle of it is not covered up", "w", "next:0");
+  }
+  {
+    Desk d;
+    d.two.fromMotion = true;
+    d.s.keys[S2].act[G_TAP2] = KeyAction::BlackScreen;
+    d.Changed();
+    d.Press(S2, BTN_TAP);
+    d.Wait(100);
+    d.Motion(Source::Spotlight2, 60);
+    d.Is("the same with the hold seen as motion", "w", light + " tap:0 " + light);
+    d.Wait(1000);
+    d.Buttons(S2, BTN_HARD);
+    d.Motion(Source::Spotlight2, 30);
+    d.Buttons(S2, 0);
+    d.Motion(Source::Spotlight2, 80);
+    d.Is("... and eased from a hard press", "w", hard + " " + light);
+  }
+  {
+    // Actions that choose the effect: told is what comes of it, not what the next press would do.
+    Desk d;
+    d.s.keys[S2].act[G_BACK] = KeyAction::NextEffect;
+    d.s.keys[S2].act[G_NEXT] = KeyAction::HoldMagnifier;
+    d.Changed();
+    auto n = [](KeyAction a) { return std::to_string(int(a)); };
+    d.Press(S2, BTN_NEXT);
+    d.Wait(1000);
+    d.Press(S2, BTN_NEXT);
+    d.Wait(1000);
+    d.Is("there and back", "wt", "next:" + n(KeyAction::HoldMagnifier) + ">Magnifier Magnifier next:" + n(KeyAction::HoldMagnifier) + ">Spotlight Spotlight");
+    d.Press(S2, BTN_BACK);
+    d.Is("the next effect", "wt", "back:" + n(KeyAction::NextEffect) + ">Squarelight Squarelight");
+  }
+  {
+    // What the remote does by itself is the usual action, whatever is set.
+    Desk d;
+    d.s.keys[S2].act[G_NEXT] = KeyAction::BlackScreen;
+    d.Changed();
+    d.Key(Source::Spotlight2, VK_RIGHT);
+    d.Click(Source::Spotlight2);
+    d.Is("its own key and click", "w", "next:0 tap:0");
+    d.s.paused = true;
+    d.Changed();
+    d.Click(Source::Spotlight2);
+    d.Press(S2, BTN_NEXT);
+    d.Is("paused: nothing", "w", "");
+  }
+}
+
 // The PC falls asleep with everything pressed: no release will arrive.
 void Asleep() {
   printf("falling asleep\n");
@@ -1488,6 +1581,7 @@ int main() {
   NotAllowed();
   NotBuilt();
   ActionOnce();
+  Told();
   Asleep();
   printf("%s\n", g_bad ? "FAILED" : "PASSED");
   return g_bad ? 1 : 0;

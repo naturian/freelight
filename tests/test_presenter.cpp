@@ -229,11 +229,18 @@ int main(int argc, char** argv) {
     CHECK(again == 0);  // set up once, not over and over
     printf("pointer speed, and motion while back is held\n");
     CHECK(s.HasPointerSpeed() && mock::SpeedValue() == 0x14);
-    auto moved = [&](int dx, int dy) {
+    auto moved = [&](int dx, int dy, bool due = true) {
       g_events.clear();
       mock::PressButtons({0x00DC});
       mock::Move(dx, dy);
+      auto told = [&] {
+        for (auto& e : g_events)
+          if (e.first == (PE_MOVE | tag)) return true;
+        return false;
+      };
       Pump(150);
+      if (due)
+        for (int i = 0; i < 60 && !told(); ++i) Pump(50);  // a busy machine takes its time
       mock::PressButtons({});
       Pump(100);
       for (auto& e : g_events)
@@ -243,7 +250,7 @@ int main(int argc, char** argv) {
       printf("\n");
       return false;
     };
-    CHECK(!moved(5, -7));
+    CHECK(!moved(5, -7, false));
     sc.pointerSpeed = 7;
     sc.moveKeys = {0x00DC};
     s.Configure(sc);

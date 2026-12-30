@@ -244,7 +244,7 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
 }
 - (void)look {
   const BOOL on = self.host->RemoteConnected(self.model);
-  const LPARAM now = on ? self.host->RemoteButtons(self.model) : 0, seen = on ? self.host->RemoteSeen(self.model) : 0;
+  const LPARAM now = on ? self.host->RemoteButtons(self.model) : 0, seen = 0;
   if (on == on_ && now == now_ && seen == seen_) return;
   on_ = on;
   now_ = now;

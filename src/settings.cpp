@@ -235,6 +235,7 @@ void Settings::Load() {
   centerOnSlide = GetInt(L"Behaviour", L"CentreOnSlideChange", d.centerOnSlide, p) != 0;
   freeze = GetInt(L"Behaviour", L"FreezeEffect", d.freeze, p) != 0;
   pointerSpeed = GetInt(L"Behaviour", L"PointerSpeed", d.pointerSpeed, p);
+  steady = GetInt(L"Behaviour", L"Stabilizer", d.steady, p);
   batteryAlarm = GetInt(L"Behaviour", L"BatteryAlarm", d.batteryAlarm, p) != 0;
   clearInkOnSlide = GetInt(L"Behaviour", L"ClearDrawingOnSlideChange", d.clearInkOnSlide, p) != 0;
   haptics = HapticMode(GetInt(L"Behaviour", L"Vibration", int(d.haptics), p));
@@ -294,6 +295,7 @@ void Settings::Sanitize() {
   clockX = Clamp(clockX, -500, 500);
   clockY = Clamp(clockY, 0, 1000);
   pointerSpeed = Clamp(pointerSpeed, 0, 9);
+  steady = Clamp(steady, 0, 3);
   if (!laserKnown) physicalLaser = false;
 }
 
@@ -329,6 +331,7 @@ void Settings::Save() const {
   PutInt(L"Behaviour", L"CentreOnSlideChange", centerOnSlide, p);
   PutInt(L"Behaviour", L"FreezeEffect", freeze, p);
   PutInt(L"Behaviour", L"PointerSpeed", pointerSpeed, p);
+  PutInt(L"Behaviour", L"Stabilizer", steady, p);
   PutInt(L"Behaviour", L"BatteryAlarm", batteryAlarm, p);
   PutInt(L"Behaviour", L"ClearDrawingOnSlideChange", clearInkOnSlide, p);
   PutInt(L"Behaviour", L"Vibration", int(haptics), p);

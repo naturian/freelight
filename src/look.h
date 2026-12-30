@@ -9,6 +9,7 @@ struct OverlayParams {
   int spotRadius = 190, dimPercent = 72, softness = 30, squareWidth = 560;
   int zoomTenths = 25, lensRadius = 170, laserSize = 14, penWidth = 6;
   uint32_t laserColor = 0xFF2E2E, penColor = 0xFF3B30;
+  int steady = 2;
   static OverlayParams From(const Settings& s) {
     OverlayParams p;
     p.spotRadius = s.spotRadius;
@@ -21,6 +22,7 @@ struct OverlayParams {
     p.penWidth = s.penWidth;
     p.laserColor = s.laserColor;
     p.penColor = s.penColor;
+    p.steady = s.steady;
     return p;
   }
   bool operator==(const OverlayParams& o) const { return memcmp(this, &o, sizeof o) == 0; }

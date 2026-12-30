@@ -111,6 +111,11 @@ inline void ResetEffect(Settings& s, Effect fx) {
 inline SliderOption SpeedSlider() {
   return {Tr(L"Speed", L"Geschwindigkeit"), 0, 9, &Settings::pointerSpeed, SpeedText};
 }
+inline const wchar_t* SteadyName() { return Tr(L"Stabilizer", L"Stabilisator"); }
+inline const wchar_t* SteadySub() { return Tr(L"Calms a trembling hand", L"Beruhigt eine zittrige Hand"); }
+inline std::vector<std::wstring> SteadyNames() {
+  return {Tr(L"Off", L"Aus"), Tr(L"Light", L"Leicht"), Tr(L"Medium", L"Mittel"), Tr(L"Strong", L"Stark")};
+}
 inline std::vector<ToggleOption> MovementToggles() {
   return {{Tr(L"Start in the middle of the screen", L"In der Bildschirmmitte beginnen"),
            Tr(L"After a short pause", L"Nach einer kurzen Pause"), &Settings::recenter},
@@ -255,6 +260,17 @@ inline std::vector<std::pair<std::wstring, std::wstring>> ButtonList(const KeyPr
     out.push_back({Tr(L"Esc on the keyboard", L"Esc auf der Tastatur"),
                    Tr(L"Ends the effect, clears the drawing", L"Beendet den Effekt, löscht die Zeichnung")});
   return out;
+}
+
+// What is pressed right now (RemoteButtons), or null.
+inline const wchar_t* PressedName(LPARAM now, bool one) {
+  if (now & BTN_HARD) return Tr(L"Hard press", L"Fester Druck");
+  if (now & BTN_SOFT) return one ? Tr(L"Hold", L"Halten") : Tr(L"Light press", L"Leichter Druck");
+  if (now & (BTN_TAP | BTN_DOUBLETAP)) return Tr(L"Short press", L"Kurzer Druck");
+  if (now & (BTN_BACK | BTN_BACK_HOLD)) return Tr(L"Back", L"Zurück");
+  if (now & (BTN_NEXT | BTN_NEXT_HOLD)) return Tr(L"Next", L"Weiter");
+  if (!one && now & (BTN_ACTION | BTN_ACTION_SHORT)) return L"Action";
+  return nullptr;
 }
 
 // The live check: which bits of RemoteButtons belong to which line below the picture.

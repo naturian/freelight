@@ -94,7 +94,6 @@ class App : public UiHost, public WinPlatform {
   bool HasPointerSpeed() override { return engine_.HasPointerSpeed(); }
   bool HasPressure(Model m) override { return engine_.HasPressure(m); }
   LPARAM RemoteButtons(Model m) override { return engine_.RemoteButtons(m); }
-  LPARAM RemoteSeen(Model m) override { return engine_.RemoteSeen(m); }
   bool RemoteConnected(Model m) override { return engine_.RemoteConnected(m); }
   std::wstring TimerLine() override { return engine_.TimerLine(); }
   bool TimerRunning() override { return engine_.TimerRunning(); }
@@ -108,6 +107,7 @@ class App : public UiHost, public WinPlatform {
   // Platform, as far as it is about this window
   void StatusChanged() override { UpdateTray(); }
   void LiveChanged() override { RepaintSettingsWindow(); }
+  void Pressed(const demo::What& w) override { SettingsWindowPressed(w); }
   void Notify(const wchar_t* title, const wchar_t* text) override { Balloon(title, text); }
 
   static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l);

@@ -5,6 +5,10 @@
 #include "common.h"
 #include "settings.h"
 
+namespace demo {
+struct What;
+}
+
 struct UiHost {
   virtual ~UiHost() = default;
   virtual Settings& Prefs() = 0;
@@ -18,7 +22,6 @@ struct UiHost {
   virtual bool HasPointerSpeed() = 0;             // a connected remote lets us set its speed
   virtual bool HasPressure(Model m) = 0;          // the remote lets us set how hard the hard press is
   virtual LPARAM RemoteButtons(Model m) = 0;      // BTN_* bits pressed right now
-  virtual LPARAM RemoteSeen(Model m) = 0;         // BTN_* bits pressed at least once so far
   virtual bool RemoteConnected(Model m) = 0;
   virtual std::wstring TimerLine() = 0;           // "12:34 left", changes every second
   virtual bool TimerRunning() = 0;
@@ -33,5 +36,7 @@ struct UiHost {
 void ShowSettingsWindow(HINSTANCE inst, UiHost* host);
 void RefreshSettingsWindow();  // status or settings changed elsewhere
 void RepaintSettingsWindow();  // only the live parts changed (remote check)
+// A button of the remote was really pressed: for a moment the window shows what that does.
+void SettingsWindowPressed(const demo::What& w);
 void CloseSettingsWindow();
 bool IsSettingsDialogMessage(MSG* msg);

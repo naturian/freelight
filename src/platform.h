@@ -6,6 +6,10 @@
 #include "common.h"
 #include "settings.h"
 
+namespace demo {
+struct What;
+}
+
 // The timers of the engine. The numbers left out belong to the Windows app (main.cpp): both
 // share the timers of its hidden window.
 enum TimerId : int {
@@ -93,6 +97,7 @@ class Platform {
   // The app.
   virtual void StatusChanged() = 0;  // tray and settings window
   virtual void LiveChanged() = 0;    // only the live parts of the settings window
+  virtual void Pressed(const demo::What&) {}  // a button was really pressed: what it does, for the settings window
   virtual void Notify(const wchar_t* title, const wchar_t* text) = 0;
   virtual void SaveSettings(const Settings& s) = 0;
 };

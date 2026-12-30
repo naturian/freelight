@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui.h"
+#include "demo.h"
 #include "options.h"
 #include "talk.h"
 
@@ -66,6 +67,7 @@ float Contrast(uint32_t a, uint32_t b) {  // WCAG contrast ratio
 
 #ifdef FREELIGHT_UI_PREVIEW
 int g_previewDark = -1, g_previewKey = 0;
+double g_previewMs = 0;  // not 0: the demo stands at this moment
 #endif
 
 bool SystemDark() {
@@ -145,6 +147,7 @@ struct Widget {
   std::function<std::wstring()> live;  // instead of sub: a text that changes by itself
   std::function<void(int)> click;     // buttons
   Effect preview = Effect::None;      // slider live preview
+  int press = -1;                     // the press this sets, for the demo (Gesture, demo::kLight ...)
   // layout (DIP, content coordinates)
   float x = 0, y = 0, w = 0, h = 0;
   RectF ctrl;
@@ -168,6 +171,10 @@ struct Ui {
   float contentH = 0;
   float scroll = 0, scrollTarget = 0;
   int hover = -1, hoverPart = -1;
+  int row = -1;           // the widget the pointer is beside or on, for the demo
+  float mouseX = -1, mouseY = -1;  // where the pointer was last, in the window (DIP)
+  bool mouseIn = false;
+  bool keysLead = false;  // the keyboard was used last: a pointer that rests does not count
   int pressed = -1, pressedPart = -1;
   int focus = kTabs, focusPart = 0;
   bool showFocus = false;  // only once the keyboard is used
@@ -180,6 +187,18 @@ struct Ui {
   Model captureModel = SPOTLIGHT_2;
   WPARAM captured = 0;     // the key just chosen: held on, it must not do anything else
   bool eatSysChar = false;
+  demo::What demo;         // what is shown in the left column right now
+  double demoStart = 0;
+  demo::What demoNext;     // what the pointer or the keyboard is on, since demoSince
+  double demoSince = 0;
+  bool demoTimer = false;
+  demo::What told;         // what a button really pressed does, shown until then
+  double toldUntil = 0;
+  bool demoTold = false;   // the demo on show is that one
+  // The open menu of a pop-up button. Kept by what it sets: the widgets may be rebuilt meanwhile.
+  int menuPress = -1, menuEntry = -1;
+  Model menuModel = SPOTLIGHT_2;
+  std::vector<KeyAction> menuActions;
   bool stale = false;  // something changed while the widgets had to stay: rebuild when done
   HBITMAP back = nullptr;
   HDC backDc = nullptr;
@@ -364,9 +383,10 @@ void Build() {
     };
     if (u.capture == g) w.shown = Tr(L"Press the key now…", L"Jetzt Taste drücken …");
     else if (*field == KeyAction::Custom) w.shown = ChordName(s.keys[u.model].chord[g]);
-    w.set = [field, actions, g, h](int i) {
+    const Model m = u.model;
+    w.set = [field, actions, g, h, m](int i) {
       if (actions[size_t(i)] == KeyAction::Custom) {
-        g_ui->captureModel = g_ui->model;
+        g_ui->captureModel = m;  // the other one may be shown by now
         g_ui->capture = g;  // set once a key has been pressed
         SetFocus(g_ui->hwnd);
         return;
@@ -375,6 +395,7 @@ void Build() {
       h->PrefsChanged();
     };
     w.enabled = std::move(enabled);
+    w.press = g;
     add(w);
   };
   auto info = [&](const wchar_t* label, std::wstring text) {
@@ -419,6 +440,7 @@ void Build() {
       w.get = [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; };
       w.set = [&s, h](int i) {
         s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
+        g_ui->told = demo::What();
         if (g_ui->model == SPOTLIGHT_1 && g_ui->key == 2) g_ui->key = 0;
         h->PrefsChanged();
       };
@@ -427,9 +449,10 @@ void Build() {
     plain(W::Remote);
     col = 2;
     plain(W::CardBegin);
-    auto tiles = [&](const wchar_t* label, Effect* field) {
+    auto tiles = [&](const wchar_t* label, Effect* field, int press) {
       Widget w;
       w.type = W::Tiles;
+      w.press = press;
       w.label = label;
       w.effects = EffectChoices(true);
       w.get = [field] { return int(*field); };
@@ -447,12 +470,13 @@ void Build() {
       add(w);
     }
     if (u.key == 0) {
-      tiles(lightName, &keys.light);
-      if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), &keys.second);
+      tiles(lightName, &keys.light, demo::kLight);
+      if (!one) tiles(Tr(L"Press hard", L"Fest drücken"), &keys.second, demo::kHard);
       if (!one) segmented(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"),
                 PressureNames(),
                 false, [&s] { return Clamp(s.pressure, 0, 3); }, [&s](int i) { s.pressure = i; },
                 [h] { return h->HasPressure(SPOTLIGHT_2); });
+      if (!one) ws.back().press = demo::kHard;
       const auto on = [h, model] { return h->RemoteConnected(model); };
       action(press, G_TAP, on);
       action(twice, G_TAP2, on);
@@ -473,6 +497,7 @@ void Build() {
       action(press, G_ACTION, on);
       action(twice, G_ACTION2, on);
       info(hold, Tr(L"Real laser", L"Echter Laser"));
+      ws.back().press = demo::kLaserHold;
       plain(W::Note, Tr(L"The remote does the laser itself. Never point it at eyes.",
                         L"Den Laser schaltet der Spotlight selbst. Nie auf Augen richten."));
     }
@@ -509,6 +534,7 @@ void Build() {
     plain(W::Section, Tr(L"Movement", L"Bewegung"));
     plain(W::CardBegin);
     slider(SpeedSlider(), [h] { return h->HasPointerSpeed(); });
+    segmented(SteadyName(), SteadySub(), SteadyNames(), false, [&s] { return s.steady; }, [&s](int i) { s.steady = i; });
     for (const ToggleOption& o : MovementToggles()) toggle(o);
     plain(W::CardEnd);
     plain(W::Section, Tr(L"While an effect is on", L"Während ein Effekt läuft"));
@@ -691,6 +717,9 @@ void Layout(Graphics& g) {
         }
         break;
       }
+      case W::Info:
+        if (w.press >= 0) w.parts.push_back(RectF(w.x + 6, y, w.w - 12, w.h));  // only for its demo
+        break;
       default:
         break;
     }
@@ -729,10 +758,142 @@ bool Animations() {
   return on != FALSE;
 }
 
+// ---------------------------------------------------------------- demo
+// What the left column of the Buttons pane shows: the press the pointer or the keyboard is on, and what it does.
+demo::What DemoOfAction(Model m, int press, KeyAction a) {
+  const KeyPrefs& k = g_ui->host->Prefs().keys[m];
+  demo::What d;
+  d.model = m;
+  d.press = press;
+  d.action = a;
+  if (a == KeyAction::Custom && k.act[press] == a) d.chord = k.chord[press];
+  return d;
+}
+
+bool MenuOpen(int press) { return g_ui->menuPress == press && g_ui->menuModel == g_ui->model; }
+
+demo::What DemoOfMenu() {
+  Ui& u = *g_ui;
+  const bool on = u.menuEntry >= 0 && u.menuEntry < int(u.menuActions.size());
+  return DemoOfAction(u.menuModel, u.menuPress,
+                      on ? u.menuActions[size_t(u.menuEntry)] : u.host->Prefs().keys[u.menuModel].act[u.menuPress]);
+}
+
+demo::What DemoOf(int idx, int part) {
+  Ui& u = *g_ui;
+  demo::What d;
+  if (idx < 0 || idx >= int(u.ws.size())) return d;
+  const Widget& w = u.ws[size_t(idx)];
+  const KeyPrefs& k = u.host->Prefs().keys[u.model];
+  d.model = u.model;
+  if (w.type == W::Remote) {
+    const int press[] = {demo::kLight, G_BACK, G_NEXT, G_ACTION};
+    if (part < 0 || part > 3) return d;
+    d.press = press[part];
+  } else {
+    d.press = w.press;
+  }
+  if (d.press == demo::kLight) d.effect = k.light;
+  else if (d.press == demo::kHard) d.effect = k.second;
+  else if (d.press >= 0 && d.press < G_COUNT) return DemoOfAction(u.model, d.press, k.act[d.press]);
+  if (w.type == W::Tiles && part >= 0 && part < int(w.effects.size())) d.effect = w.effects[size_t(part)];
+  return d;
+}
+
+bool Told() {
+  const Ui& u = *g_ui;
+  return u.told && u.pane == PANE_BUTTONS && u.told.model == u.model && NowMs() < u.toldUntil;
+}
+
+demo::What DemoTarget() {
+  Ui& u = *g_ui;
+  if (Told()) return u.told;
+  if (u.pane != PANE_BUTTONS || u.host->RemoteButtons(u.model)) return {};  // the real button lights up instead
+  if (u.menuPress >= 0) return MenuOpen(u.menuPress) ? DemoOfMenu() : demo::What();
+  if (u.hover >= 0)
+    if (const demo::What d = DemoOf(u.hover, u.hoverPart)) return d;
+  if (u.row >= 0) return DemoOf(u.row, -1);
+  if (u.showFocus && u.focus >= 0 && GetFocus() == u.hwnd) return DemoOf(u.focus, -1);
+  return {};
+}
+
+constexpr int kDemoRuns = 3;  // then it rests on one picture
+
+bool DemoMoves(double now) {
+  Ui& u = *g_ui;
+  return u.demo && Animations() && !u.demoTold && now - u.demoStart < kDemoRuns * demo::Length(u.demo, u.host->Prefs());
+}
+
+demo::Frame DemoFrame() {
+  Ui& u = *g_ui;
+#ifdef FREELIGHT_UI_PREVIEW
+  if (g_previewMs > 0) return demo::At(u.demo, u.host->Prefs(), g_previewMs);
+  if (g_previewMs < 0) return demo::Still(u.demo, u.host->Prefs());
+#endif
+  const double now = NowMs();
+  if (u.demoTold) {  // the real remote is in the hand: here only what comes of it
+    const demo::Take t = demo::Once(u.demo, u.host->Prefs());
+    demo::Frame f = Animations() ? demo::At(u.demo, u.host->Prefs(), std::min(t.from + now - u.demoStart, t.to))
+                                 : demo::Still(u.demo, u.host->Prefs());
+    f.buttons = 0;
+    f.ring = -1;
+    f.swayX = f.swayY = 0;
+    f.upDown = f.around = f.laser = false;
+    return f;
+  }
+  return DemoMoves(now) ? demo::At(u.demo, u.host->Prefs(), now - u.demoStart) : demo::Still(u.demo, u.host->Prefs());
+}
+
+void InvalidateDemo() {
+  for (const Widget& w : g_ui->ws) {
+    if (w.type != W::Remote) continue;
+    const RectF r = Px(RectF(w.x, w.y, w.w, w.h));
+    const RECT rc{LONG(r.X) - 1, LONG(r.Y) - 1, LONG(r.X + r.Width) + 2, LONG(r.Y + r.Height) + 2};
+    InvalidateRect(g_ui->hwnd, &rc, FALSE);
+  }
+}
+
+// Shows what the pointer or the keyboard is on by now. Runs by itself for as long as something moves.
+void DemoTick() {
+  Ui& u = *g_ui;
+  const double now = NowMs();
+  if (u.demoTold) {
+    const int press = u.told.press;
+    const LPARAM hold = press == demo::kLight ? BTN_SOFT : press == demo::kHard ? BTN_HARD : press == G_BACK_HOLD ? BTN_BACK_HOLD
+                        : press == G_NEXT_HOLD ? BTN_NEXT_HOLD : 0;
+    if (Told() && (u.host->RemoteButtons(u.model) & hold)) u.toldUntil = std::max(u.toldUntil, now + 1000);  // still held
+    if (!Told()) {
+      u.demoTold = false;
+      u.demo = u.demoNext = demo::What();
+      InvalidateDemo();
+    }
+  }
+  const demo::What want = DemoTarget();
+  if (want != u.demoNext) {
+    u.demoNext = want;
+    u.demoSince = now;
+  }
+  // Not for everything the pointer passes on its way.
+  const double wait = !Animations() || u.host->RemoteButtons(u.model) ? 0 : want ? 120 : 300;
+  if (u.demo != u.demoNext && now - u.demoSince >= wait) {
+    u.demo = u.demoNext;
+    u.demoStart = now;
+    InvalidateDemo();
+  }
+  const bool runs = u.demo != u.demoNext || DemoMoves(now) || u.demoTold;
+  if (runs == u.demoTimer) return;  // setting it again would put it off, and again with every move of the mouse
+  u.demoTimer = runs;
+  if (runs) SetTimer(u.hwnd, 2, 15, nullptr);
+  else KillTimer(u.hwnd, 2);
+}
+
+void PointAgain();
+
 void StartAnim() {
   if (!Animations()) {
     g_ui->scroll = g_ui->scrollTarget;
     g_ui->toggleAnim.clear();
+    PointAgain();
     InvalidateRect(g_ui->hwnd, nullptr, FALSE);
     return;
   }
@@ -749,7 +910,10 @@ void DrawEffect(Graphics& g, Effect e, RectF r, bool en) {
   const Settings& s = g_ui->host->Prefs();
   const float k = K();
   const BYTE a = en ? 255 : 110;
-  const Color paper = Rgb(t.dark ? 0xC9CED6 : 0xDFE5EC, a), ink = Rgb(t.dark ? 0x7C8592 : 0x98A3B1, a);
+  // What is drawn has to stand out: a white pen on dark, a black one on light.
+  const bool onDark = e == Effect::Laser ? demo::OnDark(s.laserColor, t.dark)
+                      : e == Effect::Draw ? demo::OnDark(s.penColor, t.dark) : t.dark;
+  const Color paper = Rgb(onDark ? demo::kDarkPaper : demo::kLightPaper, a), ink = Rgb(onDark ? 0x8E9AA9 : 0x98A3B1, a);
   const Color night = Rgb(t.dark ? 0x101215 : 0x353B44, a);
   auto lines = [&](float dx, float scale) {
     for (int i = 0; i < 3; ++i)
@@ -772,10 +936,11 @@ void DrawEffect(Graphics& g, Effect e, RectF r, bool en) {
     FillRound(g, RectF(cx - 14 * k, cy - 8 * k, 28 * k, 16 * k), 2 * k, Rgb(0xFFFFFF, a));
   } else if (e == Effect::Magnifier) {
     lines(0, 1);
-    g.FillEllipse(&light, cx - 5 * k, cy - 11 * k, 22 * k, 22 * k);
+    SolidBrush lens(Rgb(t.dark ? 0x20262D : 0xFFFFFF, a));
+    g.FillEllipse(&lens, cx - 5 * k, cy - 11 * k, 22 * k, 22 * k);
     FillRound(g, RectF(cx + 0 * k, cy - 5 * k, 12 * k, 4 * k), 2 * k, ink);
     FillRound(g, RectF(cx + 0 * k, cy + 2 * k, 9 * k, 4 * k), 2 * k, ink);
-    Pen ring(night, 2 * k);
+    Pen ring(t.dark ? Rgb(0xE6EBF1, a) : night, 2 * k);
     g.DrawEllipse(&ring, cx - 5 * k, cy - 11 * k, 22 * k, 22 * k);
   } else if (e == Effect::Laser) {
     lines(0, 1);
@@ -802,14 +967,88 @@ void DrawTick(Graphics& g, float cx, float cy, float rad, const Color& fill, con
   g.DrawLines(&p, pts, 3);
 }
 
-// The remote, live: what is pressed lights up.
+// The small screen of a demo.
+void DrawShapes(Graphics& g, const std::vector<demo::Shape>& shapes, RectF r) {
+  using demo::Shape;
+  const Gdiplus::GraphicsState outside = g.Save();
+  g.SetClip(r, Gdiplus::CombineModeIntersect);
+  g.TranslateTransform(r.X, r.Y);
+  g.ScaleTransform(r.Width / demo::kW, r.Height / demo::kH);
+  g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
+  Gdiplus::GraphicsState inside = 0;
+  for (const Shape& s : shapes) {
+    const RectF b(s.x, s.y, s.w, s.h);
+    const Color c = Rgb(s.rgb, BYTE(Clamp(s.a, 0.f, 1.f) * 255 + 0.5f));
+    std::vector<PointF> pts;
+    for (const demo::Point& p : s.pts) pts.push_back(PointF(p.x, p.y));
+    SolidBrush fill(c);
+    Pen pen(c, s.stroke);
+    pen.SetStartCap(Gdiplus::LineCapRound);
+    pen.SetEndCap(Gdiplus::LineCapRound);
+    pen.SetLineJoin(Gdiplus::LineJoinRound);
+    GraphicsPath p;
+    switch (s.kind) {
+      case Shape::Box:
+        RoundPath(p, b, s.r);
+        if (s.stroke > 0) g.DrawPath(&pen, &p);
+        else g.FillPath(&fill, &p);
+        break;
+      case Shape::Oval:
+        if (s.stroke > 0) g.DrawEllipse(&pen, b);
+        else g.FillEllipse(&fill, b);
+        break;
+      case Shape::Line:
+        if (pts.size() > 1) g.DrawLines(&pen, pts.data(), int(pts.size()));
+        break;
+      case Shape::Area:
+        g.FillPolygon(&fill, pts.data(), int(pts.size()));
+        break;
+      case Shape::Text: {
+        const std::unique_ptr<Font> f = MakeFont(s.bold ? kFontSemi : kFont, s.size / K());
+        Text(g, s.text, *f, Grow(b, 4), c, StringAlignmentCenter);
+        break;
+      }
+      case Shape::Dim:
+        p.AddRectangle(RectF(-1, -1, demo::kW + 2, demo::kH + 2));
+        RoundPath(p, b, s.r);
+        g.FillPath(&fill, &p);  // what is inside both stays free
+        break;
+      case Shape::Clip:
+        inside = g.Save();
+        p.AddEllipse(b);
+        g.SetClip(&p, Gdiplus::CombineModeIntersect);
+        break;
+      case Shape::Unclip:
+        g.Restore(inside);
+        break;
+    }
+  }
+  g.Restore(outside);
+}
+
+// The same with smoothly rounded corners.
+void DrawScreen(Graphics& g, const std::vector<demo::Shape>& shapes, RectF r, float rad, const Color& behind) {
+  const Theme& t = g_ui->th;
+  DrawShapes(g, shapes, r);
+  GraphicsPath corners;
+  corners.AddRectangle(Grow(r, 1));
+  RoundPath(corners, r, rad);
+  SolidBrush b(behind);
+  g.FillPath(&b, &corners);
+  StrokeRound(g, r, rad, t.track, 1.f);
+}
+
+// The remote, live: what is pressed lights up. Or a demo of one press.
 void DrawRemote(Graphics& g, const Widget& w, const Font& fHead, const Font& fSmall) {
   Ui& u = *g_ui;
   const Theme& t = u.th;
   const float k = K();
   const bool one = u.model == SPOTLIGHT_1;
   const bool on = u.host->RemoteConnected(u.model);
-  const LPARAM now = on ? u.host->RemoteButtons(u.model) : 0, seen = on ? u.host->RemoteSeen(u.model) : 0;
+  const LPARAM really = on ? u.host->RemoteButtons(u.model) : 0;
+  const bool demo = u.demo && (u.demoTold || !really);
+  const demo::Frame shown = demo ? DemoFrame() : demo::Frame();
+  const LPARAM now = demo && !u.demoTold ? shown.buttons : really;
   const bool hard = (now & BTN_HARD) != 0, soft = (now & BTN_SOFT) && !hard;
   RectF card = Px(RectF(w.x, w.y, w.w, w.h));
   FillRound(g, card, 10 * k, t.card);
@@ -817,6 +1056,23 @@ void DrawRemote(Graphics& g, const Widget& w, const Font& fHead, const Font& fSm
 
   const RectF body = RemoteBody(w);
   const std::vector<RectF> keys = RemoteKeys(w);
+  const Gdiplus::GraphicsState still = g.Save();
+  g.SetClip(card, Gdiplus::CombineModeIntersect);
+  if (demo) {  // held at its lower end and moved
+    const RectF b = Px(body);
+    const float px = b.X + b.Width / 2, py = b.Y + b.Height;
+    const float shake = shown.buzz > 0 && Animations() ? 1.6f * std::sin(float(std::fmod(NowMs(), 60.0)) / 60 * 6.2832f) : 0.f;
+    g.TranslateTransform(px + (shown.swayX * 6 + shake) * k, py + (shown.swayY * 7 - std::fabs(shown.swayX) * 2) * k);
+    g.RotateTransform(shown.swayX * 8);
+    g.TranslateTransform(-px, -py);
+    if (shown.laser) {
+      const float top = b.Y + 1 * k;
+      for (float width : {7.f, 2.f}) {
+        Pen beam(Rgb(0xFF2020, width > 3 ? 70 : 255), width * k);
+        g.DrawLine(&beam, px, top, px, top - 60 * k);
+      }
+    }
+  }
   const BYTE a = on ? 255 : 110;
   const Color chosen = Rgb(0xFFFFFF, on ? 240 : 150);  // the button whose settings are shown
   const Color rim = Rgb(t.dark ? 0x8A8D92 : 0x55585C, a);
@@ -899,31 +1155,72 @@ void DrawRemote(Graphics& g, const Widget& w, const Font& fHead, const Font& fSm
           lit ? t.accentText : one && !big ? Rgb(0x2E2F31, a) : Rgb(0xC8C8C8, a));
   }
 
+  if (shown.ring >= 0) {
+    const RectF& r = keys[(shown.ringAt & (BTN_BACK | BTN_BACK_HOLD)) ? 1 : (shown.ringAt & (BTN_NEXT | BTN_NEXT_HOLD)) ? 2
+                          : (shown.ringAt & (BTN_ACTION | BTN_ACTION_SHORT)) && !one ? 3 : 0];
+    const PointF m = centre(Px(r));
+    const float rad = (std::min(r.Width, r.Height) / 2 + 3 + 16 * shown.ring) * k;
+    Pen p(Fade(t.accent, BYTE(220 * (1 - shown.ring))), 2.5f * k);
+    g.DrawEllipse(&p, m.X - rad, m.Y - rad, 2 * rad, 2 * rad);
+  }
+  g.Restore(still);
+
+  if (shown.buzz > 0) {  // it vibrates: arcs on both sides
+    for (int i = 0; i < 2; ++i) {
+      Pen p(Fade(t.accent, i ? 130 : 240), 2.6f * k);
+      p.SetStartCap(Gdiplus::LineCapRound);
+      p.SetEndCap(Gdiplus::LineCapRound);
+      const PointF m = centre(bodyPx);
+      const float rad = (body.Width / 2 + 13 + 9 * i) * k;
+      g.DrawArc(&p, m.X - rad, m.Y - rad, 2 * rad, 2 * rad, -28, 56);
+      g.DrawArc(&p, m.X - rad, m.Y - rad, 2 * rad, 2 * rad, 152, 56);
+    }
+  }
+  if (shown.upDown) {  // beside it: which way it is moved
+    const float gap = 13, cx = w.x + (shown.around ? 22 : 28), cy = body.Y + body.Height * 0.62f;
+    auto head = [&](float dx, float dy, float way) {
+      const PointF m = centre(Px(RectF(cx + dx * gap, cy + dy * gap, 0, 0)));
+      Pen p(way > 0.12f ? t.accent : t.track, (way > 0.12f ? 2.6f : 2.f) * k);
+      p.SetStartCap(Gdiplus::LineCapRound);
+      p.SetEndCap(Gdiplus::LineCapRound);
+      p.SetLineJoin(Gdiplus::LineJoinRound);
+      const float s = 5 * k;
+      PointF pts[] = {PointF(m.X - dx * s - dy * s, m.Y - dy * s - dx * s), m, PointF(m.X - dx * s + dy * s, m.Y - dy * s + dx * s)};
+      g.DrawLines(&p, pts, 3);
+    };
+    head(0, -1, -shown.swayY);
+    head(0, 1, shown.swayY);
+    if (shown.around) {
+      head(-1, 0, -shown.swayX);
+      head(1, 0, shown.swayX);
+    }
+  }
+
   const float ly = w.y + 24 + 210 + 12;
-  if (!on || (!seen && !now)) {
-    Text(g, on ? Tr(L"Press a button. It lights up here.", L"Drück eine Taste. Sie leuchtet hier auf.")
-               : Tr(L"Not connected. Press a button on the remote.",
-                    L"Nicht verbunden. Drück eine Taste am Spotlight."),
-         fSmall, Px(RectF(w.x + 14, ly, w.w - 28, 60)), t.sub, StringAlignmentCenter,
+  if (demo) {
+    const float left = w.x + 14, wide = w.w - 28, high = wide * demo::kH / demo::kW;
+    Text(g, demo::Title(u.demo), fHead, Px(RectF(left - 2, ly - 3, wide + 12, 22)), t.text);
+    const RectF screen = Px(RectF(left, ly + 23, wide, high));
+    DrawScreen(g, shown.shapes, screen, 5 * k, t.card);
+    Text(g, demo::Says(u.demo, u.host->Prefs()), fSmall, Px(RectF(left - 2, ly + 23 + high + 7, wide + 6, 74)), t.sub, StringAlignmentNear,
          StringAlignmentNear, true);
     return;
   }
-  const std::vector<CheckRow> rows = CheckRows(u.host->Prefs(), one);
-  for (size_t i = 0; i < rows.size(); ++i) {
-    const float y = ly + 22.f * float(i);
-    const bool lit = i == 0 ? soft : (now & rows[i].bits) != 0;
-    RectF c = Px(RectF(w.x + 28, y + 8, 0, 0));
-    if (lit || (seen & rows[i].bits)) {
-      DrawTick(g, c.X, c.Y, 7 * k, lit ? t.accent : t.track, lit ? t.accentText : t.text);
-    } else {
-      Pen p(t.sub, 1.3f * k);
-      g.DrawEllipse(&p, c.X - 6 * k, c.Y - 6 * k, 12 * k, 12 * k);
-    }
-    Text(g, rows[i].name, lit ? fHead : fSmall, Px(RectF(w.x + 42, y - 2, w.w - 48, 20)), lit ? t.text : t.sub);
+  // Below it what is pressed right now, by its name: light and hard look much the same.
+  if (const wchar_t* name = PressedName(now, one)) {
+    Text(g, name, fHead, Px(RectF(w.x + 14, ly - 3, w.w - 28, 22)), t.text, StringAlignmentCenter);
+    return;
   }
+  const wchar_t* hint = Tr(L"Press a button on the remote or point at an action to see here what it does.",
+                           L"Drück eine Taste am Spotlight oder zeig auf eine Aktion, dann siehst du hier, was passiert.");
+  if (!on) {
+    Text(g, Tr(L"Not connected. Press a button on the remote.", L"Nicht verbunden. Drück eine Taste am Spotlight."), fSmall,
+         Px(RectF(w.x + 14, ly, w.w - 28, 54)), t.text, StringAlignmentCenter, StringAlignmentNear, true);
+  }
+  Text(g, hint, fSmall, Px(RectF(w.x + 14, on ? ly : ly + 60, w.w - 28, 90)), t.sub, StringAlignmentCenter, StringAlignmentNear, true);
 }
 
-void Paint(HDC dc) {
+void Paint(HDC dc, const RECT* only = nullptr) {
   Ui& u = *g_ui;
   RECT rc;
   GetClientRect(u.hwnd, &rc);
@@ -941,6 +1238,9 @@ void Paint(HDC dc) {
     u.backH = H_;
   }
   Graphics g(u.backDc);
+  RECT part{0, 0, W_, H_};
+  if (only) IntersectRect(&part, &part, only);
+  g.SetClip(Gdiplus::Rect(part.left, part.top, part.right - part.left, part.bottom - part.top));
   g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
   g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
   g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
@@ -982,7 +1282,9 @@ void Paint(HDC dc) {
   for (size_t i = 0; i < u.ws.size(); ++i) {
     Widget& w = u.ws[i];
     const int id = int(i);
-    if ((w.y + w.h - u.scroll) * k < 0 || (w.y - u.scroll) * k > H_) continue;
+    if ((w.y + w.h - u.scroll) * k < part.top - 8 * k || (w.y - u.scroll) * k > part.bottom + 8 * k ||
+        w.x * k > part.right || (w.x + w.w) * k < part.left)
+      continue;
     const bool en = Enabled(w);
     const Color& textC = en ? t.text : t.sub;
     const float lx = w.x + kPad, lw = w.w - 2 * kPad;
@@ -1043,7 +1345,7 @@ void Paint(HDC dc) {
         const std::wstring sub = w.live ? w.live() : w.sub;
         const float room = w.stacked ? lw : w.type == W::Segmented || w.type == W::Slider || w.type == W::Popup ||
                                                     w.type == W::Swatches
-                                                ? w.ctrl.X - lx - 8 : w.type == W::Buttons && !w.parts.empty()
+                                                ? w.ctrl.X - lx - (w.type == W::Popup ? 64 : 8) : w.type == W::Buttons && !w.parts.empty()
                                                 ? w.parts[0].X - lx - 8 : lw - 60;
         const float ty = w.stacked ? w.y + 9 : w.y + w.h / 2 - (sub.empty() ? 11.f : 21.f);
         Text(g, w.label, w.stacked ? *fSection : *fBody, Px(RectF(lx, ty, room, 22)), textC);
@@ -1052,6 +1354,16 @@ void Paint(HDC dc) {
       }
       default:
         break;
+    }
+
+    if (w.type == W::Popup || (w.type == W::Info && w.press >= 0)) {  // a picture of what it is set to
+      const RectF r = Px(RectF(w.x + w.w - kPad - 236 - 60, w.y + w.h / 2 - 13.5f, 48, 27));
+      const demo::What d = w.type == W::Popup && MenuOpen(w.press) ? DemoOfMenu() : DemoOf(id, -1);
+      const std::vector<demo::Shape> picture = demo::Picture(d, u.host->Prefs(), t.dark);
+      if (picture.empty()) DrawEffect(g, demo::Held(d), r, en);
+      else DrawScreen(g, picture, r, 4 * k, t.card);
+      if (!en && !picture.empty()) FillRound(g, Grow(r, 0.5f * k), 4 * k, Fade(t.card, 145));
+      if (w.type == W::Info && focused(id, -1)) ring(Px(w.parts[0]), 7 * k);
     }
 
     if (w.type == W::Segmented) {
@@ -1176,7 +1488,7 @@ void Paint(HDC dc) {
   }
 
   // pinned top: name, status, tabs
-  {
+  if (part.top < kTop * k) {
     SolidBrush bg(t.bg);
     g.FillRectangle(&bg, 0.f, 0.f, float(W_), (kTop - 6) * k);
     RectF ir = Fix(RectF(kMargin, 16, 44, 44));
@@ -1225,7 +1537,7 @@ void Paint(HDC dc) {
               Fade(t.sub, hot ? 200 : 130));
   }
 
-  BitBlt(dc, 0, 0, W_, H_, u.backDc, 0, 0, SRCCOPY);
+  BitBlt(dc, part.left, part.top, part.right - part.left, part.bottom - part.top, u.backDc, part.left, part.top, SRCCOPY);
 }
 
 // ---------------------------------------------------------------- input
@@ -1253,6 +1565,25 @@ Hit HitTest(float x, float yView) {
         return Hit{int(i), int(p)};
   }
   return Hit{};
+}
+
+// What the pointer is on. Again after anything moved under it: Windows only tells when the pointer moves.
+void PointAgain() {
+  Ui& u = *g_ui;
+  Hit h;
+  int row = -1;
+  if (u.mouseIn && !u.keysLead) {
+    h = HitTest(u.mouseX, u.mouseY);
+    for (size_t i = 0; i < u.ws.size() && u.mouseY >= kTop - 6; ++i) {
+      const Widget& w = u.ws[i];
+      if (w.press >= 0 && In(RectF(w.x, w.y, w.w, w.h), u.mouseX, u.mouseY + u.scroll)) row = int(i);
+    }
+  }
+  if (h.idx != u.hover || h.part != u.hoverPart) InvalidateRect(u.hwnd, nullptr, FALSE);
+  u.hover = h.idx;
+  u.hoverPart = h.part;
+  u.row = row;
+  DemoTick();
 }
 
 void SetSliderFromX(int idx, float xd) {
@@ -1283,6 +1614,7 @@ void Rebuild() {
   Build();
   Relayout();
   InvalidateRect(g_ui->hwnd, nullptr, FALSE);
+  PointAgain();
 }
 
 void ShowPane(int p) {
@@ -1292,7 +1624,8 @@ void ShowPane(int p) {
   u.capture = -1;
   u.scroll = u.scrollTarget = 0;
   u.toggleAnim.clear();
-  u.hover = u.pressed = -1;
+  u.hover = u.row = u.pressed = -1;
+  u.demo = u.demoNext = u.told = demo::What();
   u.focus = kTabs;
   Settings& s = u.host->Prefs();
   if (s.pane != u.pane) {
@@ -1302,24 +1635,347 @@ void ShowPane(int p) {
   if (g_ui) Rebuild();
 }
 
-// The menu of a pop-up button, with groups of related actions.
+// ---------------------------------------------------------------- menu
+// The menu of a pop-up button: a window of its own, as Windows draws its menus light even when all else is dark.
+// The settings window keeps the keyboard; OpenPopup hands the keys over.
+struct Menu {
+  HWND hwnd = nullptr;
+  const Widget* w = nullptr;
+  std::vector<RectF> items;   // DIP, one for each option
+  std::vector<RectF> lines;   // between groups
+  std::vector<int> column;    // of each option
+  float width = 0, height = 0;
+  int now = -1, chosen = -1;  // what is set, and what was picked
+  bool done = false;
+  POINT mouse{};              // where the pointer was last: one that rests picks nothing
+};
+Menu* g_menu = nullptr;
+constexpr wchar_t kMenuClass[] = L"FreelightMenu";
+
+void CloseMenu() {
+  if (!g_menu || g_menu->done) return;
+  g_menu->done = true;
+  PostMessageW(g_menu->hwnd, WM_NULL, 0, 0);  // the loop waits for a message
+}
+
+int MenuGroup(KeyAction a) {
+  return a <= KeyAction::MouseClick ? 0 : a <= KeyAction::HoldDraw ? 1 : a <= KeyAction::EndShow ? 2
+         : a <= KeyAction::Breathe ? 3 : a <= KeyAction::PlayPause ? 4 : a <= KeyAction::MovePan ? 5 : 6;
+}
+
+// Two columns if there is much to choose from, with groups kept together.
+void LayoutMenu(Menu& m, float roomH) {
+  const Widget& w = *m.w;
+  const int n = int(w.options.size());
+  constexpr float kPadM = 6, kLine = 9, kPic = 40;
+  int split = n;
+  if (n > 12) {
+    int best = n;
+    for (int i = 1; i < n; ++i)
+      if (MenuGroup(w.actions[size_t(i)]) != MenuGroup(w.actions[size_t(i - 1)]) && std::max(i, n - i) < best) {
+        best = std::max(i, n - i);
+        split = i;
+      }
+  }
+  const int rows = std::max(split, n - split);
+  const float rowH = Clamp((roomH - 2 * kPadM - 4 * kLine) / float(rows), 18.f, 31.f);
+  HDC dc = GetDC(nullptr);
+  Graphics g(dc);
+  auto font = MakeFont(kFontSemi, 13.f);
+  float x = kPadM;
+  for (int from = 0; from < n; from = from == 0 && split < n ? split : n) {
+    const int to = from == 0 ? split : n;
+    float textW = 0;
+    for (int i = from; i < to; ++i) textW = std::max(textW, MeasureW(g, w.options[size_t(i)], *font) / K());
+    float colW = std::ceil(8 + kPic + 10 + textW + 14);
+    if (split == n) colW = std::max(colW, w.ctrl.Width - 2 * kPadM);
+    float y = kPadM;
+    for (int i = from; i < to; ++i) {
+      if (i > from && MenuGroup(w.actions[size_t(i)]) != MenuGroup(w.actions[size_t(i - 1)])) {
+        m.lines.push_back(RectF(x + 8, y + kLine / 2 - 0.5f, colW - 16, 1));
+        y += kLine;
+      }
+      m.items.push_back(RectF(x, y, colW, rowH));
+      m.column.push_back(from == 0 ? 0 : 1);
+      y += rowH;
+    }
+    m.height = std::max(m.height, y + kPadM);
+    x += colW + kPadM;
+  }
+  m.width = x;
+  ReleaseDC(nullptr, dc);
+}
+
+void PaintMenu(HDC to) {
+  const Menu& m = *g_menu;
+  const Ui& u = *g_ui;
+  const Theme& t = u.th;
+  const float k = K();
+  RECT rc;
+  GetClientRect(m.hwnd, &rc);
+  HDC dc = CreateCompatibleDC(to);
+  HBITMAP bmp = CreateCompatibleBitmap(to, rc.right, rc.bottom);
+  HGDIOBJ old = SelectObject(dc, bmp);
+  {
+    Graphics g(dc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+    const Color back = Rgb(t.dark ? 0x2B2B2B : 0xFFFFFF), over = Rgb(t.dark ? 0x3D3D3D : 0xECEEF1);
+    g.Clear(back);
+    auto font = MakeFont(kFont, 13.f), bold = MakeFont(kFontSemi, 13.f);
+    SolidBrush line(Rgb(t.dark ? 0x444444 : 0xE3E3E3));
+    for (const RectF& r : m.lines) g.FillRectangle(&line, Fix(r));
+    for (size_t i = 0; i < m.items.size(); ++i) {
+      const RectF& r = m.items[i];
+      const bool hot = int(i) == u.menuEntry, now = int(i) == m.now;
+      if (hot) FillRound(g, Fix(r), 5 * k, over);
+      // As in the rows of the settings, a little smaller.
+      const float size = std::min(1.f, (r.Height - 6) / 22.5f), pw = 40 * size, ph = 22.5f * size;
+      const RectF pic = Fix(RectF(r.X + 8 + (40 - pw) / 2, r.Y + (r.Height - ph) / 2, pw, ph));
+      const demo::What d = DemoOfAction(u.menuModel, u.menuPress, m.w->actions[i]);
+      const std::vector<demo::Shape> shapes = demo::Picture(d, u.host->Prefs(), t.dark);
+      if (shapes.empty()) {
+        const Gdiplus::GraphicsState outside = g.Save();
+        g.TranslateTransform(pic.X, pic.Y);
+        g.ScaleTransform(pic.Width / (48 * k), pic.Height / (27 * k));
+        DrawEffect(g, demo::Held(d), RectF(0, 0, 48 * k, 27 * k), true);
+        g.Restore(outside);
+      } else {
+        DrawScreen(g, shapes, pic, 3.5f * k, hot ? over : back);
+      }
+      if (now) {
+        StrokeRound(g, Grow(pic, 1.5f * k), 5 * k, t.accent, 2 * k);
+        DrawTick(g, pic.X + pic.Width, pic.Y + pic.Height, 6 * k, t.accent, t.accentText);
+      }
+      Text(g, m.w->options[i], now ? *bold : *font, Fix(RectF(r.X + 58, r.Y, r.Width - 62, r.Height)), t.text);
+    }
+  }
+  BitBlt(to, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+  SelectObject(dc, old);
+  DeleteObject(bmp);
+  DeleteDC(dc);
+}
+
+void MenuTo(int i) {
+  if (i == g_ui->menuEntry) return;
+  g_ui->menuEntry = i;
+  InvalidateRect(g_menu->hwnd, nullptr, FALSE);
+  InvalidateRect(g_ui->hwnd, nullptr, FALSE);
+  DemoTick();
+}
+
+LRESULT CALLBACK MenuProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  Menu* m = g_menu;
+  if (!m || !g_ui || (m->hwnd && m->hwnd != hwnd)) return DefWindowProcW(hwnd, msg, wp, lp);
+  auto at = [&] {
+    const float x = GET_X_LPARAM(lp) / K(), y = GET_Y_LPARAM(lp) / K();
+    for (size_t i = 0; i < m->items.size(); ++i)
+      if (In(m->items[i], x, y)) return int(i);
+    return -1;
+  };
+  switch (msg) {
+    case WM_PAINT: {
+      PAINTSTRUCT ps;
+      PaintMenu(BeginPaint(hwnd, &ps));
+      EndPaint(hwnd, &ps);
+      return 0;
+    }
+    case WM_PRINTCLIENT: PaintMenu(reinterpret_cast<HDC>(wp)); return 0;
+    case WM_ERASEBKGND: return 1;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_MOUSEMOVE: {
+      POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+      ClientToScreen(hwnd, &p);
+      if (p.x == m->mouse.x && p.y == m->mouse.y) return 0;
+      m->mouse = p;
+      const int i = at();
+      if (i >= 0) MenuTo(i);
+      return 0;
+    }
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_MBUTTONDOWN: {
+      RECT rc;
+      GetClientRect(hwnd, &rc);
+      if (!PtInRect(&rc, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) CloseMenu();
+      return 0;
+    }
+    case WM_LBUTTONUP:
+      if (at() >= 0 && !m->done) {
+        m->chosen = at();
+        CloseMenu();
+      }
+      return 0;
+    case WM_CAPTURECHANGED:
+    case WM_DESTROY: CloseMenu(); return 0;
+  }
+  return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// A key while the menu is open. false: not one for the menu, which closes.
+bool MenuKey(WPARAM key) {
+  Menu& m = *g_menu;
+  const int n = int(m.items.size()), i = g_ui->menuEntry;
+  switch (key) {
+    case VK_DOWN: MenuTo((i + 1) % n); return true;
+    case VK_UP: MenuTo(i <= 0 ? n - 1 : i - 1); return true;
+    case VK_HOME:
+    case VK_PRIOR: MenuTo(0); return true;
+    case VK_END:
+    case VK_NEXT: MenuTo(n - 1); return true;
+    case VK_LEFT:
+    case VK_RIGHT: {  // to what is beside it
+      const int from = std::max(i, 0), want = key == VK_LEFT ? 0 : 1;
+      int best = from;
+      float off = 1e6f;
+      for (int j = 0; j < n && m.column[size_t(from)] != want; ++j)
+        if (m.column[size_t(j)] == want && std::fabs(m.items[size_t(j)].Y - m.items[size_t(from)].Y) < off) {
+          off = std::fabs(m.items[size_t(j)].Y - m.items[size_t(from)].Y);
+          best = j;
+        }
+      MenuTo(best);
+      return true;
+    }
+    case VK_RETURN:
+    case VK_SPACE:
+      m.chosen = i;
+      CloseMenu();
+      return true;
+    case VK_ESCAPE:
+    case VK_TAB: CloseMenu(); return true;
+    default: return false;
+  }
+}
+
+// What a press on the remote sends is meant for the slides, not for this window.
+bool FromRemote(WPARAM key) {
+  if (ULONG_PTR(GetMessageExtraInfo()) == FREELIGHT_KEY) return true;
+  UiHost* h = g_ui->host;
+  return (key == VK_LEFT || key == VK_RIGHT) &&
+         ((h->RemoteButtons(SPOTLIGHT_1) | h->RemoteButtons(SPOTLIGHT_2)) & (BTN_BACK | BTN_NEXT)) != 0;
+}
+
+// Held on, these do nothing more: Esc would close the menu and then the window.
+bool HeldOn(WPARAM key, LPARAM lp) {
+  return (lp & (1 << 30)) && (key == VK_RETURN || key == VK_SPACE || key == VK_ESCAPE || key == VK_TAB);
+}
+
+// A letter: the next entry that begins with it.
+void MenuLetter(wchar_t c) {
+  const std::vector<std::wstring>& o = g_menu->w->options;
+  const int n = int(o.size());
+  for (int step = 1; step <= n; ++step) {
+    const int j = (std::max(g_ui->menuEntry, 0) + step) % n;
+    if (!o[size_t(j)].empty() && CompareStringOrdinal(&o[size_t(j)][0], 1, &c, 1, TRUE) == CSTR_EQUAL) return MenuTo(j);
+  }
+}
+
+// What a screen reader can read out: the menu of Windows. WM_MENUSELECT tells which entry it is on.
+int PlainMenu(const Widget& w, POINT pt) {
+  HMENU m = CreatePopupMenu();
+  for (int i = 0; i < int(w.options.size()); ++i) {
+    if (i > 0 && MenuGroup(w.actions[size_t(i)]) != MenuGroup(w.actions[size_t(i - 1)])) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING | (i == w.get() ? MF_CHECKED : 0), UINT_PTR(i + 1), w.options[size_t(i)].c_str());
+  }
+  const int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g_ui->hwnd, nullptr);
+  DestroyMenu(m);
+  return cmd - 1;
+}
+
+int OwnMenu(const Widget& w) {
+  Ui& u = *g_ui;
+  static bool registered = false;
+  if (!registered) {
+    WNDCLASSEXW wc{sizeof wc};
+    wc.style = CS_DROPSHADOW;
+    wc.lpfnWndProc = MenuProc;
+    wc.hInstance = u.inst;
+    wc.lpszClassName = kMenuClass;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    registered = RegisterClassExW(&wc) != 0;
+  }
+  RECT button;
+  const RectF r = Px(w.ctrl);
+  button = {LONG(r.X), LONG(r.Y), LONG(r.X + r.Width), LONG(r.Y + r.Height)};
+  MapWindowPoints(u.hwnd, nullptr, reinterpret_cast<POINT*>(&button), 2);
+  MONITORINFO mi{sizeof mi};
+  GetMonitorInfoW(MonitorFromRect(&button, MONITOR_DEFAULTTONEAREST), &mi);
+  const RECT& area = mi.rcWork;
+
+  Menu m;
+  m.w = &w;
+  m.now = w.get();
+  GetCursorPos(&m.mouse);
+  LayoutMenu(m, float(area.bottom - area.top - 8) / K());
+  const int wide = int(std::ceil(m.width * K())), high = int(std::ceil(m.height * K())), gap = int(4 * K());
+  // Below the button, else above it, else where there is room. Never over the remote on the left if it can be helped.
+  int x = button.right - wide, y = button.bottom + gap;
+  if (y + high > area.bottom) y = button.top - gap - high;
+  if (y < area.top) y = std::max<int>(area.top + 4, std::min<int>(button.bottom + gap, area.bottom - high - 4));
+  x = std::max<int>(area.left, std::min<int>(x, area.right - wide));
+  g_menu = &m;
+  m.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kMenuClass, w.label.c_str(), WS_POPUP, x, y,
+                           wide, high, u.hwnd, nullptr, u.inst, nullptr);
+  if (!m.hwnd) {
+    g_menu = nullptr;
+    return -1;
+  }
+  const DWORD round = 2;  // DWMWCP_ROUND, from Windows 11 on
+  DwmSetWindowAttribute(m.hwnd, 33, &round, sizeof round);  // DWMWA_WINDOW_CORNER_PREFERENCE
+  const COLORREF edge = u.th.dark ? RGB(0x55, 0x55, 0x55) : RGB(0xC8, 0xC8, 0xC8);
+  DwmSetWindowAttribute(m.hwnd, 34, &edge, sizeof edge);  // DWMWA_BORDER_COLOR
+#ifndef FREELIGHT_UI_PREVIEW  // the preview tool only prints it
+  ShowWindow(m.hwnd, SW_SHOWNOACTIVATE);
+  SetCapture(m.hwnd);
+#endif
+  u.menuEntry = m.now;
+  DemoTick();
+  MSG msg;
+  while (!m.done && g_ui) {
+    const BOOL got = GetMessageW(&msg, nullptr, 0, 0);
+    if (got <= 0) {
+      if (got == 0) PostQuitMessage(int(msg.wParam));
+      break;
+    }
+    if (msg.message == WM_KEYDOWN) {
+      if (FromRemote(msg.wParam) || HeldOn(msg.wParam, msg.lParam)) continue;
+      if (!MenuKey(msg.wParam)) TranslateMessage(&msg);  // a letter comes back as WM_CHAR
+      continue;
+    }
+    if (msg.message == WM_CHAR) {
+      MenuLetter(wchar_t(msg.wParam));
+      continue;
+    }
+    if (msg.message == WM_MOUSEWHEEL) continue;
+    if (msg.message == WM_SYSKEYDOWN) CloseMenu();
+    DispatchMessageW(&msg);
+  }
+  m.done = true;
+  g_menu = nullptr;
+  if (IsWindow(m.hwnd)) {
+    if (GetCapture() == m.hwnd) ReleaseCapture();
+    DestroyWindow(m.hwnd);
+  }
+  return m.chosen;
+}
+
 void OpenPopup(const Widget& w) {
   Ui& u = *g_ui;
-  HMENU m = CreatePopupMenu();
-  const int cur = w.get();
-  for (int i = 0; i < int(w.options.size()); ++i) {
-    if (i > 0 && ActionGroup(w.actions[size_t(i)]) != ActionGroup(w.actions[size_t(i - 1)]))
-      AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING | (i == cur ? MF_CHECKED : 0), UINT_PTR(i + 1), w.options[size_t(i)].c_str());
-  }
-  RectF r = Px(w.ctrl);
+  u.menuPress = w.press;
+  u.menuModel = u.model;
+  u.menuActions = w.actions;
+  u.menuEntry = -1;
+  BOOL reader = FALSE;
+  SystemParametersInfoW(SPI_GETSCREENREADER, 0, &reader, 0);
+  const RectF r = Px(w.ctrl);
   POINT pt{LONG(r.X), LONG(r.Y + r.Height + 2)};
-  HWND hwnd = u.hwnd;
-  ClientToScreen(hwnd, &pt);
-  const int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x,
-                                 pt.y, 0, hwnd, nullptr);
-  DestroyMenu(m);
-  if (cmd > 0 && g_ui) w.set(cmd - 1);
+  ClientToScreen(u.hwnd, &pt);
+  const int picked = reader ? PlainMenu(w, pt) : OwnMenu(w);
+  if (!g_ui) return;
+  g_ui->menuPress = -1;
+  InvalidateRect(g_ui->hwnd, nullptr, FALSE);
+  if (picked >= 0) w.set(picked);
 }
 
 void Activate(int idx, int part) {
@@ -1349,6 +2005,8 @@ void Activate(int idx, int part) {
 
 void MoveFocus(int dir) {
   Ui& u = *g_ui;
+  u.keysLead = true;
+  u.hover = u.row = -1;
   if (!u.showFocus) {
     u.showFocus = true;
     return;
@@ -1377,6 +2035,8 @@ void MoveFocus(int dir) {
 bool StepFocused(int dir) {
   Ui& u = *g_ui;
   if (!u.showFocus) return false;
+  u.keysLead = true;
+  u.hover = u.row = -1;
   if (u.focus == kTabs) {
     ShowPane(u.pane + dir);
     return true;
@@ -1434,7 +2094,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
       PAINTSTRUCT ps;
       HDC dc = BeginPaint(hwnd, &ps);
-      Paint(dc);
+      Paint(dc, &ps.rcPaint);
       EndPaint(hwnd, &ps);
       return 0;
     }
@@ -1444,10 +2104,15 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND:
       return 1;
     case WM_SIZE:
+      CloseMenu();
       Relayout();
       InvalidateRect(hwnd, nullptr, FALSE);
       return 0;
+    case WM_MOVE:
+      CloseMenu();  // it would stay behind
+      break;
     case WM_DPICHANGED: {
+      CloseMenu();
       const RECT* r = reinterpret_cast<const RECT*>(lp);
       u->dpi = float(HIWORD(wp)) * TextScale(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), HIWORD(wp));
       SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
@@ -1467,6 +2132,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE:
     case WM_THEMECHANGED:
     case WM_DWMCOLORIZATIONCOLORCHANGED:
+      CloseMenu();  // it would keep its old colours
       ApplyTheme();
       InvalidateRect(hwnd, nullptr, FALSE);
       return 0;
@@ -1486,13 +2152,8 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (u->capture < 0) break;
       [[fallthrough]];
     case WM_KEYDOWN: {
-      // What a press on the remote sends is meant for the slides, not for this window.
-      if (ULONG_PTR(GetMessageExtraInfo()) == FREELIGHT_KEY) return 0;
-      if (wp == VK_LEFT || wp == VK_RIGHT) {
-        const LPARAM nav = BTN_BACK | BTN_NEXT;
-        if (((u->host->RemoteButtons(SPOTLIGHT_1) | u->host->RemoteButtons(SPOTLIGHT_2)) & nav) != 0)
-          return 0;
-      }
+      if (FromRemote(wp)) return 0;
+      if (wp != VK_TAB && HeldOn(wp, lp)) return 0;
       if (lp & (1 << 30)) {  // held on
         if (wp == u->captured || u->capture >= 0) return 0;
       } else {
@@ -1523,6 +2184,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case VK_TAB:
           if (ctrl) ShowPane(u->pane + (shift ? -1 : 1));
           else MoveFocus(shift ? -1 : 1);
+          DemoTick();
           InvalidateRect(hwnd, nullptr, FALSE);
           return 0;
         case VK_LEFT: StepFocused(-1); return 0;
@@ -1564,12 +2226,14 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
       }
       const Hit h = HitTest(xd, yv);
-      if (h.idx != u->hover || h.part != u->hoverPart) {
-        u->hover = h.idx;
-        u->hoverPart = h.part;
-        InvalidateRect(hwnd, nullptr, FALSE);
-      }
-      const bool hand = h.idx == kTabs || (h.idx >= 0 && Enabled(u->ws[size_t(h.idx)]));
+      // Windows also sends this when a window over the pointer has closed: that is no move.
+      if (xd != u->mouseX || yv != u->mouseY) u->keysLead = false;
+      u->mouseX = xd;
+      u->mouseY = yv;
+      u->mouseIn = true;
+      PointAgain();
+      const bool hand = h.idx == kTabs || (h.idx >= 0 && Enabled(u->ws[size_t(h.idx)]) &&
+                                           u->ws[size_t(h.idx)].type != W::Info);
       SetCursor(LoadCursorW(nullptr, hand ? IDC_HAND : IDC_ARROW));
       return 0;
     }
@@ -1577,12 +2241,22 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (LOWORD(lp) == HTCLIENT) return TRUE;  // set in WM_MOUSEMOVE
       break;
     case WM_MOUSELEAVE:
-      if (u->hover != -1) {
-        u->hover = -1;
+      u->mouseIn = false;
+      PointAgain();
+      return 0;
+    case WM_MENUSELECT:
+      if (u->menuPress >= 0 && lp) {
+        u->menuEntry = (HIWORD(wp) & (MF_POPUP | MF_SEPARATOR)) ? -1 : int(LOWORD(wp)) - 1;
         InvalidateRect(hwnd, nullptr, FALSE);
+        DemoTick();
       }
       return 0;
+    case WM_SETFOCUS:
+      DemoTick();
+      break;
     case WM_KILLFOCUS:
+      CloseMenu();
+      DemoTick();
       if (u->capture >= 0) {
         u->capture = -1;
         Rebuild();
@@ -1597,6 +2271,11 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       const float xd = GET_X_LPARAM(lp) / k, yv = GET_Y_LPARAM(lp) / k;
       SetFocus(hwnd);
       u->showFocus = false;
+      u->keysLead = false;  // the pointer leads again, even if it has not moved
+      u->mouseX = xd;
+      u->mouseY = yv;
+      u->mouseIn = true;
+      PointAgain();
       const Hit h = HitTest(xd, yv);
       InvalidateRect(hwnd, nullptr, FALSE);
       if (h.idx == kScrollbar) {
@@ -1646,12 +2325,18 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       u->draggingScroll = false;
       return 0;
     case WM_TIMER: {
+      if (wp == 2) {
+        InvalidateDemo();
+        DemoTick();
+        return 0;
+      }
       bool more = false;
       // smooth scrolling
       const float d = u->scrollTarget - u->scroll;
       if (std::fabs(d) > 0.5f) {
         u->scroll += d * 0.28f;
         more = true;
+        PointAgain();
       } else {
         u->scroll = u->scrollTarget;
       }
@@ -1773,6 +2458,13 @@ void UiPreviewCapture(int gesture) {
   g_ui->capture = gesture;
   Rebuild();
 }
+// A demo as it is at that moment, < 0 = its still picture.
+void UiPreviewDemo(const demo::What& w, double ms) {
+  g_ui->demo = g_ui->demoNext = w;
+  g_previewMs = ms;
+}
+demo::What UiPreviewShown() { return g_ui->demo; }
+float UiPreviewScroll() { return g_ui->scroll; }
 HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark) {
   g_previewDark = dark;
   Ui& u = *g_ui;
@@ -1806,7 +2498,24 @@ void RefreshSettingsWindow() {
 }
 
 void RepaintSettingsWindow() {
-  if (g_ui) InvalidateRect(g_ui->hwnd, nullptr, FALSE);
+  if (!g_ui) return;
+  InvalidateRect(g_ui->hwnd, nullptr, FALSE);
+  DemoTick();
+}
+
+void SettingsWindowPressed(const demo::What& w) {
+  if (!g_ui) return;
+  Ui& u = *g_ui;
+  if (u.pane != PANE_BUTTONS || w.model != u.model) {  // not on show, and not to turn up later either
+    u.told = demo::What();
+    return;
+  }
+  u.told = u.demo = u.demoNext = w;
+  u.demoStart = NowMs();
+  u.toldUntil = u.demoStart + 3000;
+  u.demoTold = true;
+  InvalidateDemo();
+  DemoTick();
 }
 
 void CloseSettingsWindow() {

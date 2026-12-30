@@ -498,7 +498,7 @@ void RemoteView::mouseMoveEvent(QMouseEvent* e) {
 }
 void RemoteView::Look() {
   const bool on = host_->RemoteConnected(model_);
-  const LPARAM now = on ? host_->RemoteButtons(model_) : 0, seen = on ? host_->RemoteSeen(model_) : 0;
+  const LPARAM now = on ? host_->RemoteButtons(model_) : 0, seen = 0;
   if (on == on_ && now == now_ && seen == seen_) return;
   on_ = on;
   now_ = now;
