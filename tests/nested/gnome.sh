@@ -60,6 +60,40 @@ say look spot 100; wait_ 200
 is "another size in the middle: it stays" light 'spotlight 0.0 1.0'
 say look spot 190; say show none; wait_ 350
 
+echo "--- a hand that trembles"
+"$T" port "$N/port.mjs" "$HERE/../../linux/gnome-extension/steady.js"
+is "the extension calms it exactly as the app" 'js "return (await load(\"$N/port.mjs\")).result"' '6000 frames, 0 wrong, the same'
+# trembles LEVEL: how far the lens moves to and fro meanwhile, and how far it is from the pointer after a step of 9, when the frames have ended
+trembles() {
+  say look steady "$1"; say show magnifier
+  js "const e = ours()._effects, real = e._frame, at = [], T = 2 * Math.PI, lens = () => e._lens.actor.translation_x;
+    let frames = 0;
+    e._frame = () => { ++frames; return real.call(e); };
+    move(600, 420); await wait(200);
+    for (let i = 0; i < 150; ++i) {
+      move(700 + Math.round(4 * Math.sin(T * 9.3 * i * 0.012) + 1.5 * Math.sin(T * 12.1 * i * 0.012 + 1)), 420); await wait(12);
+      if (i > 60) at.push(lens());
+    }
+    move(700, 420); await wait(2500);
+    const still = lens() - 700; frames = 0;
+    move(709, 420); await wait(3000);
+    const needed = frames; frames = 0; await wait(500);
+    delete e._frame;
+    return [Math.max(...at) - Math.min(...at) > 7, still, lens() - 709, needed > 200 ? needed : needed > 8, frames, e._later, e._timers.hand]"
+  say show none; wait_ 350
+}
+is "strong: it rests, gets there by itself, and then there are no more frames" 'trembles 3' '\[false,0,0,true,0,0,0\]'
+is "off: as the pointer" 'trembles 0' '\[true,0,0,false,0,0,0\]'
+say look steady 3
+is "the line of the pen ends where the hand was" 'js "const e = ours()._effects; move(400, 420); await wait(300); e.setEffect(\"draw\"); await wait(100);
+  for (let i = 1; i <= 8; ++i) { move(400 + i * 14, 420); await wait(16); } const behind = 512 - e._hand.at.x; e.setEffect(\"none\"); move(900, 420); await wait(400);
+  const end = Math.max(...[...e._places[0].tiles.values()].flatMap(t => t.lines).map(l => l[2])); return [behind > 0, behind > 4 ? end === 512 : Math.abs(end - 512) <= 4, behind, end]"' '\[true,true,*\]'
+say wipe; wait_ 400
+is "an app from before, which says nothing of it: off" 'js "const e = ours()._effects, {steady, ...look} = e._look; e.setLook(look, ours()._screens); e.setEffect(\"laser\");
+  move(500, 420); await wait(100); move(506, 421); await wait(60); const {x, y} = e._hand.at; e.setEffect(\"none\"); await wait(300); return [steady, x, y]"' '\[3,506,421\]'
+say look steady 2
+is "nothing is left" left "$NOTHING"
+
 echo "--- the remote"
 say light spotlight; js 'move(100, 100); await wait(50)' >/dev/null
 say hold 5000

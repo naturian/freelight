@@ -125,6 +125,8 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
   A binding needs a setting with its keys: this one is in memory only, and changes nothing of the user's. It is made when the app comes and only switched on and off then.
 - **GNOME, late frames:** a frame counts for at most 50 ms of a fade, so a slow PC fades in a few steps and not in slow motion (`src/fades.h`, the
   same in `effects.js`). The very first magnifier may take a second where there is no graphics card: its shader has to be made.
+- **The tremble of the hand:** `src/steady.h` takes it out, `src/hand.h` adds what macOS and Linux need for it, and `steady.js` is the same once more
+  for GNOME. `test_qt_gnome port` compares the two number for number. An effect is still on its way after the last event of the pointer.
 - **GNOME, versions:** after an update GNOME runs the old code until the next login. So `Hello` answers with a sum of the files it was loaded from, and
   the app has been built with that of its own. If they differ, it says what to do, and has to get along with the version before until then.
 - **GNOME, another program is faster:** the extension serves one at a time. If it does not answer us, the settings say so, and we go on asking every ten seconds.

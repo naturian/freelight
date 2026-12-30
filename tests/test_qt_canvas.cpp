@@ -18,6 +18,10 @@ static int g_failures = 0;
     printf("  %s  %s\n", ok ? "ok  " : "FAIL", #__VA_ARGS__); \
     if (!ok) ++g_failures;                                    \
   } while (0)
+#define CHECK_QUIET(...)            \
+  do {                              \
+    if (!(__VA_ARGS__)) CHECK(!#__VA_ARGS__); \
+  } while (0)
 
 namespace {
 
@@ -261,6 +265,132 @@ void TestSigns() {
   CHECK(!s.c.Shown(0) && s.Empty());
 }
 
+double Tremor(double t) { return 4 * std::sin(6.2832 * 9.3 * t) + 1.5 * std::sin(6.2832 * 12.1 * t + 1); }  // as in test_steady.cpp
+OverlayParams Steadied(int level) {
+  OverlayParams p;
+  p.steady = level;
+  return p;
+}
+
+void TestSteady() {
+  printf("a hand that trembles\n");
+  for (const double scale : {1., 1.5}) {  // the same screen: a map of its own pixels, or of larger units
+    const double unit = 1 / scale;
+    for (int level = 0; level <= 3; ++level) {
+      Screen s({Place(0, 1920 * unit, 1080 * unit, scale)});
+      s.c.SetLive(true);
+      s.c.SetLook(Steadied(level));
+      s.c.SetEffect(Effect::Magnifier);
+      Canvas::LensView v;
+      double lo = 1e9, hi = -1e9, lag = 0;
+      int drawn = 0;
+      const auto frame = [&](double x, double y) {
+        s.x = std::round(x) * unit, s.y = std::round(y) * unit;
+        s.Frame();
+        CHECK_QUIET(s.c.LensAt(0, &v));
+        drawn += !s.c.Damage(0).isEmpty();
+      };
+      for (int i = 0; i < 250; ++i) {
+        const double t = i * 0.016;
+        if (i == 60) drawn = 0;
+        frame(700 + Tremor(t), 420 + Tremor(t + 0.4));
+        if (i >= 60) lo = std::min(lo, v.x), hi = std::max(hi, v.x);
+      }
+      const int still = drawn;
+      for (int i = 0; i < 60; ++i) frame(700 + i * 16, 420), lag = std::max(lag, std::fabs(700 + i * 16 - v.x));
+      const double end = 700 + 59 * 16;
+      int frames = 0;
+      while (s.c.Settling() && frames < 1000) frame(end, 420), ++frames;
+      const bool there = std::fabs(v.x - end) <= 1 && std::fabs(v.y - 420) <= 1;
+      drawn = 0;
+      for (int i = 0; i < 100; ++i) frame(end, 420);
+      printf("  %.0f %%, level %d: at rest it moves by %.0f pixels, in %d of 190 frames; %.0f behind a fast hand; %d frames until it rests\n", scale * 100, level,
+             hi - lo, still, lag, frames);
+      CHECK(level ? hi - lo <= (level == 1 ? 4 : 2) && still < (level == 1 ? 120 : 40) : hi - lo > 9 && still > 150);
+      CHECK(level ? lag > 0 && lag < 45 && frames > 0 && frames < 10 : lag == 0 && frames == 0);
+      CHECK(there && drawn == 0 && !s.c.Settling());
+      // A little further, and at rest again: now it takes its time, but gets there, and then needs no more frames.
+      s.now += 1000;
+      frame(end + 9, 420);
+      for (frames = 0; s.c.Settling() && frames < 1000; ++frames) frame(end + 9, 420);
+      printf("    a step of 9 pixels: %d frames until it rests\n", frames);
+      CHECK(v.x == end + 9 && (level ? frames > 5 && frames < 150 : frames == 0));
+      frame(end, 420);
+      while (s.c.Settling()) frame(end, 420);
+      // No frames while the hand rested, for seconds. Then it trembles again, and that is no way to go at once.
+      s.now += 5000;
+      frame(end + 4, 420);
+      CHECK(level ? std::fabs(v.x - end) <= 1 : v.x == end + 4);
+      frame(end - 600, 300);  // put there, not moved there
+      CHECK(v.x == std::round(end - 600) && v.y == 300 && s.Same());
+      s.c.SetEffect(Effect::None);
+      s.Frame(20);
+      CHECK(!s.more && !s.c.Settling() && s.Empty());
+    }
+  }
+
+  // At the edge of a screen it stays on one of them.
+  for (const int level : {0, 2}) {
+    Screen s({Place(0, 1280, 800, 1), Place(1280, 1920, 1080, 1.25)});
+    s.c.SetLook(Steadied(level));
+    s.c.SetEffect(Effect::Laser);
+    s.x = 1272;
+    int beside = 0;
+    for (int i = 0; i < 200; ++i) s.Frame(), beside += s.c.At().x >= 1280, s.x = 1276 + std::round(Tremor(i * 0.016));
+    CHECK(level ? !beside : beside > 5);
+  }
+
+  printf("... and draws\n");
+  const auto way = [](int i) { return Canvas::Point{200. + i * 14, 300 + 12 * std::sin(i * 0.4)}; };
+  for (const int level : {0, 2, 3}) {
+    Screen s({Place(0, 1280, 800, 1)});
+    s.c.SetLook(Steadied(level));
+    s.c.SetEffect(Effect::Draw);
+    QImage want(s.shown[0].size(), QImage::Format_ARGB32_Premultiplied);  // without any stabilizer
+    want.fill(0);
+    PenStroke stroke;
+    const auto line = [&](PenStroke::Point a, PenStroke::Point b) {
+      DrawInk(reinterpret_cast<uint32_t*>(want.bits()), want.width(), want.height(), float(a.x), float(a.y), float(b.x), float(b.y), 3, 0xFF3B30);
+    };
+    for (int i = 0; i <= 8; ++i) {
+      if (i) {
+        const Canvas::Point half = way(i - 1), q{half.x + 7, half.y + 1};
+        s.c.Passed(q), stroke.Add({q.x, q.y}, 1, line);
+      }
+      s.x = way(i).x, s.y = way(i).y;
+      stroke.Add({s.x, s.y}, 1, line);
+      s.Frame();
+    }
+    stroke.End(line);
+    const int ex = int(way(8).x), ey = int(std::lround(way(8).y));
+    const double behind = std::hypot(s.c.At().x - s.x, s.c.At().y - s.y);
+    s.x += 300;  // after it was let go
+    s.c.SetEffect(Effect::None);
+    s.Frame(20);
+    printf("  level %d: the line was %.1f pixels behind the hand when that let go\n", level, behind);
+    CHECK(level ? behind > 4 && behind < 40 : behind == 0);
+    int off = 0;
+    for (int y = 0; y < want.height(); ++y)
+      for (int x = 0; x < want.width(); ++x) off = std::max(off, Differ(s.At(x, y), want.pixel(x, y)));
+    CHECK(level ? off > 100 : off <= 1);
+    CHECK(s.Alpha(ex, ey) == 255 && s.Alpha(ex + 8, ey) == 0 && !s.more && s.Same());
+  }
+
+  // X11 draws the ink once more, for the lens. It has to be the same line, whatever the effect was before.
+  Screen a({Place(0, 1280, 800, 1)}), b({Place(0, 1280, 800, 1)});
+  a.c.SetLive(true), b.c.SetInkOnly();
+  for (const Effect e : {Effect::Spotlight, Effect::Draw, Effect::Magnifier, Effect::Draw, Effect::None}) {
+    a.c.SetEffect(e), b.c.SetEffect(e);
+    for (int i = 0; i < 30; ++i) {
+      a.x = b.x += 9 + Tremor(a.now / 1000), a.y = b.y += Tremor(a.now / 1000 + 0.4) / 2;
+      a.Frame(), b.Frame();
+      if (e == Effect::Spotlight || e == Effect::Magnifier) CHECK_QUIET(b.c.HasInk() || b.Empty());
+    }
+    if (e == Effect::Draw) b.x = a.x -= 260;
+  }
+  CHECK(a.c.HasInk() && !a.more && a.shown[0] == b.shown[0]);
+}
+
 // Whatever comes after whatever: drawing the changes alone is enough, and in the end nothing is left.
 void TestAnything() {
   printf("anything after anything\n");
@@ -285,7 +415,7 @@ void TestAnything() {
       }
       case 4: s.c.HideClock(); break;
       case 5: s.c.RefreshLens(); break;
-      case 6: look.dimPercent = 50 + any(40), s.c.SetLook(look); break;
+      case 6: look.dimPercent = 50 + any(40), look.steady = any(4), s.c.SetLook(look); break;
       case 7: s.x = any(1200), s.y = any(420) - 10; break;
       default: s.x = Clamp(s.x + any(61) - 30, 0., 1200.), s.y = Clamp(s.y + any(61) - 30, 0., 420.);
     }
@@ -332,6 +462,7 @@ int main(int argc, char** argv) {
   TestDots();
   TestLens();
   TestInk();
+  TestSteady();
   TestSigns();
   TestAnything();
   TestSpeed();

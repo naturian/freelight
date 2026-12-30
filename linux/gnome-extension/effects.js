@@ -11,6 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {compat} from './compat.js';
 import * as shapes from './shapes.js';
+import {Hand} from './steady.js';
 
 const {Picture, smooth} = shapes;
 
@@ -51,7 +52,7 @@ class Place {
   }
 
   pixel(x, y) {
-    return [Math.floor((x - this.x) * this.perUnit + 0.5), Math.floor((y - this.y) * this.perUnit + 0.5)];
+    return this.within({x, y}).map(v => Math.floor(v + 0.5));
   }
 
   within({x, y}) {  // not on a whole pixel: for the ink
@@ -148,6 +149,7 @@ export class Effects {
     this._layer = new Clutter.Actor({name: 'freelight', reactive: false, visible: false});
     global.stage.add_child(this._layer);
     this._places = [];
+    this._timers = {};
     this._effect = 'none';
     this._reset();
   }
@@ -170,12 +172,14 @@ export class Effects {
 
   _reset() {
     const inked = this._hasInk;
-    this._wakeLater(0);
+    this._wakeLater('message', 0);
+    this._wakeLater('hand', 0);
     this._places = [];
     this._look = null;
     this._lens = this._dot = this._toast = this._clock = null;
     this._stroke = new shapes.Stroke();
     this._trail = [];
+    this._hand = new Hand();
     this._penDown = this._clearing = false;
     this._drawing = [];
     this._inkFade = 1;
@@ -187,7 +191,7 @@ export class Effects {
       this._tell.ink(false);
   }
 
-  // The sizes and colours, look.places: for each of the screens {x, y, w, h, perUnit}.
+  // The sizes and colours, look.places: for each of the screens {x, y, w, h, perUnit}. An older app has no look.steady.
   setLook(look, screens) {
     if (look.places.length !== screens.length)
       return;  // from before the screens have changed; the right one is on its way
@@ -277,12 +281,12 @@ export class Effects {
     });
   }
 
-  // Once more after so many ms, for nothing moves until then. 0: not any more.
-  _wakeLater(ms) {
-    if (this._timer)
-      GLib.Source.remove(this._timer);
-    this._timer = ms && GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
-      this._timer = 0;
+  // Once more after so many ms, for nothing moves until then. 0: not any more. why: each reason has a timer of its own.
+  _wakeLater(why, ms) {
+    if (this._timers[why])
+      GLib.Source.remove(this._timers[why]);
+    this._timers[why] = ms && GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+      this._timers[why] = 0;
       this._wake();
       return GLib.SOURCE_REMOVE;
     });
@@ -303,12 +307,14 @@ export class Effects {
     const now = GLib.get_monotonic_time() / 1000, look = this._look;
     const dt = this._last ? Math.min(now - this._last, 50) : 16;
     this._last = now;
-    const [{x, y}] = this._tracker.get_pointer(), at = this._at(x, y);
-    if (!at || !look)
+    const [{x, y}] = this._tracker.get_pointer(), below = this._at(x, y);
+    if (!below || !look)
       return false;
-    const [px, py] = at.pixel(x, y);
-    const effect = this._effect;
-    let more = false;
+    const effect = this._effect, hand = this._hand;
+    const way = hand.frame(now, effect, look.steady ?? 0, below.h, this._trail.splice(0), {x, y});
+    const at = this._at(hand.at.x, hand.at.y);
+    const [px, py] = hand.pixel(at, q => at.within(q));
+    let more = hand.settling && hand.moved;
     const fade = (a, on) => {
       const to = on ? 1 : 0;
       a = to > a ? Math.min(to, a + dt / look.fadeIn) : Math.max(to, a - dt / look.fadeOut);
@@ -316,7 +322,7 @@ export class Effects {
       return a;
     };
 
-    this._draw(at, {x, y}, effect === 'draw');
+    this._draw(at, way, {x, y}, effect === 'draw');
 
     // Only the screen with the pointer is dimmed. One that it has left fades out as it was.
     const dims = effect === 'spotlight' || effect === 'squarelight', rect = effect === 'squarelight';
@@ -383,6 +389,8 @@ export class Effects {
       }
     }
     this._show();
+    // On its way between two pixels. GNOME only waits for the screen when there is something new to draw, else we would be asked without a pause.
+    this._wakeLater('hand', hand.settling && !more ? 16 : 0);
     return more;
   }
 
@@ -422,8 +430,7 @@ export class Effects {
     this._hasInk = false;
   }
 
-  _draw(at, pointer, down) {
-    const trail = this._trail.splice(0);
+  _draw(at, way, pointer, down) {
     if (!down && !this._penDown)
       return;
     if (down && this._clearing)
@@ -431,14 +438,20 @@ export class Effects {
     if (this._penAt !== at) {  // a stroke does not go on on another screen
       this._stroke = new shapes.Stroke();
       this._penAt = at;
+      this._penLast = null;
     }
     const line = (a, b) => this._line(at, a, b);
-    if (down)
-      [...trail, pointer].filter(q => this._at(q.x, q.y) === at).forEach(q => this._stroke.add(at.within(q), line));
-    else if (this._clearing)  // Esc ends the pen and clears the drawing at once: the end of the stroke would bring it back
+    if (down) {
+      way.filter(q => this._at(q.x, q.y) === at).forEach(q => this._stroke.add(at.within(q), line));
+      this._penLast = [at.within(pointer), at.within(way.at(-1))];
+    } else if (this._clearing) {  // Esc ends the pen and clears the drawing at once: the end of the stroke would bring it back
       this._stroke = new shapes.Stroke();
-    else
+    } else {
+      const [hand, ink] = this._penLast ?? [];
+      if (hand && Math.hypot(hand[0] - ink[0], hand[1] - ink[1]) > 4)  // the line trails a little behind the hand: end it where that really was
+        this._stroke.add(hand, line);
       this._stroke.end(line);
+    }
     this._penDown = down;
     for (const t of this._drawing) {
       if (t.changed)
@@ -507,7 +520,7 @@ export class Effects {
       actor.set_translation(snap((place.w - width) / 2), snap(Math.max(0, place.h - height - t.above * u)), 0);
       actor.opacity = opacity(shown);
       this._toast = {actor, shown, until: GLib.get_monotonic_time() / 1000 + t.ms};
-      this._wakeLater(Math.ceil(t.ms) + 1);
+      this._wakeLater('message', Math.ceil(t.ms) + 1);
       this._show();
     }
     this._wake();

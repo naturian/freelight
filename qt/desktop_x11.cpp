@@ -188,6 +188,7 @@ struct X11Desktop::Impl {
     XFreePixmap(d, one);
     arrow = XCreateFontCursor(d, 68);  // XC_left_ptr, from the theme of the user
     canvas.SetLive(true);
+    ink.SetInkOnly();
     LookAtScreens();
     sees = windows.Sees();
 
@@ -513,7 +514,7 @@ struct X11Desktop::Impl {
     }
     XFlush(x.d);
 
-    if (drawn || moved || toastUp) changedAt = now;
+    if (drawn || moved || toastUp || canvas.Settling()) changedAt = now;
     more |= toastUp || effect != Effect::None;
     if (!more && !left) return Close();
     if (!more) return;
@@ -830,7 +831,7 @@ void X11Desktop::SetEffect(Effect e) {
   if (!d_) return;
   d_->effect = e;
   d_->canvas.SetEffect(e);
-  d_->ink.SetEffect(e == Effect::Draw ? e : Effect::None);
+  d_->ink.SetEffect(e);
   d_->others.Motion(e != Effect::None);
   if (e == Effect::None) d_->ShowPointer(true);
   if (e != Effect::None || d_->open) d_->Want();

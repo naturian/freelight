@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "../src/fades.h"
+#include "../src/hand.h"
 #import "overlay_layers.h"
 #import "screen_picture.h"
 #import "ticker.h"
@@ -41,7 +42,7 @@ class PointerTrail {
                                                       handler:^(NSEvent* e) {
                                                         // Late ones: the frame before was already further.
                                                         if (e.timestamp > upTo_ && points_.size() < 256)
-                                                          points_.push_back(e.locationInWindow);
+                                                          points_.push_back({e.locationInWindow.x, e.locationInWindow.y});
                                                       }];
   }
   void Stop() {
@@ -50,14 +51,14 @@ class PointerTrail {
     points_.clear();
   }
   // Since the last call. Ask for the pointer itself after this.
-  std::vector<NSPoint> Take() {
+  std::vector<Hand::Point> Take() {
     upTo_ = NSProcessInfo.processInfo.systemUptime;
     return std::exchange(points_, {});
   }
 
  private:
   id monitor_ = nil;
-  std::vector<NSPoint> points_;
+  std::vector<Hand::Point> points_;
   double upTo_ = 0;
 };
 
@@ -130,6 +131,7 @@ struct MacOverlay::Impl {
   int ticksOn = -1;   // the screen whose refresh we follow
 
   Fades fades;
+  Hand hand;
   LensLayer lens;  // these are in the window of the screen with the pointer
   DotLayer dot;
   ToastLayer toast;
@@ -143,6 +145,7 @@ struct MacOverlay::Impl {
 
   PenStroke stroke;
   bool penDown = false;
+  Hand::Point penAt, penInk;  // when it was last down: the pointer, and the end of the line
   PointerTrail trail;
   std::shared_ptr<int> alive = std::make_shared<int>(0);  // for what comes back later
 
@@ -169,6 +172,7 @@ struct MacOverlay::Impl {
   }
 
   void CloseWindows() {
+    hand = Hand();
     for (auto& s : screens) {
       [s->win orderOut:nil];
       [s->win close];
@@ -259,12 +263,21 @@ struct MacOverlay::Impl {
     lastFrame = now;
     ++frames;
 
-    const std::vector<NSPoint> before = trail.Take();
-    const NSPoint p = NSEvent.mouseLocation;
-    const int at = ScreenAt(boxes, p.x, p.y);
+    std::vector<Hand::Point> before = trail.Take();
+    const NSPoint m = NSEvent.mouseLocation;
+    const int below = ScreenAt(boxes, m.x, m.y);
+    const std::vector<Hand::Point> way =
+        hand.Frame(now, effect, look.steady, below >= 0 ? boxes[size_t(below)].h : 1080, std::move(before), {m.x, m.y});
+    const int at = ScreenAt(boxes, hand.At().x, hand.At().y);
+    Hand::Point p;  // from the lower left of that screen, in points
+    if (at >= 0) {
+      const ScreenBox& b = boxes[size_t(at)];
+      p = hand.Pixel(at, [&b](Hand::Point q) { return Hand::Point{(q.x - b.x) * b.scale, (q.y - b.y) * b.scale}; });
+      p = {p.x / b.scale, p.y / b.scale};
+    }
 
     const NoAnimation na;
-    Draw(before, p, at);
+    Draw(way, {m.x, m.y}, at);
     if (effect == Effect::Magnifier && mayRecord && at >= 0 && wish.Want(at, now)) TakePicture(at);
     Fades::Want want;
     want.dim = Dims(effect);
@@ -286,12 +299,12 @@ struct MacOverlay::Impl {
       Move(lens, at);
       lens.Set(boxes[size_t(at)], look);
       lens.SetPicture(picture);
-      lens.MoveTo(p.x - boxes[size_t(at)].x, p.y - boxes[size_t(at)].y);
+      lens.MoveTo(p.x, p.y);
     }
     if (want.dot) {
       Move(dot, at);
       dot.Set(pen, boxes[size_t(at)], look);
-      dot.MoveTo(p.x - boxes[size_t(at)].x, p.y - boxes[size_t(at)].y);
+      dot.MoveTo(p.x, p.y);
     }
     lens.SetOpacity(Smooth01(fades.Lens()));
     dot.SetOpacity(Smooth01(fades.Dot()));
@@ -301,7 +314,7 @@ struct MacOverlay::Impl {
       const float dim = fades.Dim(i);
       if (int(i) == at && dim > 0.f) {  // a screen that the pointer has left fades out as it was
         s.dim.SetShape(rect);
-        s.dim.MoveTo(p.x - s.box.x, p.y - s.box.y);
+        s.dim.MoveTo(p.x, p.y);
       }
       s.dim.SetOpacity(Smooth01(dim));
       s.ink.Show();
@@ -340,23 +353,23 @@ struct MacOverlay::Impl {
   }
 
   // ---- ink
-  void Draw(const std::vector<NSPoint>& before, NSPoint p, int at) {
+  void Draw(const std::vector<Hand::Point>& way, Hand::Point p, int at) {
     const bool down = effect == Effect::Draw && at >= 0;
     const auto line = [this](PenStroke::Point a, PenStroke::Point b) { InkLine(a, b); };
     const double scale = at >= 0 ? boxes[size_t(at)].scale : 1;
     if (down && fades.Clearing()) fades.DropInk(), ClearTiles();  // no time to fade
-    if (down && !penDown) {
-      trail.Start();
-    } else if (down) {
-      for (const NSPoint& q : before) stroke.Add({q.x, q.y}, scale, line);
-    }
-    if (down) stroke.Add({p.x, p.y}, scale, line);
+    if (down && !penDown) trail.Start();
+    if (down)
+      for (const Hand::Point& q : way) stroke.Add({q.x, q.y}, scale, line);
     if (!down && penDown) {
       // Esc ends the pen and clears the drawing at once: the end of the stroke would bring it back.
+      // Else the line, which trails a little behind the hand, ends where that really was.
       if (fades.Clearing()) stroke = PenStroke();
-      else stroke.End(line);
+      else if (std::hypot(penAt.x - penInk.x, penAt.y - penInk.y) * scale > 4) stroke.Add({penAt.x, penAt.y}, scale, line);
+      stroke.End(line);
       trail.Stop();
     }
+    if (down) penAt = p, penInk = way.back();
     penDown = down;
   }
 
