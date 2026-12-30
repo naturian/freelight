@@ -75,6 +75,7 @@ light() { js "const e = ours()._effects; return e._effect + ' ' + e._places.map(
 # Is the picture what the other systems would draw? near NAME EFFECT X Y [most pixels that differ a little]
 near() {
   local name=$1 fx=$2 x=$3 y=$4 few=${5:-20} r i; local much=${6:-$((few / 20))}
+  js "move($x > 600 ? 20 : 1000, $y); await wait(50)" >/dev/null  # from afar: after a small step it may rest on the pixel beside
   say show "$fx"
   for i in 1 2 3; do  # a slow PC may need longer until it looks as it should
     js "move($x, $y); await wait($((i * 500)))" >/dev/null; shot "$name" false >/dev/null

@@ -111,7 +111,7 @@ if [ "$part" = all ] || [ "$part" = pen ]; then
     for (let i = 0; i < 400; ++i) { by(1, 0); await wait(2); }
     tracker.disconnect(s); delete e._frame; const ms = (GLib.get_monotonic_time() - from) / 1000;
     return `${m} moves in ${ms.toFixed(0)} ms, ${n} pictures, ${(took / n).toFixed(0)} us each in our code, at most ${worst}`'
-  is "it is where the pointer is" 'js "const [p] = tracker.get_pointer(), d = ours()._effects._dot; await wait(50); const [x, y] = d.actor.get_transformed_position(); return Math.abs(x + d.actor.width / 2 - p.x) <= 2 && Math.abs(y + d.actor.height / 2 - p.y) <= 2"' true
+  is "it is where the pointer is" 'js "const [p] = tracker.get_pointer(), d = ours()._effects._dot; await wait(1000); const [x, y] = d.actor.get_transformed_position(); return Math.abs(x + d.actor.width / 2 - p.x) <= 2 && Math.abs(y + d.actor.height / 2 - p.y) <= 2"' true
   n=$(js 'const e = ours()._effects; await wait(500); let n = 0; const f = e._frame; e._frame = function () { ++n; return f.call(this); }; await wait(1000); delete e._frame; return n')
   is "nothing runs while nothing moves" "echo $n" 0
   say show none; say message Hallo >/dev/null

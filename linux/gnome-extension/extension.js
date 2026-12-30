@@ -20,7 +20,7 @@ const IFACE = 'io.github.naturian.Freelight.Shell1';
 const VERSION = 1;  // of what follows. GNOME runs the old code until the next login, so the app may be newer than we are
 // The code that runs here, in the numbers with which CMake writes it into the app (FREELIGHT_EXTENSION): after an update they differ until the
 // next login, also if VERSION is the same. Read now, for later there may be other files in this place.
-const CODE = ['compat', 'effects', 'extension', 'shapes'].map(name => {
+const CODE = ['compat', 'effects', 'extension', 'shapes', 'steady'].map(name => {
   try {
     const file = Gio.File.new_for_uri(import.meta.url).get_parent().get_child(`${name}.js`);
     return GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, file.load_bytes(null)[0]).slice(0, 8);

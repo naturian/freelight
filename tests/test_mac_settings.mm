@@ -28,7 +28,7 @@ static int g_bad = 0;
 
 struct FakeHost : MacUiHost {
   Settings s;
-  LPARAM now = 0, seen = 0;
+  LPARAM now = 0;
   bool there[MODEL_COUNT] = {true, true};
   bool speed = true, pressure = true, pointer = true, again = false, ink = false, timer = false, start = false, wanted = false;
   bool allowed[3] = {true, true, true};
@@ -318,10 +318,12 @@ static void Rows() {
   Pane(PANE_GENERAL);
   CHECK(Get("strength") && !Has(L"Nur Spotlight 1"));
   Pane(PANE_POINTER);
-  CHECK(!Get("speed"));  // no way to set it
+  CHECK(!Get("speed") && Get("steady"));  // no way to set it
   host.there[1] = false;  // none
   RefreshSettingsWindow();
-  CHECK(Get("speed") && !((NSControl*)Get("speed")).enabled);
+  CHECK(Get("speed") && !((NSControl*)Get("speed")).enabled && ((NSControl*)Get("steady")).enabled);
+  const auto top = [](const char* id) { return NSMinY([Get(id) convertRect:Get(id).bounds toView:Page()]); };
+  CHECK(top("speed") < top("steady") && top("steady") < top("movement.0") && Has(L"Beruhigt eine zittrige Hand"));
   Pane(PANE_BUTTONS);
   CHECK(Get("model") && !((NSControl*)Get("act.0")).enabled && ((NSControl*)Get("light.draw")).enabled);
   host.pointer = false;
@@ -417,6 +419,395 @@ static void OpenMenu() {
   CHECK(Get("permission.0") && ((FLPopUp*)Get("act.2")).selectedTag == int(KeyAction::Mute));
 }
 
+// ---- the demo of a press
+static bool g_still = false;  // the user wants no animations
+static void Wait(double ms) {
+  for (const double until = NowMs() + ms; NowMs() < until;) Spin();
+}
+static FLRemote* Remote() { return (FLRemote*)Get("remote"); }
+static demo::What Shown() { return Remote().show.what; }
+static bool Shows(int press, KeyAction a) { return Shown().press == press && Shown().action == a; }
+static bool Shows(int press, Effect e) { return Shown().press == press && Shown().effect == e; }
+static NSEvent* Mouse(NSEventType type, NSView* v, NSPoint p) {
+  return [NSEvent mouseEventWithType:type location:[v convertPoint:p toView:nil] modifierFlags:0 timestamp:0 windowNumber:win.windowNumber
+                             context:nil eventNumber:0 clickCount:1 pressure:0];
+}
+static void PointTo(NSView* v, NSPoint p) {
+  CHECK(v);
+  [Page() mouseMoved:Mouse(NSEventTypeMouseMoved, v, p)];
+}
+static void PointTo(NSView* v) { PointTo(v, NSMakePoint(NSMidX(v.bounds), NSMidY(v.bounds))); }
+static void Leave() {
+  [Page() mouseExited:Mouse(NSEventTypeMouseMoved, Page(), NSMakePoint(-50, -50))];
+  Wait(400);
+  CHECK(!Shown());
+}
+static demo::What Made(Model m, int press, KeyAction a, Effect e = Effect::None) {
+  demo::What w;
+  w.model = m;
+  w.press = press;
+  w.action = a;
+  w.effect = e;
+  return w;
+}
+static const wchar_t kHint[] = L"zeig auf eine Aktion";
+
+static void Hover() {
+  host = FakeHost();
+  Pane(PANE_BUTTONS);
+  Use(Get("model"), 1);
+  Use(Get("key"), 0);
+  CHECK(!Shown() && Has(kHint));
+  PointTo(Get("second.squarelight"));
+  CHECK(!Shown());  // not at once
+  Wait(200);
+  CHECK(Shows(demo::kHard, Effect::Squarelight) && Has(L"Highlight fest drücken") && Has(L"Ein breiter Bereich bleibt hell") && !Has(kHint));
+  CHECK([Remote().accessibilityValue isEqual:@"Highlight fest drücken: Ein breiter Bereich bleibt hell, der Rest wird dunkel."]);
+  const double then = NowMs();
+  PointTo(Get("second.spotlight"), NSMakePoint(5, -10));  // its heading: what is set now
+  CHECK(Shows(demo::kHard, Effect::Squarelight) || NowMs() - then > 100);
+  Wait(200);
+  CHECK(Shows(demo::kHard, host.s.keys[0].second));
+  PointTo(Get("pressure"));
+  PointTo(Get("act.1"), NSMakePoint(-200, 10));  // the name of the row
+  Wait(200);
+  CHECK(Shows(G_TAP2, KeyAction::Default));
+  host.now = BTN_NEXT;  // the real button comes first
+  RepaintSettingsWindow();
+  CHECK(!Shown() && Has(L"Weiter") && !Has(kHint));
+  host.now = 0;
+  RepaintSettingsWindow();
+  Wait(200);
+  CHECK(Shows(G_TAP2, KeyAction::Default));
+  Leave();
+  CHECK(Has(kHint));
+  // Clicked: from now on it is what is set.
+  PointTo(Get("light.draw"));
+  Use(Get("light.draw"));
+  Wait(200);
+  CHECK(host.s.keys[0].light == Effect::Draw && Shows(demo::kLight, Effect::Draw));
+  Use(Get("key"), 2);
+  PointTo(Get("act.9"));
+  Wait(200);
+  CHECK(Shows(G_ACTION2, KeyAction::Breathe));
+  PointTo(Get("act.9"), NSMakePoint(20, -50));  // the row above is the other one, below is the real laser
+  Wait(200);
+  CHECK(Shows(G_ACTION, KeyAction::Default));
+  PointTo(Get("act.9"), NSMakePoint(20, 60));
+  Wait(200);
+  CHECK(Shown().press == demo::kLaserHold);
+  Pane(PANE_POINTER);
+  CHECK(!Remote());
+  Pane(PANE_BUTTONS);
+  Leave();
+
+  // The buttons of both remotes.
+  for (Model m : {SPOTLIGHT_2, SPOTLIGHT_1}) {
+    Use(Get("model"), m == SPOTLIGHT_1 ? 0 : 1);
+    std::map<int, NSPoint> at;
+    for (int y = 0; y < 300; ++y)
+      for (int x = 0; x < 180; ++x)
+        if (const int p = [Remote() pressAt:NSMakePoint(x, y)]; p >= 0) at[p] = NSMakePoint(x, y);
+    CHECK(at.size() == (m == SPOTLIGHT_1 ? 3 : 4));
+    for (const auto& p : at) {
+      PointTo(Remote(), p.second);
+      Wait(200);
+      CHECK(Shown().press == p.first && Shown().model == m && Shown().action == (p.first < G_COUNT ? host.s.keys[m].act[p.first] : KeyAction::Default));
+    }
+    Leave();
+  }
+
+  // Another page makes the window taller. The pointer stays where it is on the screen, which is no longer the same
+  // distance from the bottom.
+  Use(Get("model"), 1);
+  Use(Get("key"), 0);
+  const NSPoint tile = [Get("light.laser") convertPoint:NSMakePoint(9, 9) toView:Page()];
+  const NSPoint tab = NSMakePoint(tile.x, -37);  // in the toolbar, above the page
+  const CGFloat tall = win.frame.size.height;
+  for (const bool still : {false, true}) {
+    g_still = still;
+    Pane(PANE_POINTER);
+    CHECK(win.frame.size.height < tall - 20);
+    PointTo(Page(), tab);
+    Pane(PANE_BUTTONS);
+    Wait(400);
+    CHECK(!Shown() && win.frame.size.height == tall);
+    Pane(PANE_POINTER);
+    PointTo(Page(), tile);
+    Pane(PANE_BUTTONS);
+    Wait(200);
+    CHECK(Shows(demo::kLight, Effect::Laser));
+    Leave();
+  }
+  g_still = false;
+
+  // The keyboard: while it leads, a pointer that rests does not count.
+  Use(Get("model"), 1);
+  Use(Get("key"), 0);
+  PointTo(Get("act.0"));
+  Type(Key(0x30, @"\t"));
+  [win makeFirstResponder:Get("second.magnifier")];
+  RepaintSettingsWindow();
+  Wait(200);
+  CHECK(win.firstResponder == Get("second.magnifier") && Shows(demo::kHard, Effect::Magnifier));
+  PointTo(Get("act.0"), NSMakePoint(9, 9));
+  Wait(200);
+  CHECK(Shows(G_TAP, KeyAction::Default));
+  [Page() mouseExited:Mouse(NSEventTypeMouseMoved, Page(), NSMakePoint(-50, -50))];
+  Wait(400);
+  CHECK(Shows(demo::kHard, Effect::Magnifier));
+  [win.delegate windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:win]];
+  Wait(400);
+  CHECK(!Shown());
+
+  // Three times, then it rests.
+  Use(Get("light.none"));
+  PointTo(Get("light.none"));
+  Wait(200);
+  const demo::What w = Shown();
+  const double length = demo::Length(w, host.s);
+  CHECK(w.press == demo::kLight && length < 3000);
+  bool pressed = false, free = false;
+  for (const double until = NowMs() + length; NowMs() < until; Spin()) (Remote().show.frame.buttons ? pressed : free) = true;
+  CHECK(pressed && free);
+  Wait(2 * length + 50);
+  const LPARAM still = demo::Still(w, host.s).buttons;
+  for (const double until = NowMs() + 600; NowMs() < until; Spin()) CHECK(Remote().show.frame.buttons == still);
+  Leave();
+
+  g_still = true;  // no animations: at once, and only the still picture
+  PointTo(Get("light.laser"));
+  CHECK(Shows(demo::kLight, Effect::Laser));
+  const size_t shapes = demo::Still(Shown(), host.s).shapes.size();
+  for (const double until = NowMs() + 300; NowMs() < until; Spin()) CHECK(Remote().show.frame.buttons == BTN_SOFT && Remote().show.frame.shapes.size() == shapes);
+  [Page() mouseExited:Mouse(NSEventTypeMouseMoved, Page(), NSZeroPoint)];
+  CHECK(!Shown());
+  g_still = false;
+}
+
+static void MenuHover() {
+  host = FakeHost();
+  Pane(PANE_BUTTONS);
+  Use(Get("model"), 1);
+  Use(Get("key"), 1);
+  FLPopUp* c = (FLPopUp*)Get("act.5");
+  FLPicture* picture = nil;
+  for (NSView* v in c.superview.subviews)
+    if ([v isKindOfClass:FLPicture.class]) picture = (FLPicture*)v;
+  CHECK(picture && picture.what.press == G_NEXT && NSMaxX(picture.frame) < c.frame.origin.x);
+  for (NSMenuItem* i in c.itemArray) CHECK(i.separatorItem ? !i.image : i.image.size.width > 20 && i.title.length);
+  const auto track = [](double ms) {  // the mode in which a menu runs
+    for (const double until = NowMs() + ms; NowMs() < until;) CFRunLoopRunInMode((__bridge CFStringRef)NSEventTrackingRunLoopMode, 0.005, false);
+  };
+  const auto item = [&](KeyAction a) { return [c.menu itemAtIndex:[c indexOfItemWithTag:int(a)]]; };
+  PointTo(Get("act.2"));
+  Wait(200);
+  CHECK(Shown().press == G_BACK);
+  [c menuWillOpen:c.menu];
+  track(200);
+  CHECK(Shows(G_NEXT, KeyAction::Default));
+  CHECK(item(KeyAction::Default).state == NSControlStateValueOn && item(KeyAction::VolumeUp).state == NSControlStateValueOff);
+  [c menu:c.menu willHighlightItem:item(KeyAction::VolumeUp)];
+  CHECK(picture.what.action == KeyAction::VolumeUp);
+  track(200);
+  CHECK(Shows(G_NEXT, KeyAction::VolumeUp) && Has(L"Ein Stück lauter."));
+  const size_t before = Remote().show.frame.shapes.size();
+  track(900);
+  CHECK(Remote().show.frame.shapes.size() != before);  // it plays
+  [c menu:c.menu willHighlightItem:item(KeyAction::Custom)];
+  track(200);
+  CHECK(Shows(G_NEXT, KeyAction::Custom) && Has(L"Drückt eine Taste deiner Wahl."));
+  host.now = BTN_HARD;  // the real one comes first here as well
+  RepaintSettingsWindow();
+  CHECK(!Shown());
+  host.now = 0;
+  [c menu:c.menu willHighlightItem:nil];
+  track(200);
+  CHECK(Shows(G_NEXT, KeyAction::Default) && picture.what.action == KeyAction::Default);
+  [c menuDidClose:c.menu];
+  Wait(200);
+  CHECK(Shown().press == G_BACK && host.s.keys[0].act[G_NEXT] == KeyAction::Default);
+  Use(c, int(KeyAction::BlackScreen));
+  CHECK(picture.what.action == KeyAction::BlackScreen);
+  NSMenuItem* face = ((NSPopUpButtonCell*)c.cell).menuItem;  // what the button itself shows
+  CHECK([face.title isEqual:@"Schwarzbild"] && !face.image && [c.titleOfSelectedItem isEqual:face.title]);
+  const id<NSAccessibility> heard = NSAccessibilityUnignoredDescendant(c);
+  CHECK([heard.accessibilityValue isEqual:@"Schwarzbild"]);
+  Leave();
+  // An own key: that one, and the way to another. With the signs of a Mac.
+  host.s.keys[0].act[G_NEXT] = KeyAction::Custom;
+  host.s.keys[0].chord[G_NEXT] = CHORD_CTRL | CHORD_SHIFT | VK_RETURN;
+  RefreshSettingsWindow();
+  c = (FLPopUp*)Get("act.5");
+  [c menuWillOpen:c.menu];
+  [c menu:c.menu willHighlightItem:item(KeyAction::Count)];
+  track(200);
+  CHECK(Shown().chord == (CHORD_CTRL | CHORD_SHIFT | VK_RETURN) && Has(L"Drückt ⇧⌘↩."));
+  [c menu:c.menu willHighlightItem:item(KeyAction::Custom)];
+  track(200);
+  CHECK(Shown().chord == 0);
+  [c menuDidClose:c.menu];
+  Wait(400);
+  CHECK(!Shown());
+}
+
+// A real press shows what is set for it, for three seconds.
+static void RealPress() {
+  host = FakeHost();
+  Pane(PANE_BUTTONS);
+  Use(Get("model"), 1);
+  Use(Get("key"), 0);
+  SettingsWindowPressed(Made(SPOTLIGHT_1, G_NEXT, KeyAction::Default));  // the other remote
+  CHECK(!Shown());
+  Use(Get("model"), 0);
+  Wait(50);
+  CHECK(!Shown());
+  Use(Get("model"), 1);
+  Pane(PANE_EFFECTS);  // nothing there, and nothing that turns up when the other page is opened
+  SettingsWindowPressed(Made(SPOTLIGHT_2, G_TAP, KeyAction::Default));
+  Pane(PANE_BUTTONS);
+  Wait(50);
+  CHECK(!Shown());
+
+  host.now = BTN_NEXT;
+  SettingsWindowPressed(Made(SPOTLIGHT_2, G_NEXT, KeyAction::Default));
+  const double from = NowMs();
+  CHECK(Shows(G_NEXT, KeyAction::Default) && Remote().show.told && Has(L"Eine Folie weiter."));
+  host.now = 0;
+  RepaintSettingsWindow();
+  PointTo(Get("light.laser"));  // does not take it away
+  Wait(300);
+  const demo::Frame f = Remote().show.frame;
+  CHECK(Shows(G_NEXT, KeyAction::Default) && !f.buttons && f.ring < 0 && f.swayX == 0 && !f.shapes.empty());
+  Wait(2600 - (NowMs() - from));
+  CHECK(Shows(G_NEXT, KeyAction::Default));
+  Wait(3200 - (NowMs() - from));
+  CHECK(Shows(demo::kLight, Effect::Laser) && !Remote().show.told);  // where the pointer is
+  Leave();
+
+  SettingsWindowPressed(Made(SPOTLIGHT_2, G_BACK, KeyAction::Default));
+  Wait(100);
+  host.now = BTN_HARD;
+  SettingsWindowPressed(Made(SPOTLIGHT_2, demo::kHard, KeyAction::Default, Effect::Magnifier));  // the next one takes over at once
+  CHECK(Shows(demo::kHard, Effect::Magnifier));
+  Wait(3300);
+  CHECK(Shows(demo::kHard, Effect::Magnifier));  // still held
+  host.now = 0;
+  RepaintSettingsWindow();
+  Wait(800);
+  CHECK(Shows(demo::kHard, Effect::Magnifier));  // until a moment after
+  Wait(400);
+  CHECK(!Shown() && Has(kHint));
+
+  SettingsWindowPressed(Made(SPOTLIGHT_2, G_TAP, KeyAction::Default));
+  Use(Get("model"), 0);  // the other one is shown: not there, and not when it comes back
+  CHECK(!Shown());
+  Use(Get("model"), 1);
+  Wait(50);
+  CHECK(!Shown());
+  g_still = true;
+  SettingsWindowPressed(Made(SPOTLIGHT_2, G_TAP, KeyAction::Default));
+  CHECK(Remote().show.frame.shapes.size() == demo::Still(Shown(), host.s).shapes.size());
+  Wait(3100);
+  CHECK(!Shown());
+  g_still = false;
+  CloseSettingsWindow();
+  SettingsWindowPressed(Made(SPOTLIGHT_2, G_TAP, KeyAction::Default));  // nobody there
+  win = MakeSettingsWindow(&host);
+  CHECK(!Shown());
+}
+
+// Every action on both remotes: nothing is painted outside the small screen, and what is said about it fits.
+static void Painted() {
+  host = FakeHost();
+  Pane(PANE_BUTTONS);
+  int n = 0;
+  const NSInteger pw = NSInteger(Remote().bounds.size.width), ph = NSInteger(Remote().bounds.size.height);
+  std::vector<uint32_t> bits(size_t(pw * ph)), empty;
+  const CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  const CGContextRef into = CGBitmapContextCreate(bits.data(), size_t(pw), size_t(ph), 8, size_t(pw) * 4, rgb, uint32_t(kCGImageAlphaPremultipliedLast));
+  CGColorSpaceRelease(rgb);
+  CGContextTranslateCTM(into, 0, ph);
+  CGContextScaleCTM(into, 1, -1);
+  const auto paint = [&](FLRemote* r) {
+    CGContextClearRect(into, CGRectMake(0, 0, pw, ph));
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:into flipped:YES];
+    [r drawRect:r.bounds];
+    NSGraphicsContext.currentContext = nil;
+  };
+  for (const int de : {1, 0})
+    for (Model m : {SPOTLIGHT_2, SPOTLIGHT_1}) {
+      g_german = de;
+      Use(Get("model"), m == SPOTLIGHT_1 ? 0 : 1);
+      FLRemote* r = Remote();
+      CHECK(r.model == m && r.bounds.size.height == ph);
+      const NSRect screen = r.screen;
+      DemoShow d;
+      d.what = Made(m, G_TAP, KeyAction::Default);
+      d.told = true;
+      r.show = d;
+      paint(r);
+      empty = bits;
+      for (int press = 0; press <= demo::kLaserHold; ++press)
+        for (int a = 0; a < (press < G_COUNT ? int(KeyAction::Count) : int(Effect::Count)); ++a) @autoreleasepool {
+          d.what = press < G_COUNT ? Made(m, press, KeyAction(a)) : Made(m, press, KeyAction::Default, Effect(a));
+          if (d.what.action == KeyAction::Custom) d.what.chord = CHORD_CTRL | CHORD_ALT | CHORD_SHIFT | VK_PRIOR;
+          const demo::Take t = demo::Once(d.what, host.s);
+          for (int part = 0; part < 4; ++part) {
+            if (part && de == 0) continue;  // the same pictures
+            d.frame = part == 3 ? demo::Still(d.what, host.s) : demo::At(d.what, host.s, t.from + (t.to - t.from) * (0.05 + 0.4 * part));
+            d.frame.buttons = 0;
+            d.frame.ring = -1;
+            d.frame.swayX = d.frame.swayY = d.frame.buzz = 0;
+            d.frame.upDown = d.frame.around = d.frame.laser = false;
+            r.show = d;
+            paint(r);
+            int outside = 0, inside = 0;
+            for (NSInteger i = 0; i < pw * ph; ++i)
+              if (bits[size_t(i)] != empty[size_t(i)]) ++(NSPointInRect(NSMakePoint(i % pw + 0.5, i / pw + 0.5), screen) ? inside : outside);
+            if (outside || inside < 9000) printf("  %d %d at %d: %d outside, %d inside\n", press, a, part, outside, inside);
+            CHECK(!outside && inside >= 9000);
+            ++n;
+          }
+          CGFloat low = 0;
+          int texts = 0;
+          for (NSView* v in r.subviews)
+            if (NSTextField* l = (NSTextField*)v; [v isKindOfClass:NSTextField.class] && l.stringValue.length) {
+              const NSSize need = [l.cell cellSizeForBounds:NSMakeRect(0, 0, l.bounds.size.width, 1000)];
+              const bool fits = need.height <= l.bounds.size.height + 1 && need.width <= l.bounds.size.width + 1 && !NSIntersectsRect(l.frame, screen);
+              if (!fits) printf("  \"%s\" does not fit\n", l.stringValue.UTF8String);
+              CHECK(fits);
+              low = std::max(low, NSMaxY(l.frame));
+              ++texts;
+            }
+          if (low > ph - 6) printf("  %d %d: \"%s\" ends at %.0f of %d\n", press, a, Narrow(DemoSays(d.what, host.s)).c_str(), low, int(ph));
+          CHECK(texts == 2 && low <= ph - 6);
+          // The small picture as well.
+          FLPicture* p = [[FLPicture alloc] initWithFrame:NSMakeRect(0, 0, 48, 27)];
+          p.host = &host;
+          p.what = d.what;
+          CGContextClearRect(into, CGRectMake(0, 0, pw, ph));
+          NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:into flipped:YES];
+          [p drawRect:p.bounds];
+          NSGraphicsContext.currentContext = nil;
+          int outside = 0, inside = 0;
+          for (NSInteger i = 0; i < pw * ph; ++i)
+            if (bits[size_t(i)]) ++(i % pw < 48 && i / pw < 27 ? inside : outside);
+          CHECK(!outside && inside > 100);
+        }
+      Use(Get("key"), 1);
+    }
+  g_german = 1;
+  CGContextRelease(into);
+  if (getenv("ZEITEN")) {
+    const double t = NowMs();
+    NSBitmapImageRep* i = [Remote() bitmapImageRepForCachingDisplayInRect:Remote().bounds];
+    for (int k = 0; k < 100; ++k) [Remote() cacheDisplayInRect:Remote().bounds toBitmapImageRep:i];
+    printf("one frame of the demo: %.2f ms\n", (NowMs() - t) / 100);
+  }
+  CHECK(n > 2000);
+}
+
 static void OwnKey() {
   // What is chosen is what is sent, for every key that can be sent.
   int n = 0;
@@ -453,6 +844,37 @@ static void OwnKey() {
   CHECK(MacChordName(CHORD_CTRL | CHORD_SHIFT | VK_F5) == L"⇧⌘F5" && MacChordName(CHORD_ALT | CHORD_CTRL | 'P') == L"⌥⌘P");
   CHECK(MacChordName(CHORD_CTRL | VK_OEM_PLUS) == L"⌘+" && MacChordName(CHORD_CTRL | VK_ADD) == L"⌘ Ziffernblock +");
   CHECK(MacChordName(CHORD_CTRL | VK_PRIOR) == L"⌘ Bild auf" && MacChordName(VK_LEFT) == L"←" && MacChordName(CHORD_SHIFT | VK_LEFT) == L"⇧←");
+
+  // The same on the keys of the small screen and of the small picture.
+  const auto caps = [](uint16_t chord, bool picture) {
+    demo::What w = Made(SPOTLIGHT_2, G_NEXT, KeyAction::Custom);
+    w.chord = chord;
+    std::vector<demo::Shape> shapes = picture ? demo::Picture(w, host.s, false) : demo::Still(w, host.s).shapes;
+    MacKeys(shapes, chord);
+    std::wstring t;
+    for (const demo::Shape& s : shapes)
+      if (s.kind == demo::Shape::Text && s.bold) t += (t.empty() ? L"" : L"|") + s.text;
+    return t;
+  };
+  n = 0;
+  for (const int de : {0, 1}) {
+    g_german = de;
+    for (int vk = 1; vk < 0xFF; ++vk) {
+      const MacKey k = TranslateChord(uint16_t(vk), ShowApp::Other);
+      if (k.kind != MacKey::Code && (k.kind != MacKey::Letter || !FindLetter(char(k.code)).found)) continue;
+      for (const bool picture : {false, true}) {
+        const std::wstring t = caps(uint16_t(vk), picture);
+        const bool good = !t.empty() && t.find(L"Taste ") == std::wstring::npos && t.find(L"Key ") == std::wstring::npos;
+        if (!good) printf("  key %d: \"%s\"\n", vk, Narrow(t).c_str());
+        CHECK(good);
+        ++n;
+      }
+    }
+    for (const auto& [vk, sign] : {std::pair(VK_ADD, L"+"), {VK_MULTIPLY, L"*"}, {VK_DIVIDE, L"/"}, {VK_INSERT, Tr(L"Help", L"Hilfe")}, {VK_RETURN, L"↩"}})
+      CHECK(caps(uint16_t(CHORD_CTRL | vk), false) == std::wstring(L"⌘|") + sign && caps(uint16_t(CHORD_CTRL | vk), true) == sign);
+    CHECK(caps(VK_SUBTRACT, false) == L"-" && caps(VK_SUBTRACT, true) == L"\u2212" && caps(VK_DECIMAL, false).size() == 1);
+  }
+  CHECK(n > 4 * 60 && caps(CHORD_SHIFT | VK_PRIOR, false) == L"⇧|Bild auf" && caps(VK_PRIOR, true) == L"Bild↑" && caps(VK_F5, false) == L"F5");
 
   host = FakeHost();
   Pane(PANE_BUTTONS);
@@ -737,6 +1159,7 @@ static void Login() {
 static void Fits(const std::string& name) {
   std::vector<std::pair<NSRect, NSString*>> texts;
   Walk(Page(), [&](NSView* v) {
+    if (v.hidden) return;
     if (v != Page() && v.superview && !NSContainsRect(NSInsetRect(v.superview.bounds, -5, -5), v.frame) && ![v.superview isKindOfClass:NSControl.class] &&
         [v.superview isKindOfClass:FLFlipped.class])
       printf("FAILED %s: %s sticks out\n", name.c_str(), v.description.UTF8String), ++g_bad;
@@ -798,7 +1221,6 @@ static void Pictures(const char* dir) {
         host = FakeHost();
         host.there[0] = r == 0 || r == 2;
         host.there[1] = r == 1 || r == 2;
-        host.seen = BTN_SOFT | BTN_HARD | BTN_TAP | BTN_NEXT;
         host.now = r == 0 ? (dark ? BTN_HARD : BTN_SOFT) : r == 1 ? BTN_NEXT : 0;
         host.start = host.s.timerOn = true;
         host.s.alarmAt = 890;
@@ -841,6 +1263,101 @@ static void Pictures(const char* dir) {
       }
 }
 
+// The demo for the eye: pointed at, really pressed, from one moment to the next, and what stands in a menu.
+static void DemoPictures(const char* dir) {
+  for (int dark = 0; dark < 2; ++dark) {
+    g_german = 1;
+    CloseSettingsWindow();
+    Spin();
+    host = FakeHost();
+    win = MakeSettingsWindow(&host);
+    win.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    const std::string end = dark ? "-dunkel" : "-hell";
+    Pane(PANE_BUTTONS);
+    Use(Get("model"), 1);
+    Use(Get("key"), 0);
+    PointTo(Get("second.magnifier"));
+    Wait(3000);
+    Shot(dir, "8-zeigen" + end);
+    host.now = BTN_HARD;
+    SettingsWindowPressed(Made(SPOTLIGHT_2, demo::kHard, KeyAction::Default, Effect::Spotlight));
+    Wait(900);
+    Shot(dir, "8-gedrueckt" + end);
+    host.now = 0;
+    Use(Get("key"), 1);
+    host.s.keys[0].act[G_NEXT2] = KeyAction::VolumeUp;
+    host.s.keys[0].act[G_NEXT_HOLD] = KeyAction::MoveScroll;
+    host.s.keys[0].act[G_BACK2] = KeyAction::Custom;
+    host.s.keys[0].chord[G_BACK2] = CHORD_CTRL | CHORD_SHIFT | VK_ADD;
+    RefreshSettingsWindow();
+    Wait(3000);
+    PointTo(Get("act.7"));
+    Wait(2600);
+    Shot(dir, "8-bewegen" + end);
+    // The menu itself cannot be drawn without showing it: its entries one below the other.
+    FLPopUp* c = (FLPopUp*)Get("act.7");
+    NSImage* menu = [NSImage imageWithSize:NSMakeSize(300, 26 * c.numberOfItems) flipped:YES drawingHandler:^(NSRect r) {
+      [win.appearance performAsCurrentDrawingAppearance:^{
+        [NSColor.windowBackgroundColor setFill];
+        NSRectFill(r);
+        for (NSInteger i = 0; i < c.numberOfItems; ++i) {
+          NSMenuItem* m = [c itemAtIndex:i];
+          [m.image drawInRect:NSMakeRect(24, 26 * i + 4, m.image.size.width, m.image.size.height) fromRect:NSZeroRect
+                    operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+          [[(m.state ? @"✓      " : @"          ") stringByAppendingFormat:@"          %@", m.title] drawAtPoint:NSMakePoint(8, 26 * i + 5)
+              withAttributes:@{NSFontAttributeName : [NSFont menuFontOfSize:13], NSForegroundColorAttributeName : NSColor.labelColor}];
+        }
+      }];
+      return YES;
+    }];
+    const auto save = [&](NSSize z, const std::string& name, void (^draw)(void)) {
+      NSBitmapImageRep* r = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:NSInteger(z.width * 2) pixelsHigh:NSInteger(z.height * 2)
+                                                                 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+      r.size = z;
+      NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:r];
+      draw();
+      NSGraphicsContext.currentContext = nil;
+      CHECK([[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[NSString stringWithFormat:@"%s/%s.png", dir, name.c_str()] atomically:YES]);
+    };
+    save(menu.size, "8-menue" + end, ^{ [menu drawInRect:NSMakeRect(0, 0, menu.size.width, menu.size.height)]; });
+
+    const demo::What all[] = {Made(SPOTLIGHT_2, demo::kHard, KeyAction::Default, Effect::Laser), Made(SPOTLIGHT_1, demo::kLight, KeyAction::Default, Effect::Draw),
+                              Made(SPOTLIGHT_2, demo::kLaserHold, KeyAction::Default), Made(SPOTLIGHT_2, G_ACTION2, KeyAction::Breathe),
+                              Made(SPOTLIGHT_1, G_NEXT_HOLD, KeyAction::MovePan), Made(SPOTLIGHT_2, G_BACK2, KeyAction::Custom)};
+    host.s.ownScreen = 1;
+    const NSSize one = NSMakeSize(186, 440);
+    const auto all_ = &all[0];
+    save(NSMakeSize(one.width * 7, one.height * 6), "8-ablauf" + end, ^{
+      [win.appearance performAsCurrentDrawingAppearance:^{
+        [NSColor.windowBackgroundColor setFill];
+        NSRectFill(NSMakeRect(0, 0, one.width * 7, one.height * 6));
+      }];
+      for (int i = 0; i < 6; ++i)
+        for (int k = 0; k < 7; ++k) @autoreleasepool {
+          DemoShow d;
+          d.what = all_[i];
+          if (d.what.action == KeyAction::Custom) d.what.chord = host.s.keys[0].chord[G_BACK2];
+          d.frame = k == 6 ? demo::Still(d.what, host.s) : demo::At(d.what, host.s, demo::Length(d.what, host.s) * (k + 0.75) / 6.5);
+          if (!i && Remote().model != d.what.model) Use(Get("model"), 1);
+          FLRemote* r = [[FLRemote alloc] initWithFrame:NSMakeRect(0, 0, one.width, one.height)];
+          r.host = &host;
+          r.model = d.what.model;
+          r.appearance = win.appearance;
+          [r look];
+          r.show = d;
+          NSBitmapImageRep* part = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:NSInteger(one.width * 2) pixelsHigh:NSInteger(one.height * 2)
+                                                                        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                       colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+          part.size = one;
+          [r cacheDisplayInRect:r.bounds toBitmapImageRep:part];
+          [part drawInRect:NSMakeRect(one.width * k, one.height * (5 - i), one.width, one.height) fromRect:NSZeroRect
+                 operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+        }
+    });
+  }
+}
+
 int main(int argc, char** argv) {
   setbuf(stdout, nullptr);
   @autoreleasepool {
@@ -852,12 +1369,18 @@ int main(int argc, char** argv) {
     [NSApplication sharedApplication];
     NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
     g_german = 1;
+    method_setImplementation(class_getInstanceMethod(NSWorkspace.class, @selector(accessibilityDisplayShouldReduceMotion)),
+                             imp_implementationWithBlock(^(id) { return BOOL(g_still); }));
     win = MakeSettingsWindow(&host);
     AllControls();
     Buttons();
     Rows();
     Dragging();
     OpenMenu();
+    Hover();
+    MenuHover();
+    RealPress();
+    Painted();
     OwnKey();
     Keyboard();
     CameFrom();
@@ -867,6 +1390,7 @@ int main(int argc, char** argv) {
     Menu();
     Login();
     Pictures(argc > 1 ? argv[1] : nullptr);
+    if (argc > 1) DemoPictures(argv[1]);
     CHECK(!win.visible);
     CloseSettingsWindow();
     Spin();

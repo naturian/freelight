@@ -85,6 +85,7 @@ QJsonObject GnomeDesktop::LookFor(const OverlayParams& p, const std::vector<Scre
   return {{"places", places},
           {"dim", DimAlpha(p)},
           {"zoom", std::max(p.zoomTenths / 10., 1.)},
+          {"steady", p.steady},
           {"fadeIn", kFadeInMs},
           {"fadeOut", kFadeOutMs},
           {"toast", QJsonObject{{"ms", signs::kToastMs},

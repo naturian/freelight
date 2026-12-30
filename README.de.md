@@ -28,6 +28,9 @@ Siehe [Danksagung](#danksagung).
   und Stift. Beim Spotlight 2 haben leichter und fester Druck je einen eigenen.
 - **Jede Taste frei belegbar**: kurz, doppelt und lang gedrückt, zum Beispiel mit erster Folie,
   Schwarzbild, Lautstärke oder einem anderen Halte-Effekt.
+- **Sehen, was passiert**: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, sobald
+  du darauf zeigst, und zeigen beim Drücken einer Taste, was darauf liegt.
+- **Stabilisator**: nimmt das Zittern der Hand aus den Effekten, vor allem aus der Lupe.
 - **Halten und bewegen**: „Weiter“ oder „Zurück“ halten und den Spotlight bewegen, um zu scrollen, die
   Lautstärke zu ändern oder zu schwenken (in PowerPoint bei vergrößerter Folie). Oder beim Halten schnell
   weiterblättern.
@@ -138,7 +141,7 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 
 ## Wenn etwas nicht klappt
 
-- **Eine Taste reagiert nicht:** *Einstellungen → Tasten* zeigt live, welche Taste ankommt. Fehlt
+- **Eine Taste reagiert nicht:** *Einstellungen → Tasten* zeigt jede Taste, die ankommt, und was sie tut. Fehlt
   eine, prüft unter Windows *Hilfe → Diagnose öffnen* jede Taste einzeln. Auf dem Mac und unter Linux steht
   unter *Hilfe → Protokoll zeigen*, was Freelight vom Spotlight hört. Unter Linux kannst du Freelight auch
   beenden und im Terminal `freelight-probe` eingeben: Es nennt jede Taste, die du drückst.

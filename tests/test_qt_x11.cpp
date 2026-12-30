@@ -9,7 +9,7 @@
 //   first E, second E the effects of the two, as in settings.ini (spotlight, squarelight, magnifier, laser, draw)
 //   latch E           switches an effect on or off, as from the menu
 //   next | back       a slide button
-//   look K=V          a number of the look: dim, zoom, radius
+//   look K=V          a number of the look: dim, zoom, radius, steady
 //   clock 1|0         the timer runs, with the clock on the screen of the presenter
 //   say TEXT          a message
 //   middle            the pointer into the middle of the show
@@ -246,6 +246,7 @@ struct Drive : Remotes, QtSession {
       const int v = atoi(arg.substr(arg.find('=') + 1).c_str());
       if (arg[0] == 'd') s_.dimPercent = v;
       if (arg[0] == 'z') s_.zoomTenths = v;
+      if (arg[0] == 's') s_.steady = v;
       if (arg[0] == 'r') s_.lensRadius = s_.spotRadius = v;
       engine_.ApplySettings();
     } else if (what == "clock") {

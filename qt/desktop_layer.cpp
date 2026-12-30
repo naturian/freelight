@@ -259,9 +259,9 @@ void LayerDesktop::Soon() {
   }, Qt::QueuedConnection);
 }
 
-// Everything goes at the pace of the screen with the pointer.
+// Everything goes at the pace of the screen with the effect, or else with the pointer.
 bool LayerDesktop::Busy() const {
-  const int at = canvas_.PlaceAt(at_);
+  const int at = canvas_.PlaceAt(started_ ? canvas_.At() : at_);
   if (at >= 0 && windows_[size_t(at)]->Open()) return windows_[size_t(at)]->Waits();
   return std::any_of(windows_.begin(), windows_.end(), [](const auto& w) { return w->Waits(); });
 }

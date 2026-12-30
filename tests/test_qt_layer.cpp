@@ -313,6 +313,7 @@ class Live : Links, public QtSession {
       if (k == "timer") s_.timerOn = v == "1";
       if (k == "centre") s_.recenter = v == "1";
       if (k == "dim") s_.dimPercent = atoi(v.c_str());
+      if (k == "steady") s_.steady = atoi(v.c_str());
       engine_.ApplySettings();
     } else if (what == "timer") {
       engine_.ToggleTimer();

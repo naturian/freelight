@@ -99,6 +99,16 @@ part_effects() {
   yes "wiped" 'has "ink=0" && near $(px wiped 620 330) $B0 0'
   say toast Hello; sleep 0.3; shot toast; sleep 1.3; shot toast-after
   yes "a message, for a second" '[ $(px toast 935 948) -lt 120 ] && near $(px toast-after 935 948) $B0 0'
+  # A hand that trembles.
+  same() { cmp -s "$SHOTS/there.png" "$SHOTS/$1.png"; }
+  say set steady=3; play "move 709 420"; say latch laser; play "move 709 420"; sleep 1.8; shot there; say latch laser; sleep 0.4
+  play "move 700 420"; say latch laser; play "move 700 420" "sleep 1800" "move 709 420" "sleep 50"; shot step; sleep 2.5; shot rested
+  yes "a small step: it takes its time, and gets there without anybody moving anything" '! same step && same rested'
+  for i in $(seq 60); do echo "move $((708 + RANDOM % 3)) 420"; echo "sleep 12"; done | "$T" play; shot trembling
+  yes "... and there it rests, though the pointer does not" 'same trembling'
+  say set steady=0; play "move 712 420" "sleep 60"; shot off; play "move 709 420" "sleep 60"; shot off-back
+  yes "off: at once" '! same off && same off-back'
+  say latch laser; say set steady=2; sleep 0.4
   play "click"; sleep 0.2; yes "nothing of ours is left over: a click lands" 'heard "$P 1" show0'
   say quit; sleep 0.5; yes "ends" 'heard ends live'
 }

@@ -723,6 +723,66 @@ static void Magnifier(MacOverlay& o) {
   answer = nil;
 }
 
+// A hand that trembles: the effect rests, but goes along when the hand moves, and the line of the pen ends where the hand was.
+static void Trembling(MacOverlay& o) {
+  const auto run = [](double s) { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:s]]; };
+  const auto layers = [] { return g_shown.anyObject.contentView.layer.sublayers; };
+  const NSRect f = NSScreen.mainScreen.frame;
+  const double scale = NSScreen.mainScreen.backingScaleFactor, x = std::round(NSMidX(f)), y = std::round(NSMidY(f));
+  g_at = NSMakePoint(x, y);
+  const IMP mouse = Replace(NSEvent.class, @selector(mouseLocation), ^(id) { return g_at; });
+  for (const int level : {0, 2, 3}) {
+    Settings s;
+    s.steady = level;
+    o.SetLook(s);
+    o.SetEffect(Effect::Laser);
+    run(0.02);
+    double lo = 1e9, hi = -1e9;
+    const double start = NowMs();
+    for (double t; (t = (NowMs() - start) / 1000) < 1.6;) {
+      g_at.x = x + std::round(4 * std::sin(6.2832 * 9.3 * t) + 1.5 * std::sin(6.2832 * 12.1 * t + 1));
+      run(0.004);
+      if (t > 0.6) lo = std::min(lo, double(layers()[2].position.x)), hi = std::max(hi, double(layers()[2].position.x));
+    }
+    // The dot has an odd side here and an even one there: then its middle is half a pixel further.
+    const auto off = [&](double at) { return std::fabs(layers()[2].position.x - (at - f.origin.x)) * scale; };
+    for (int i = 0; i < 12; ++i) g_at.x += 15, run(0.016);
+    const double behind = off(g_at.x);
+    run(1);
+    const double end = off(g_at.x), there = layers()[2].position.x;
+    g_at.x += 3;
+    run(1.6);  // so little takes longest, and nobody moves anything any more
+    printf("level %d: at rest the dot moves by %.1f points; %.1f pixels behind a fast hand, %.1f a second later\n", level, hi - lo, behind, end);
+    CHECK(level ? hi - lo <= 4 : hi - lo > 8);
+    CHECK(end <= 1 && off(g_at.x) <= 1 && layers()[2].position.x > there);
+    if (level == 0) CHECK(behind <= 15 * scale + 1);
+
+    g_at = NSMakePoint(x, y);
+    o.SetEffect(Effect::Draw);
+    run(0.05);
+    for (int i = 0; i < 6; ++i) g_at.x += i < 5 ? 10 : 40, run(0.012);
+    const double hand = g_at.x - f.origin.x;
+    o.SetEffect(Effect::None);
+    g_at.x += 200;
+    run(0.4);
+    CHECK(o.HasInk() && g_shown.count == 1);
+    Bitmap p{int(f.size.width * scale), int(f.size.height * scale), {}};
+    p.px.resize(size_t(p.w) * size_t(p.h));
+    CGContextRef c = Context(p);
+    CGContextScaleCTM(c, scale, scale);
+    [layers()[1] renderInContext:c];
+    CGContextRelease(c);
+    const int row = p.h - 1 - int((y - f.origin.y) * scale);
+    CHECK(p.A(int((hand - 1.5) * scale), row) == 255 && p.A(int((hand + 6) * scale), row) == 0);
+    g_at = NSMakePoint(x, y);
+    o.ClearInk();
+    run(0.4);
+    CHECK(!o.HasInk() && g_shown.count == 0);
+  }
+  o.SetLook(Settings());
+  method_setImplementation(class_getClassMethod(NSEvent.class, @selector(mouseLocation)), mouse);
+}
+
 static void Flow() {
   Class panel = NSClassFromString(@"FLOverlayPanel");
   const auto never = [panel](SEL sel, id block) {
@@ -806,6 +866,7 @@ static void Flow() {
     CHECK(g_shown.count == 0);
   }
   Magnifier(o);
+  Trembling(o);
   o.Toast(L"x");
   o.SetEffect(Effect::Laser);
   run(0.1);

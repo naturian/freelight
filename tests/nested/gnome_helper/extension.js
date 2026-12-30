@@ -44,6 +44,7 @@ export default class {
       ours: () => (Main.extensionManager.lookup('freelight@naturian.github.io')?.state === 1 ? Main.extensionManager.lookup('freelight@naturian.github.io').stateObj : null),
       // What was taken and has to be given back once each: more than 0 while something is taken.
       taken: {past: 0, focus: 0},
+      load: path => import(`file://${path}`),  // a module
       Main, Meta, Clutter, Shell, St, Gio, GLib, global,
     };
     // Everything Freelight takes goes through compat.js, so it is counted there.

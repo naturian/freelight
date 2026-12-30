@@ -4,12 +4,19 @@
 //   test_qt_gnome drive      the whole app but for the remote, whose reports are made up. Commands come as lines on standard input
 //   test_qt_gnome compare BEFORE AFTER SCALE X Y EFFECT [NAME=NUMBER ...]
 //                            is AFTER the picture BEFORE with what X11 and KDE would draw over it? Says how far they differ
+//   test_qt_gnome port FILE STEADY.JS
+//                            writes a script that does with the extension's steady.js what src/hand.h has done, and says how far they differ.
+//                            Without arguments this is run, too, if there is gjs or node
 //   test_qt_gnome window APP SCREEN|- TITLE
 //                            plays another program, full-screen on that screen, and says which clicks and keys it gets
 #include <QtCore/QAbstractEventDispatcher>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QProcess>
 #include <QtCore/QSocketNotifier>
+#include <QtCore/QStandardPaths>
+#include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QMouseEvent>
@@ -18,6 +25,7 @@
 #include <QtGui/QScreen>
 
 #include <iostream>
+#include <random>
 
 #include "../linux/input_linux.h"
 #include "../qt/canvas.h"
@@ -64,7 +72,7 @@ void TestWords() {
     CHECK(o["lens"].toArray()[0].toInt() == LensFor(p, unit).radius && o["laser"].toObject()["side"].toInt() == DotFor(p, false, unit).Side());
     CHECK(o["ink"].toObject()["half"].toDouble() == p.penWidth * unit / 2 && uint32_t(o["ink"].toObject()["rgb"].toDouble()) == p.penColor);
   }
-  CHECK(look["dim"].toInt() == DimAlpha(p) && look["zoom"].toDouble() == 2.5);
+  CHECK(look["dim"].toInt() == DimAlpha(p) && look["zoom"].toDouble() == 2.5 && look["steady"].toInt() == p.steady);
 
   GnomeDesktop without;  // before the start, and where there is no bus: nothing works, nothing breaks
   CHECK(without.Can() == Abilities() && without.Notes().empty() && !without.HasInk());
@@ -75,6 +83,78 @@ void TestWords() {
   CHECK(done);
   double x, y;
   CHECK(!without.Pointer(&x, &y));
+}
+
+// A hand on two screens, with every effect at every level: each frame with what goes into it and what has to come out.
+QByteArray PortScript(const QString& js) {
+  QFile steady(js);
+  if (!steady.open(QIODevice::ReadOnly)) return {};
+  struct {
+    double x, w, h, perUnit;
+  } const screens[] = {{0, 1280, 720, 1.5}, {1280, 1920, 1080, 1}};
+  QJsonArray frames;
+  Hand hand;
+  std::mt19937 r(3);
+  const auto any = [&](int n) { return int(r() % unsigned(n)); };
+  double now = 1000, x = 640, y = 360, vx = 0, vy = 0;
+  int level = 2;
+  Effect e = Effect::None;
+  for (int i = 0; i < 6000; ++i) {
+    now += any(60) ? 5 + any(12) : any(3000);
+    if (!any(80)) e = Effect(any(int(Effect::Count)));
+    if (!any(200)) level = any(4);
+    if (!any(30)) vx = any(3) ? 0 : any(80) - 40, vy = any(3) ? 0 : any(40) - 20;
+    if (!any(300)) x = any(3200), y = any(700);
+    std::vector<Hand::Point> way;
+    for (int k = e == Effect::Draw ? any(4) : 0; k >= 0; --k) {
+      x = Clamp(x + vx, 0., 3199.), y = Clamp(y + vy, 0., 719.);
+      way.push_back({x + any(9) / 2., y + any(9) / 2.});
+    }
+    const Hand::Point pointer = way.back();
+    way.pop_back();
+    QJsonArray given, out;
+    for (const auto& p : way) given.append(QJsonArray{p.x, p.y});
+    const double height = screens[pointer.x >= 1280].h;
+    for (const auto& p : hand.Frame(now, e, level, height, way, pointer)) out.append(p.x), out.append(p.y);
+    const int on = hand.At().x >= 1280;
+    const auto& s = screens[on];
+    const Hand::Point px = hand.Pixel(on, [&s](Hand::Point p) { return Hand::Point{(p.x - s.x) * s.perUnit, p.y * s.perUnit}; });
+    frames.append(QJsonArray{now, EffectKey(e), level, height, given, QJsonArray{pointer.x, pointer.y}, out, on, px.x, px.y, hand.Settling()});
+  }
+  return steady.readAll() + "\nconst FRAMES = " + QJsonDocument(frames).toJson(QJsonDocument::Compact) + R"(;
+const hand = new Hand(), point = ([x, y]) => ({x, y});
+let most = 0, wrong = 0;
+for (const [now, effect, level, height, way, pointer, out, on, px, py, settling] of FRAMES) {
+  const is = hand.frame(now, effect, level, height, way.map(point), point(pointer)).flatMap(({x, y}) => [x, y]);
+  wrong += is.length !== out.length;
+  most = is.reduce((m, v, i) => Math.max(m, Math.abs(v - out[i])), most);
+  const x0 = on ? 1280 : 0, perUnit = on ? 1 : 1.5, pixel = hand.pixel(on, ({x, y}) => [(x - x0) * perUnit, y * perUnit]);
+  wrong += pixel[0] !== px || pixel[1] !== py || hand.settling !== settling;
+}
+export const result = `${FRAMES.length} frames, ${wrong} wrong, ${most < 1e-6 ? 'the same' : `differs by ${most}`}`;
+(globalThis.print ?? console.log)(result);
+)";
+}
+
+int WritePort(const QString& name, const QString& js) {
+  QFile f(name);
+  const QByteArray script = PortScript(js);
+  return script.isEmpty() || !f.open(QIODevice::WriteOnly) || f.write(script) != script.size();
+}
+
+void TestPort() {
+  printf("the stabilizer of the extension\n");
+  const QString gjs = QStandardPaths::findExecutable("gjs"), node = QStandardPaths::findExecutable("node");
+  QTemporaryDir dir;
+  const QString script = dir.filePath("port.mjs");
+  CHECK(WritePort(script, QFileInfo(__FILE__).path() + "/../linux/gnome-extension/steady.js") == 0);
+  if (gjs.isEmpty() && node.isEmpty()) return void(printf("  neither gjs nor node here: not compared with ours\n"));
+  QProcess p;
+  p.start(gjs.isEmpty() ? node : gjs, gjs.isEmpty() ? QStringList{script} : QStringList{"-m", script});
+  p.waitForFinished();
+  const QByteArray said = p.readAllStandardOutput().trimmed();
+  printf("  %s%s\n", said.constData(), p.readAllStandardError().constData());
+  CHECK(said == "6000 frames, 0 wrong, the same");
 }
 
 // -------------------------------------------------------------------------- two pictures
@@ -261,7 +341,7 @@ class Driven : Links, public QtSession {
       sscanf(with.c_str(), "%31s %d", name, &v);
       const std::string n = name;
       (n == "spot" ? s.spotRadius : n == "soft" ? s.softness : n == "dim" ? s.dimPercent : n == "square" ? s.squareWidth : n == "lens" ? s.lensRadius
-       : n == "zoom" ? s.zoomTenths : n == "pen" ? s.penWidth : s.laserSize) = v;
+       : n == "zoom" ? s.zoomTenths : n == "pen" ? s.penWidth : n == "steady" ? s.steady : s.laserSize) = v;
       engine_.PrefsChanged();
     }
     if (what == "crash") _exit(3);
@@ -324,7 +404,9 @@ int main(int argc, char** argv) {
   }
   QCoreApplication app(argc, argv);
   if (what == "compare") return Compare(app.arguments().mid(2));
+  if (what == "port") return argc > 3 ? WritePort(argv[2], argv[3]) : 1;
   TestWords();
+  TestPort();
   printf(g_failures ? "%d FAILURES\n" : "all good\n", g_failures);
   return g_failures ? 1 : 0;
 }
