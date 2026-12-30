@@ -87,11 +87,11 @@ and **Settings → General → Factory settings** brings the defaults back.
 ## State of testing
 
 The Spotlight 2 (Logi Bolt receiver) and the Spotlight 1 (its own receiver) are tested on real
-hardware with PowerPoint on Windows 11. What came with version 1.2 (hold and move, pointer speed,
-alarms, the clock on your own screen) is only covered by automatic tests so far. Bluetooth is only tested against a simulated remote so
-far. Reports are welcome.
+hardware with PowerPoint on Windows 11, and both over Bluetooth, too. The battery alarm and the blinking
+clock at the end of a talk are only covered by automatic tests so far. Reports are welcome.
 
-Linux and macOS versions are planned. Nothing is ready yet.
+There is also Freelight for macOS and Linux, still being tried out: see the branch [linux](../../tree/linux) and
+its own [releases](../../releases).
 
 ## Building from source
 

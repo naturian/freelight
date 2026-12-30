@@ -87,11 +87,11 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 ## Was getestet ist
 
 Der Spotlight 2 (Logi-Bolt-Empfänger) und der Spotlight 1 (eigener Empfänger) sind an echten Geräten
-mit PowerPoint unter Windows 11 getestet, Bluetooth bisher nur mit einem simulierten Gerät. Die Neuerungen
-aus Version 1.2 (halten und bewegen, Zeigergeschwindigkeit, Alarme, Uhr auf dem eigenen Bildschirm) sind
-bisher nur durch automatische Tests geprüft.
+mit PowerPoint unter Windows 11 getestet, beide auch über Bluetooth. Akku-Alarm und blinkende Uhr am
+Vortragsende sind bisher nur durch automatische Tests geprüft.
 
-Versionen für Linux und macOS sind geplant, aber noch nicht fertig.
+Freelight gibt es auch für macOS und Linux, dort wird es noch erprobt: siehe den Zweig
+[linux](../../tree/linux) und die eigenen [Releases](../../releases).
 
 Technische Einzelheiten und die Bauanleitung stehen in der [englischen Fassung](README.md).
 
