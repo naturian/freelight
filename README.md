@@ -11,7 +11,7 @@ version is written for its system, so it stays small: 0.7 MB on Windows, 2 MB on
 
 | System | State |
 |---|---|
-| **Windows 10 and 11** | Ready, version 1.2.0 |
+| **Windows 10 and 11** | Ready, version 1.2.1 |
 | **macOS 12 or later**, Apple and Intel | Works, still being tried out. No download yet, [build it yourself](#building-from-source) |
 | **Linux**, GNOME, KDE Plasma and X11 | Works, still being tried out: so far in virtual machines, not yet on a real computer. [Packages](#install-on-linux) for Ubuntu, Debian and Fedora |
 

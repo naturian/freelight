@@ -11,7 +11,7 @@ deshalb klein: 0,7 MB unter Windows, 2 MB auf dem Mac, ein Paket von 0,6 MB unte
 
 | System | Stand |
 |---|---|
-| **Windows 10 und 11** | Fertig, Version 1.2.0 |
+| **Windows 10 und 11** | Fertig, Version 1.2.1 |
 | **macOS ab 12**, Apple und Intel | Läuft, wird noch erprobt. Noch kein Download, [selbst bauen](README.md#building-from-source) |
 | **Linux**, GNOME, KDE Plasma und X11 | Läuft, wird noch erprobt: bisher in virtuellen Maschinen, noch nicht auf einem echten Rechner. [Pakete](#unter-linux-installieren) für Ubuntu, Debian und Fedora |
 
