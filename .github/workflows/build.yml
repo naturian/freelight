@@ -81,7 +81,8 @@ jobs:
             build/freelight-probe
             linux/70-freelight.rules
 
-  # The app itself, on the oldest system that is promised. Without a desktop: tests/nested/ needs one.
+  # The app itself, on the oldest system that is promised, and its effects in desktops without a screen. There is no /dev/uinput here, so
+  # what needs one (tests/nested/x11_devices.sh, talk.sh, two parts of kde.sh) only runs at home.
   linux-app:
     runs-on: ubuntu-latest
     container: ubuntu:24.04
@@ -90,10 +91,10 @@ jobs:
       - name: Libraries
         run: |
           apt-get update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates cmake g++ pkg-config \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates cmake make g++ pkg-config \
             libxkbcommon-dev libxkbcommon-x11-dev libxcb-xinput-dev libwayland-dev libgl-dev qt6-base-dev fonts-dejavu-core \
             libx11-xcb-dev libxcb-present-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev \
-            xvfb openbox xdotool imagemagick x11-utils procps python3-dbus python3-gi
+            xvfb openbox picom xdotool imagemagick x11-utils x11-xkb-utils x11-xserver-utils procps dbus python3-dbus python3-gi
 
       - uses: actions/checkout@v4
 
@@ -105,6 +106,26 @@ jobs:
 
       - name: The app on a bare X server
         run: VERBOSE=1 bash tests/nested/app.sh build pictures
+
+      - name: Settings window with real keys
+        run: bash tests/nested/settings.sh build pictures
+
+      - name: Effects on X11, without and with a compositor
+        run: bash tests/nested/x11.sh build none pictures && bash tests/nested/x11.sh build picom pictures
+
+      # kwin_wayland asks for a right that a container does not have, and would not start.
+      - name: KWin and GNOME Shell
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends qt6-wayland \
+            kwin-wayland kwin-wayland-backend-virtual libkf5screen-bin qtwayland5 gnome-shell libcap2-bin
+          setcap -r /usr/bin/kwin_wayland
+
+      - name: Effects on KDE
+        run: bash tests/nested/kde.sh build pictures effects clicks esc clock lens mirrored scaled restart crash real
+
+      - name: Effects on GNOME
+        if: success() || failure()
+        run: VERBOSE=1 bash tests/nested/gnome.sh build pictures
 
       - uses: actions/upload-artifact@v4
         if: always()
