@@ -51,6 +51,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Libraries for the input part
+        run: sudo apt-get update -q && sudo apt-get install -y -q pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb-xinput-dev libwayland-dev
+
       - name: Build
         run: cmake -B build && cmake --build build -j4 -- -k
 
@@ -61,6 +64,12 @@ jobs:
         run: |
           sudo modprobe uhid || (sudo apt-get update -q && sudo apt-get install -y -q linux-modules-extra-$(uname -r) && sudo modprobe uhid)
           sudo timeout 240 build/test_linux build/virtual_remote
+
+      # Says what it skips where there is no /dev/uinput.
+      - name: Sending and pointer speed through the kernel
+        run: |
+          sudo modprobe -a uinput evdev || true
+          sudo timeout 120 build/test_linux_input
 
       - name: udev rules
         run: udevadm verify linux/70-freelight.rules || udevadm --version

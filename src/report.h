@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: MIT
-// macOS: what the raw reports of a mouse or a keyboard say. Where the bits are is read from the
-// report descriptor of the device, so any receiver and Bluetooth work the same way. Plain C++
-// without any call to the system: tests/test_mac.mm feeds it recorded reports.
+// Linux and macOS: what the raw reports of a mouse or a keyboard say. Where the bits are is read from
+// the report descriptor of the device, so any receiver and Bluetooth work the same way. Plain C++
+// without any call to the system: tests/test_mac.mm and tests/test_linux_input.cpp feed it recorded
+// reports. (On Windows raw input does all this.)
 #pragma once
-#include "../src/engine.h"
+#include "engine.h"
 
 #include <map>
 #include <set>
+
+// Which remote or receiver a device is, by its USB or Bluetooth number (as in main.cpp).
+Source SourceOf(uint16_t vid, uint16_t pid);
+
+// A key of the keyboard page of HID, as far as the remotes type it. 0 = not of interest. Letters
+// are none of them: behind a shared receiver they would be somebody's typing.
+uint16_t UsageToVk(uint16_t usage);
 
 class ReportDecoder {
  public:
@@ -25,7 +33,7 @@ class ReportDecoder {
   bool HasMouse() const { return mouse_; }
   bool HasKeys() const { return keys_; }
 
-  // A report as IOKit hands it over: numbered ones begin with their number.
+  // A report as IOKit and hidraw hand it over: numbered ones begin with their number.
   Result Decode(const uint8_t* report, size_t n);
 
  private:
