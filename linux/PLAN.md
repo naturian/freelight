@@ -9,48 +9,85 @@ know of: that watches two files and calls `Dispatch`. **Missing:** everything on
 
 "Seen" below means: in a nested desktop without a screen, drawn by the processor, with made-up input (Ubuntu 24.04, December
 2026). Stacking, focus and where clicks go should be the same on a real one. How smooth it is, real graphics drivers and real
-remotes are not tried at all.
+remotes are not tried at all. "Read" means: in the source of that version. What it was tried with is in `prototypes/`.
 
 ## One program, three ways to draw
 
 One Qt 6 program (Widgets, D-Bus), new folder `qt/`. Qt does tray, settings, timers and D-Bus. It does **not** draw the effects:
 its windows are black on X11 without a compositor and wrong across two screens with different scaling. Each way to draw is one
-class behind `qt/desktop.h`, which also knows the pointer, the show, the picture for the lens and Esc, as these belong together:
+class behind `qt/desktop.h`, which also knows the pointer, the show, the picture for the lens and Esc, as these belong together.
+It says for each of these whether it works here, and that may change while it runs:
 
 | | X11 | KDE Plasma, Wayland | GNOME, Wayland |
 |---|---|---|---|
-| Chosen if | no `WAYLAND_DISPLAY` | the compositor has `zwlr_layer_shell_v1` | GNOME Shell is on the bus |
-| Window | override-redirect, click-through, one per screen, our own Xlib connection | layer surface on "overlay", one per screen, our own connection with `libwayland-client` | none: our GNOME Shell extension draws, told over D-Bus |
+| Chosen if | no `WAYLAND_DISPLAY` | the compositor has `zwlr_layer_shell_v1`; script, screenshot, Esc and middle only if `org.kde.KWin` is on the bus | GNOME Shell is on the bus |
+| Window | override-redirect, click-through, one per place (see "Mirrored screens"), our own Xlib connection | layer surface on "overlay", one per place, our own connection with `libwayland-client` | none: our GNOME Shell extension draws, told over D-Bus |
 | Spotlight, squarelight, dot, pen, message | ARGB window. Without a compositor an opaque one with a live copy of what is below | shared memory; only what changed, at most once per frame callback | actors above everything, the hole and the ink drawn with cairo |
-| Magnifier | live: XComposite pictures of the windows below, without us | picture of the show's window alone (`ScreenShot2.CaptureWindow`), again after every change and twice a second | live: a clone of the whole shell, round by a shader |
+| Magnifier | live: XComposite pictures of the windows below, without us | pictures from KWin without us, see "KDE, lens" | live: a clone of the whole shell, round by a shader |
 | Pointer | `XQueryPointer` once a frame, woken by raw motion | our window takes it | the shell's cursor tracker |
 | Hidden pointer | `XFixesHideCursor` | no cursor on our window | cursor tracker |
 | Clicks during an effect | go through | land on us and are sent on, see below | go through |
 | The show | window list, by events | small KWin script, by events | the extension, by events |
 | Into the middle | `XWarpPointer` | KWin's fake input, absolute | the extension; the app says which screen |
 | Esc | seen (XInput2 raw events); the show gets it, too | taken by a global shortcut (`org.kde.kglobalaccel`), the show does not get it | taken by the extension, the same |
-| Other keyboards and mice paging | seen | clicks and wheel only | not seen |
+| Other keyboards and mice paging | seen | clicks and wheel, only during an effect | not seen |
 | Crash | the X server cleans up | the window goes; the guard gives Esc back | the extension sees the app leave the bus and clears everything |
+| The other side goes | the X server ends: so do we | KWin starts again: build everything anew | the extension leaves the bus, see "GNOME, extension" |
 
 - **Look:** `src/look.h` and what is now `mac/overlay_look.h`, so that every system shows the same pixels. The extension has to
   draw by itself and gets the numbers with `SetLook`.
 - **The show** is the uppermost window that fills the screen of the audience, by the rules of `mac/rules_mac.*`. Impress on two
-  screens has two such windows, and the presenter console has the focus. Titles are translated, so they are no rule. All three
-  ways know whether a show is running: the engine needs no "cannot tell".
+  screens has two such windows, and the presenter console has the focus. Titles are translated, so they are no rule.
+- **Without a way to see windows** (GNOME without the extension; Sway, Hyprland, COSMIC) `PresentationRunning` is false, which for the engine
+  means "cannot tell". Then the timer does not start with the first "next", the pointer is not moved to the middle, and there is no
+  presenter's clock. The user has to be told, see the texts.
 - **Clock and message** use the same window. The clock is on the screen that `ClockScreen` finds, as on the Mac.
 - **Input** is the same everywhere: hidraw in, uinput out. Pointer speed: the grab in `speed_linux.*`, not the matrix of X11, which
   makes the pointer jump after a warp and stays after a crash.
 
+### Who answers what in `src/platform.h`
+
+| | X11 | KDE | GNOME |
+|---|---|---|---|
+| `Now`, timers | `CLOCK_BOOTTIME`, which goes on during sleep; `Qt::PreciseTimer` | the same | the same |
+| `CanSend`, keys, clicks, wheel | `LinuxSender` | the same | the same |
+| `SeesMotion` | `LinuxInput::Hears` | the same | the same |
+| Pointer speed | `PointerSpeed` | the same, see below | the same |
+| `CanShow` | everything | everything; the lens once KWin has given us a first picture | everything while the extension is on the bus |
+| `PresentationRunning`, `ShowOpen`, `ShowInFront`, program in front (for `ShowApp`) | window list | script | extension |
+| `CanPan` | the window under the pointer is not the show, as `OnShow` on the Mac | the same rule | the same rule |
+| `AnimationsOn` | as the desktop has it, without one: yes | `AnimationDurationFactor` in `kdeglobals` is not 0 | `enable-animations` of `org.gnome.desktop.interface` |
+| `Notify` | `org.freedesktop.Notifications` | the same | the same |
+
+If nobody can see windows, `CanPan` is false: a mouse button pressed on a running show would turn the slide.
+
 ### What to watch out for
 
+- **Mirrored screens** (laptop and projector showing the same) are two screens at the same place for KWin before 6.6 and for
+  `XRRGetMonitors`. One window for each makes everything twice as dark (seen on both, with made-up screens; on KDE grey 90 becomes 25
+  with one and 7 with two), and only the upper one gets the pointer. So: screens whose rectangle is the same or lies within another one count as one, with one window
+  the size of the larger. It counts as `DisplayBox::mirrored`, so there is no presenter's clock on it. A rule without a screen, for
+  `src/`, with a test; and the same picture tested in both nested desktops. From 6.6 on KWin makes one of them itself (read).
+- **Drawing without a held button:** clicks go through, on KDE too: the window gives up the pointer as long as there is only ink. Paging with
+  another mouse then leaves the drawing where it is on Wayland, as with a keyboard; the text says so. (Clicks of the remote are known.)
+- **Pointer speed on Wayland is not tried:** nested desktops do not read uinput. KDE keeps speed and acceleration for each mouse. If
+  the user changed them for the receiver, our own mouse does not have them while the button is held. Try it on a real Plasma first; if it
+  matters, copy them over D-Bus (`org.kde.KWin.InputDevice`). GNOME has one setting for all mice.
 - **Esc on Wayland** is taken only while an effect stays or there is ink. The first Esc then ends the effect, the second the show.
   What we send ourselves is taken as well: give Esc back before sending one ("End the show" on a button), and wait for that.
 - **KDE, clicks:** empty the input region, move the pointer by one and back (KWin only looks again when it moves), wait for
   "leave", click, take the pointer back. While we drag, the region stays empty. A drag with another mouse does not get through.
-- **KDE, permission:** screenshots and fake input need an installed `.desktop` file with the real path of the program in `Exec` and
+- **KDE, window:** needs `fractional-scale-v1` and `viewporter`, else everything is blurred at 125 or 150 %. While it has the pointer
+  and "hide pointer" is off, it has to set a visible one itself (`cursor-shape-v1`, or the cursor theme).
+- **KDE, permission:** up to Plasma 6.7 screenshots and fake input need an installed `.desktop` file with the real path of the program in `Exec` and
   `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2`, `X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input`. No question is asked.
-  Without them there is no magnifier and no way into the middle; the rest works.
-- **KDE, lens without a full-screen window:** one picture of the screen before our window opens.
+  From 6.8 on neither is needed (read; only programs in a sandbox get no fake input). So never decide by the file or by the version, but by what KWin
+  answers: `NoAuthorized` from a real call, or `org_kde_kwin_fake_input` missing in the registry. Without them there is no magnifier
+  and no way into the middle; the rest works.
+- **KDE, lens:** decided by `Version` of `org.kde.KWin.ScreenShot2`. From 5 on (Plasma 6.6, read) `CaptureScreen` leaves out our own windows
+  (`hide-caller-windows`): the same for a show and for anything else. Below that `CaptureWindow` with the window of the show, and without a
+  full-screen window one picture of the screen before our window opens. Again after every change and twice a second. A live picture might come
+  from `zkde_screencast_unstable_v1`, which up to 6.7 needs the same permission: to be tried on a real Plasma.
 - **KDE after a crash:** Esc would stay dead for every program (seen). The guard is a small parent process that lets Esc go,
   starts Freelight again and gives up in the first minute, like `mac/guard_mac.*`. At the start: unload an old script, let Esc go.
 - **X11:** raise again when something lands above us, but not without end and never over a screen locker. Rebuild when a compositor
@@ -58,7 +95,18 @@ class behind `qt/desktop.h`, which also knows the pointer, the show, the picture
 - **Timers** of the engine: `Qt::PreciseTimer`, see `src/platform.h`.
 - **The extension decides nothing** and tells only what the rules need, for any program of the user may ask it. What differs
   between the versions of GNOME is in one object. A mistake in it hits the whole desktop: small, and tested.
+- **GNOME, extension:** GNOME switches it off with the lock screen, and off and on again whenever one that was started before it is
+  switched off or updated (read). It comes back knowing nothing: no effect, and sizes as built in (seen). So the app watches its name on
+  the bus. Gone: end the effect, `CanShow` false, `ApplySettings`. There: send look, clock, message and effect again, `ApplySettings`. That is also
+  how it goes at login, when the app is first. Test: switch it off and on during an effect.
+- **GNOME, versions:** the D-Bus interface has a `Version`. After an update GNOME runs the old code until the next login, so
+  the app has to get along with the version before, and says what to do.
 - **Locked screen, sleep, screens that change:** end the effect (`Engine::AllReleased`), as on the Mac.
+- **Another user takes over the screen** without the first one logging out: `uaccess` decides who may open the files, not who keeps them. Our
+  open hidraw and uinput go on working, so the first Freelight would still hear the remote and type into the session of the second
+  (from the documentation; WSL has no seats). So, as with `NSWorkspaceSessionDidResignActiveNotification` on the Mac: when `Active` of our
+  `org.freedesktop.login1.Session` becomes false, `Engine::AllReleased`, then stop `LinuxInput`, `LinuxSender`, `PointerSpeed` and both `Presenter`. True again: start them.
+  To be tried with two users on a real computer.
 
 ## What each desktop cannot do, and what the user is told
 
@@ -67,12 +115,17 @@ the middle of a talk. An effect that cannot be shown says so with `CanShow`: its
 
 | When | Text |
 |---|---|
-| udev rule missing | `LinuxInput::HowToUnlock()`, with a button that copies the commands |
-| GNOME on Wayland, no extension | "GNOME only lets its own extensions draw over a presentation. Install the Freelight extension, then log out and in again once." / „GNOME lässt nur eigene Erweiterungen über eine Präsentation zeichnen. Installiere die Freelight-Erweiterung und melde dich danach einmal ab und wieder an.“ |
-| ... too old or too new for it | "The extension does not know this version of GNOME yet. The buttons work, the effects do not." / „Die Erweiterung kennt diese GNOME-Version noch nicht. Die Tasten gehen, die Effekte nicht.“ |
-| KDE, not installed as a package | "The magnifier needs Freelight to be installed as a package." / „Für die Lupe muss Freelight als Paket installiert sein.“ |
-| Wayland, drawing | "Paging on the keyboard does not clear the drawing here." / „Beim Blättern auf der Tastatur bleibt die Zeichnung hier stehen.“ |
-| no way to draw | "Freelight cannot show effects on this desktop. The buttons work." / „Auf diesem Desktop kann Freelight keine Effekte zeigen. Die Tasten gehen.“ |
+| remote there but not to be opened, or no `/dev/uinput` | `LinuxInput::HowToUnlock()`: commands with a button that copies them, or, with the rule installed, to plug in again |
+| GNOME on Wayland, no extension | "GNOME only lets its own extensions draw over a presentation. Install the Freelight extension, then log out and in again once. Until then the buttons work, but start the timer by hand." / „GNOME lässt nur eigene Erweiterungen über eine Präsentation zeichnen. Installiere die Freelight-Erweiterung und melde dich danach einmal ab und wieder an. Bis dahin gehen die Tasten, aber starte den Timer von Hand.“ |
+| ... installed, but this GNOME does not know it yet | "Log out and in again once, then Freelight can show its effects." / „Melde dich einmal ab und wieder an, dann kann Freelight seine Effekte zeigen.“ |
+| ... older than the app | "Freelight was updated. Please log out and in again once." / „Freelight wurde aktualisiert. Bitte melde dich einmal ab und wieder an.“ |
+| ... too old or too new for it | "The extension does not know this version of GNOME yet. The buttons work, the effects do not. Start the timer by hand." / „Die Erweiterung kennt diese GNOME-Version noch nicht. Die Tasten gehen, die Effekte nicht. Starte den Timer von Hand.“ |
+| KDE says `NoAuthorized` | "The magnifier needs Freelight to be installed as a package." / „Für die Lupe muss Freelight als Paket installiert sein.“ |
+| Wayland, drawing | "Paging on the keyboard or with another mouse does not clear the drawing here." / „Beim Blättern auf der Tastatur oder mit einer anderen Maus bleibt die Zeichnung hier stehen.“ |
+| effects, but windows cannot be seen (Sway, Hyprland, COSMIC) | "Freelight cannot tell here whether a presentation is running. Start the timer by hand." / „Freelight erkennt hier nicht, ob eine Präsentation läuft. Starte den Timer von Hand.“ |
+| no way to draw | "Freelight cannot show effects on this desktop. The buttons work. Start the timer by hand." / „Auf diesem Desktop kann Freelight keine Effekte zeigen. Die Tasten gehen. Starte den Timer von Hand.“ |
+
+Where the timer has to be started by hand, the page "Timer" says so as well, in place of "As soon as a presentation is running".
 
 "Esc to stop" in `Engine::Latch` is true on all three. Where Esc cannot be had (labwc), it must be left out: a new
 `Platform::HearsEsc()`, true unless it says otherwise.
@@ -83,8 +136,12 @@ keyboards, because then every program of the user could read passwords.
 
 ## Tray and settings
 
-- **Tray:** `QSystemTrayIcon`, the menu of the other two. Plain GNOME has none, so starting Freelight again always opens the settings
-  (one instance, found over D-Bus).
+- **Tray:** `QSystemTrayIcon`, the menu of the other two. Qt asks only once per process whether there is a tray (read, 6.4.2), and at login we
+  may be faster than it: so make the icon only when `org.kde.StatusNotifierWatcher` says that a host is there, and wait for that. Try the start
+  at login on a real Plasma and Ubuntu. Plain GNOME has none, so starting Freelight again always opens the settings (one instance,
+  found over D-Bus).
+- **Notifications** ("battery low", the alarm) go straight to `org.freedesktop.Notifications`, never through the tray icon: without a tray
+  Qt drops them silently.
 - **Settings:** an ordinary Qt window with the pages, names, limits and texts of `src/options.h`, laid out like
   `mac/settings_mac.mm`, German and English, light and dark. It opens at the first start and when asked for, never by itself during
   a show. No diagnostics, as on the Mac.
@@ -93,18 +150,24 @@ keyboards, because then every program of the user could read passwords.
 
 ## Minimum
 
-Qt 6.4: Ubuntu 24.04, Debian 12 or newer. X11 with any window manager. KDE Plasma 5.27. GNOME 45 on Wayland; GNOME 43 and 44 only
-with "GNOME on Xorg". GNOME 50 has no X11 session any more, so there the extension is the only way.
+Qt 6.4: Ubuntu 24.04, Debian 13, a current Fedora. KDE Plasma 5.27. GNOME 45 on Wayland. X11 with any window manager, which mostly means
+Xfce, Cinnamon, MATE and older Plasma or GNOME: GNOME 50 and Plasma 6.8 have no X11 session any more. Debian 12 (GNOME 43, older
+libraries) is left out: it would need a package of its own.
 
 Run here: KWin 5.27, GNOME 46. **Only read about:** Plasma 6 and GNOME 47 to 51, which most people have. GNOME 51 needs another
 shader for the round lens (`vfunc_get_static_snippet`). Sway and Hyprland may get the KDE way without KWin's parts; nothing is promised.
 
 ## Packages
 
-1. **`.deb`** (CPack), first: program, udev rule, `.desktop` file, icon, extension in `/usr/share/gnome-shell/extensions`. The app offers to
-   switch the extension on; one new login is needed. **`.rpm`** from the same CMake file, built on Fedora at GitHub.
-2. **AppImage**, second: cannot bring the rule, so the app shows the commands; it writes its `.desktop` file at each start (the path
-   changes) and copies the extension to `~/.local/share`.
+1. **`.deb`** (CPack), first: program, udev rule, `.desktop` file, icon, extension in `/usr/share/gnome-shell/extensions`. Built in a container of the
+   oldest system promised, Ubuntu 24.04 (never `ubuntu-latest`), and installed for a try on that, Debian 13 and Ubuntu 26.04.
+   **`.rpm`** from the same CMake file, built on Fedora at GitHub.
+   - **After installing** (`postinst`, `%post`), so that a remote that is plugged in works at once: `udevadm control --reload`, `modprobe uinput`, then
+     `udevadm trigger` for `hidraw`, `input` and `misc`. None of them may make the installation fail (containers have no udev).
+   - **The extension:** the running GNOME does not know a new one, and `enableExtension` then just returns false (read). So the app looks first
+     (`GetExtensionInfo`). Known: it offers to switch it on. Unknown: "log out and in again", and it offers again after that.
+2. **AppImage**, second: cannot bring the rule, so the app shows the commands (`HowToUnlock` with the rule inside the image); it writes its `.desktop` file at
+   each start (the path changes) and copies the extension to `~/.local/share`.
 3. **No Flatpak:** it can install neither a udev rule nor an extension, and KWin would not find the program by its path.
 4. extensions.gnome.org later: after a review, and its terms (compatible with the GPL; MIT is) are the user's to accept.
 
@@ -112,22 +175,25 @@ Everything is called experimental until a real remote has been tried on that des
 
 ## Order of work
 
-Each step ends with something that runs, and with tests in the nested desktops where there is one.
+Each step ends with something that runs, and with tests in the nested desktops where there is one. Wayland comes first: current Ubuntu
+and Fedora have nothing else, and it is where we know least.
 
-1. **Share more:** `mac/overlay_look.h`, `mac/fades.h` and the plain rules of `mac/rules_mac.*` (show, clock screen, timers, file stamp) to
+0. **The prototypes on two real desktops,** started from a USB stick with a remote: a current Fedora KDE and a current Ubuntu. A few hours that may
+   change the rest: does the extension load (it only names GNOME up to 49, see `prototypes/`), does the lens work, is it smooth, pointer speed, mirrored screens.
+1. **Share more:** `mac/overlay_look.h`, `mac/fades.h` and the plain rules of `mac/rules_mac.*` (show, clock screen, mirrored screens, timers, file stamp) to
    `src/`. `Platform::HearsEsc()`. Build on Windows and on a Mac again.
 2. **App without effects:** `qt/main.cpp`, `platform_qt.*` (timers, sending, pointer speed), `session_qt.*`, tray, one instance, guard.
    The remote can then page, click and start a show on every desktop.
-3. **X11:** `desktop_x11.*`, `other_x11.*`. All effects, clock, message, show.
-4. **Settings window:** `settings_qt.*`. Independent of 3.
-5. **KDE:** `desktop_layer.*`, `kwin.*` (script, screenshot, Esc), `qt/protocols/`. Independent of 3 and 4.
-6. **GNOME:** `linux/gnome-extension/`, `desktop_gnome.*`. The same.
-7. **Packages** and CI, README. **Real desktops with real remotes:** X11, Plasma 6, a current GNOME. Only then a release.
+3. **GNOME:** `linux/gnome-extension/`, `desktop_gnome.*`. All effects, clock, message, show.
+4. **KDE:** `desktop_layer.*`, `kwin.*` (script, screenshot, Esc), `qt/protocols/`. Independent of 3.
+5. **Settings window:** `settings_qt.*`. Independent of 3 and 4.
+6. **X11:** `desktop_x11.*`, `other_x11.*`. Independent of 3 to 5.
+7. **Packages** and CI, README. **Real desktops with real remotes:** a current GNOME, Plasma 6, X11. Only then a release.
 
 | File | What |
 |---|---|
 | `qt/main.cpp`, `session_qt.*` | the app around the engine, like `mac/main.mm`, `mac/session_mac.*` |
-| `qt/platform_qt.*` | `Platform`: timers, `LinuxSender`, `PointerSpeed`, and the rest passed on to the desktop |
+| `qt/platform_qt.*` | `Platform`: timers, `LinuxSender`, `PointerSpeed`, notifications, and the rest passed on to the desktop |
 | `qt/desktop.h` | what a way to draw has to do; replaces `linux/other_input.h` where Esc and clicks come from it |
 | `qt/desktop_x11.*`, `other_x11.*` | X11: window, copy of the screen, lens; keys and clicks of others |
 | `qt/desktop_layer.*`, `kwin.*`, `kwin_script.js`, `protocols/*.xml` | layer-shell; what only KWin has |
