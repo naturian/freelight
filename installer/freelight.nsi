@@ -6,7 +6,7 @@ Target amd64-unicode
 !include "MUI2.nsh"
 
 !define APPNAME "Freelight"
-!define VERSION "1.2.1"
+!define VERSION "1.2.2"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Freelight"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -17,7 +17,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "Freelight ${VERSION}"
 
-VIProductVersion "1.2.1.0"
+VIProductVersion "1.2.2.0"
 VIAddVersionKey "ProductName" "Freelight"
 VIAddVersionKey "FileDescription" "Freelight setup"
 VIAddVersionKey "FileVersion" "${VERSION}"

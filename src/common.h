@@ -45,7 +45,7 @@
 #include <vector>
 
 #define APP_NAME L"Freelight"
-#define APP_VERSION L"1.2.1"
+#define APP_VERSION L"1.2.2"
 #define APP_MAIN_CLASS L"FreelightMainWindow"
 
 #ifdef _WIN32
