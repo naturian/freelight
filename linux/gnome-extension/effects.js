@@ -301,7 +301,7 @@ export class Effects {
   // One picture of the screen. False: nothing moves any more.
   _frame() {
     const now = GLib.get_monotonic_time() / 1000, look = this._look;
-    const since = this._last ? now - this._last : Infinity, dt = since > 50 ? 16 : since;
+    const dt = this._last ? Math.min(now - this._last, 50) : 16;
     this._last = now;
     const [{x, y}] = this._tracker.get_pointer(), at = this._at(x, y);
     if (!at || !look)

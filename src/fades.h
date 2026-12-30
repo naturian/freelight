@@ -30,7 +30,8 @@ class Fades {
   // False: nothing moves any more, and no further frame is needed.
   bool Frame(double now, Want want, int at, bool stalled) {
     float dt = float(now - last_);
-    if (last_ == 0 || dt > 50.f) dt = 16.f;
+    // After a hiccup no jump. But a slow PC, whose every frame is late, must not fade in slow motion.
+    dt = last_ == 0 ? 16.f : std::min(dt, 50.f);
     if (stalled) dt = 1000.f;
     last_ = now;
     if (at < 0) want = Want();

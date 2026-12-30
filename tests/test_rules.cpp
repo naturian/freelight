@@ -286,6 +286,13 @@ static void TestEndings() {
     r.f.Frame(r.now, {.dim = true}, 0, false);
     CHECK(r.f.Dim(0) > 0.1f && r.f.Dim(0) < 0.3f);
   }
+  {  // a slow PC, 10 frames a second: a few of them, not the ten or more that a fast one needs
+    Run r(1);
+    int in = 0, out = 0;
+    for (; r.f.Dim(0) < 1.f && in < 50; ++in) r.f.Frame(r.now += 100, {.dim = true}, 0, false);
+    for (; r.f.Dim(0) > 0.f && out < 50; ++out) r.f.Frame(r.now += 100, {}, 0, false);
+    CHECK(in == 3 && out == 3);
+  }
   {  // the screens are others now: from the beginning
     Run r(2);
     r.f.ShowToast(1, 1e9);
