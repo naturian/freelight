@@ -114,7 +114,7 @@ void QtPlatform::Send(uint16_t chord, ShowApp front) {
 }
 
 void QtPlatform::NeedEsc(bool stays) {
-  stays_ = stays;
+  guard::Stays(stays_ = stays);
   const bool take = stays && !escSending_ && desktop_->Can().esc == Abilities::TakesEsc;
   if (take == escTaken_) return;
   escTaken_ = take;

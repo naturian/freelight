@@ -60,6 +60,15 @@ bg app "$F" --background
 sleep 1.5
 p=$(pid app); "$F" --quit
 yes "--quit ends it" 'gone "$p"'
+bg app "$F" --background; sleep 1.5
+"$F" --quit; bg app "$F" --background; sleep 1.5
+yes "--quit waits for the end: started again at once, it is there" '[ -n "$(app)" ]'
+# The first one is busy with ending: it has the name still, but does not answer any more. Played by stopping it for a while.
+p=$(pid app); c=$(app); kill -STOP "$c"
+bg app "$F" --background; sleep 4
+kill -TERM "$p"; kill -CONT "$c"; gone "$p"; sleep 1.5
+yes "a second one waits until the first has ended, and stays" 'logged "is just ending" && [ -n "$(app)" ]'
+p=$(pid app); "$F" --quit; gone "$p"
 bg app "$F" --background
 sleep 1.5
 kill "$(pid x)"; p=$(pid app)

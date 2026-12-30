@@ -157,9 +157,14 @@ int BeTheOne(const std::string& how, int young) {
   const guard::Role role = guard::Split(young);
   const auto say = [](const char* t) { (void)!write(1, t, strlen(t)); };
   say(role == guard::Role::App ? "app " : role == guard::Role::Again ? "again " : role == guard::Role::CleanUp ? "cleanup " : "giveup ");
+  if (how == "goes2" && role == guard::Role::CleanUp) kill(getppid(), SIGTERM), sleep(1);  // told to go while it is being cleaned up
   if (role != guard::Role::App) return 0;
+  if (how == "goes") signal(SIGTERM, [](int) {}), kill(getppid(), SIGTERM), sleep(1), _exit(255);  // the session ends: we are told to go, and the desktop goes
+  if (how == "goes2") _exit(255);
+  if (how == "leaves") guard::Leaving(), raise(SIGSEGV);  // a crash on the way out
   if (how == "crash") signal(SIGSEGV, SIG_DFL), raise(SIGSEGV);
   if (how == "kill") raise(SIGKILL);
+  if (how == "hup") return kill(getppid(), SIGHUP), sleep(1), 0;
   if (how == "gone") _exit(255);  // as Qt does it without its compositor
   if (how == "term") {
     signal(SIGTERM, [](int) { (void)!write(1, "told ", 5), _exit(0); });
@@ -169,13 +174,13 @@ int BeTheOne(const std::string& how, int young) {
   static std::atomic<int> asked{0};
   static std::function<void()> beat;
   static std::mutex m;
-  if (how == "hang" || how == "slow") {
+  if (how == "hang" || how == "ink" || how == "slow") {
     guard::Watch(how == "slow" ? 5 : 2, [](std::function<void()> b) {
       std::lock_guard<std::mutex> l(m);
       beat = b, ++asked;
     });
-    guard::Effect(true);
-    if (how == "hang") sleep(20);
+    how == "ink" ? guard::Stays(true) : guard::Effect(true);
+    if (how != "slow") sleep(20);
     for (int i = 0; i < 6; ++i) {  // it does answer, only late (and a busy PC may make it later still)
       sleep(1);
       std::lock_guard<std::mutex> l(m);
@@ -191,12 +196,13 @@ struct Child {
   std::string said;
   pid_t pid = 0;
   int out = -1;
-  Child(const char* how, const char* young) {
+  Child(const char* how, const char* young, int ignored = 0) {
     int p[2];
     if (pipe(p)) return;
     fflush(stdout);
     if ((pid = fork()) == 0) {
       dup2(p[1], 1), close(p[0]), close(p[1]);
+      if (ignored) signal(ignored, SIG_IGN);  // whoever starts us may have done that, and exec keeps it
       execl("/proc/self/exe", "test_qt_app", "--one", how, young, nullptr);
       _exit(99);
     }
@@ -215,7 +221,8 @@ struct Child {
 
 void TestGuard() {
   printf("a crash, and an app that hangs\n");
-  Child fine("fine", "0"), early("crash", "60"), late("crash", "0"), kill("kill", "0"), gone("gone", "0"), term("term", "0"), hang("hang", "0"), slow("slow", "0");
+  Child fine("fine", "0"), early("crash", "60"), late("crash", "0"), kill("kill", "0"), gone("gone", "0"), term("term", "0"), hang("hang", "0"), slow("slow", "0"),
+      goes("goes", "0"), goes2("goes2", "0"), leaves("leaves", "0"), ink("ink", "0"), deaf("crash", "0", SIGCHLD), nohup("hup", "0", SIGHUP), hup("hup", "0");
   const auto is = [](Child& c, const char* want) {
     const std::string got = c.End();
     if (got != want) printf("  wanted: %s\n  got:    %s\n", want, got.c_str());
@@ -229,6 +236,11 @@ void TestGuard() {
   CHECK(is(term, "app told 0"));
   CHECK(is(hang, "app cleanup again 0"));
   CHECK(is(slow, "app 0"));
+  CHECK(is(goes, "app giveup 255") && is(goes2, "app cleanup giveup 255"));  // no new start in a session that ends, or in the next one
+  CHECK(is(leaves, "app giveup 139"));
+  CHECK(is(ink, "app cleanup again 0"));
+  CHECK(is(deaf, "app cleanup again 0"));
+  CHECK(is(nohup, "app 0") && is(hup, "app giveup 129"));
 }
 
 }  // namespace

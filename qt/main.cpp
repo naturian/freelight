@@ -4,7 +4,7 @@
 // ends. What of it can be tested without a screen is in session_qt.cpp; how the effects are drawn is up to the desktop (desktop.h).
 //   freelight               also shows the settings. If it runs already, that is all
 //   freelight --background  as at login
-//   freelight --quit        ends the one that is running
+//   freelight --quit        ends the one that is running, and waits for that
 //   freelight --demo=laser  developer aid: shows an effect for 5 seconds
 #include <signal.h>
 #include <sys/socket.h>
@@ -172,6 +172,7 @@ void App::Start(bool background, Effect demo) {
 
 void App::Stop() {
   if (!running_) return;
+  guard::Leaving();
   CloseSettingsWindow();  // a slider may still show its preview
   End();
 }
@@ -312,7 +313,7 @@ void QuitOnSignals(QCoreApplication& a) {
     if (read(g_signal[0], &c, 1) == 1) Log("app: signal %d", c), QCoreApplication::quit();
   });
   for (const int s : {SIGTERM, SIGINT, SIGHUP})
-    signal(s, [](int sig) {
+    if (guard::Heeds(s)) signal(s, [](int sig) {
       const char c = char(sig);
       (void)!write(g_signal[1], &c, 1);
     });
@@ -330,7 +331,7 @@ int Run(int argc, char** argv, bool background) {
   QObject::connect(&a, &QGuiApplication::commitDataRequest, &a, [](QSessionManager& s) { s.setRestartHint(QSessionManager::RestartNever); });
 
   OneInstance one;
-  if (one.Start(background ? "" : "ShowSettings") == OneInstance::Told) {
+  if (one.Start(background ? "Here" : "ShowSettings") == OneInstance::Told) {
     Log("Freelight is running already");
     return 0;
   }
@@ -359,7 +360,7 @@ int main(int argc, char** argv) {
   };
   if (has("--quit")) {
     QCoreApplication a(argc, argv);
-    return OneInstance().Start(nullptr) == OneInstance::Told ? 0 : 1;
+    return OneInstance::End() ? 0 : 1;
   }
   KeepMemoryPrivate();
   const guard::Role role = guard::Split();

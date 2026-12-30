@@ -13,11 +13,15 @@ class OneInstance : public QObject {
   Q_CLASSINFO("D-Bus Interface", "io.github.naturian.freelight.App")
  public:
   enum Result { First, Told, NoBus };  // NoBus: nobody can tell, so go on
-  // what: a method below, called on the one that runs already; null: only look.
+  // what: a method below, called on the one that runs already. If it does not answer it is about to end, but keeps the name until the
+  // remotes have their buttons back: then this waits, and may still be the first.
   Result Start(const char* what);
+  // Ends the one that is running, and waits until it has. False: there is none, or it did not end.
+  static bool End();
   std::function<void()> show, quit;
 
  public slots:
+  void Here() {}  // only answers
   void ShowSettings(const QString& token);  // token: of the desktop, so that the window may come to the front (Wayland)
   void Quit();
 };

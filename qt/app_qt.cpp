@@ -14,26 +14,37 @@
 
 namespace {
 const QString kName = "io.github.naturian.freelight", kPath = "/io/github/naturian/freelight", kInterface = "io.github.naturian.freelight.App";
+constexpr double kPatience = 10000;  // ms: to end takes a while if a remote sleeps
+
+bool Wait(const std::function<bool()>& done) {
+  for (const double end = NowMs() + kPatience; NowMs() < end; Sleep(50))
+    if (done()) return true;
+  return done();
 }
+}  // namespace
 
 // -------------------------------------------------------------------------- one instance
 OneInstance::Result OneInstance::Start(const char* what) {
   QDBusConnection bus = QDBusConnection::sessionBus();
   if (!bus.isConnected()) return NoBus;
-  if (what) {
-    bus.registerObject(kPath, this, QDBusConnection::ExportAllSlots);  // before the name, or somebody may ask too early
-    if (bus.registerService(kName)) return First;
-  } else if (!bus.interface()->isServiceRegistered(kName)) {
-    return First;
-  }
-  QDBusMessage m = QDBusMessage::createMethodCall(kName, kPath, kInterface, what ? what : "Quit");
-  if (what && !strcmp(what, "ShowSettings")) {
+  bus.registerObject(kPath, this, QDBusConnection::ExportAllSlots);  // before the name, or somebody may ask too early
+  if (bus.registerService(kName)) return First;
+  QDBusMessage m = QDBusMessage::createMethodCall(kName, kPath, kInterface, what);
+  if (!strcmp(what, "ShowSettings")) {
     QString token = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
     if (token.isEmpty()) token = qEnvironmentVariable("DESKTOP_STARTUP_ID");
     m << token;
   }
-  if (!what || *what) bus.call(m, QDBus::Block, 3000);
-  return Told;
+  if (bus.call(m, QDBus::Block, 3000).type() == QDBusMessage::ReplyMessage) return Told;
+  Log("app: another Freelight is just ending, waiting for it");
+  return Wait([&] { return bus.registerService(kName); }) ? First : Told;
+}
+
+bool OneInstance::End() {
+  QDBusConnection bus = QDBusConnection::sessionBus();
+  if (!bus.isConnected() || !bus.interface()->isServiceRegistered(kName)) return false;
+  bus.call(QDBusMessage::createMethodCall(kName, kPath, kInterface, "Quit"), QDBus::Block, 3000);
+  return Wait([&] { return !bus.interface()->isServiceRegistered(kName).value(); });
 }
 
 void OneInstance::ShowSettings(const QString& token) {
