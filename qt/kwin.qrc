@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/">
+    <file>kwin_script.js</file>
+  </qresource>
+</RCC>

@@ -1,7 +1,7 @@
 # What LayerDesktop and kwin.* need. Included by CMakeLists.txt, after the target freelight_qt.
 #   sudo apt install libwayland-dev
 # Every qt/protocols/NAME.xml becomes NAME.h and NAME.c.
-pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client wayland-cursor)
 pkg_get_variable(WAYLAND_SCANNER wayland-scanner wayland_scanner)
 enable_language(C)
 file(GLOB PROTOCOLS CONFIGURE_DEPENDS qt/protocols/*.xml)
