@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Freelight
+Comment=Spotlight, magnifier, laser dot and pen for the Logitech Spotlight
+Comment[de]=Lichtkreis, Lupe, Laserpunkt und Stift für den Logitech Spotlight
+Exec=/usr/bin/freelight
+Icon=freelight
+Terminal=false
+Categories=Office;Presentation;Utility;
+Keywords=presenter;presentation;slides;pointer;Präsentation;Folien;Zeiger;
+StartupNotify=true
+StartupWMClass=freelight
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input

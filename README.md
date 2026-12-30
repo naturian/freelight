@@ -13,7 +13,7 @@ a Mac.
 |---|---|
 | **Windows 10 and 11** | Ready, version 1.2.0 |
 | **macOS 12 or later**, Apple and Intel | Works, still being tried out. No download yet, [build it yourself](#building-from-source) |
-| **Linux** | Finds and reads the remotes, nothing on the screen yet. See the [plan](linux/PLAN.md) |
+| **Linux** | In work: the buttons and the timer work, nothing on the screen yet. See the [plan](linux/PLAN.md) |
 
 Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 **[raganapa](https://github.com/raganapa)**, who built the app this one stands on. See

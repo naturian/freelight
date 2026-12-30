@@ -36,7 +36,7 @@ std::string BothInOne() {
   return mouse + keys;
 }
 
-void TestReports() {
+inline void TestReports() {
   printf("reports\n");
   CHECK(!Decoder(kVendor).HasMouse() && !Decoder(kVendor).HasKeys());
   CHECK(!ReportDecoder(nullptr, 0).HasMouse());

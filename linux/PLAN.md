@@ -5,7 +5,8 @@ Windows and macOS are done. They share the core (`src/hidpp`, `presenter`, `sett
 
 **Done:** access to the remotes (`src/hid_linux.cpp`, udev rule, `freelight-probe`) and the whole input side in `linux/`:
 motion and keys of the remotes, sending with the right keyboard layout, pointer speed. It has no thread the front end has to
-know of: that watches two files and calls `Dispatch`. **Missing:** everything one can see. That is this plan.
+know of: that watches two files and calls `Dispatch`. And steps 1 and 2 below: `qt/` has the app without effects. **Missing:**
+everything one can see. That is this plan.
 
 "Seen" below means: in a nested desktop without a screen, drawn by the processor, with made-up input (Ubuntu 24.04, December
 2026). Stacking, focus and where clicks go should be the same on a real one. How smooth it is, real graphics drivers and real
@@ -34,9 +35,9 @@ It says for each of these whether it works here, and that may change while it ru
 | Crash | the X server cleans up | the window goes; the guard gives Esc back | the extension sees the app leave the bus and clears everything |
 | The other side goes | the X server ends: so do we | KWin starts again: build everything anew | the extension leaves the bus, see "GNOME, extension" |
 
-- **Look:** `src/look.h` and what is now `mac/overlay_look.h`, so that every system shows the same pixels. The extension has to
-  draw by itself and gets the numbers with `SetLook`.
-- **The show** is the uppermost window that fills the screen of the audience, by the rules of `mac/rules_mac.*`. Impress on two
+- **Look:** `src/look.h` and `src/overlay_look.h`, so that every system shows the same pixels. X11 and KDE get them from `qt/canvas.*`,
+  which knows no window; the extension has to draw by itself and gets the numbers with `SetLook`.
+- **The show** is the uppermost window that fills the screen of the audience, by the rules of `src/rules.*`. Impress on two
   screens has two such windows, and the presenter console has the focus. Titles are translated, so they are no rule.
 - **Without a way to see windows** (GNOME without the extension; Sway, Hyprland, COSMIC) `PresentationRunning` is false, which for the engine
   means "cannot tell". Then the timer does not start with the first "next", the pointer is not moved to the middle, and there is no
@@ -93,6 +94,8 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
 - **X11:** raise again when something lands above us, but not without end and never over a screen locker. Rebuild when a compositor
   comes or goes. `BadWindow` and `BadDamage` are normal. Frames from the Present extension, not from a timer.
 - **Timers** of the engine: `Qt::PreciseTimer`, see `src/platform.h`.
+- **When the compositor or the X server goes,** Qt just ends the program (seen: `_exit(255)` and `exit(1)`). So this counts as a crash: the guard
+  waits for a new KWin, or gives the remotes their buttons back.
 - **The extension decides nothing** and tells only what the rules need, for any program of the user may ask it. What differs
   between the versions of GNOME is in one object. A mistake in it hits the whole desktop: small, and tested.
 - **GNOME, extension:** GNOME switches it off with the lock screen, and off and on again whenever one that was started before it is
@@ -127,8 +130,7 @@ the middle of a talk. An effect that cannot be shown says so with `CanShow`: its
 
 Where the timer has to be started by hand, the page "Timer" says so as well, in place of "As soon as a presentation is running".
 
-"Esc to stop" in `Engine::Latch` is true on all three. Where Esc cannot be had (labwc), it must be left out: a new
-`Platform::HearsEsc()`, true unless it says otherwise.
+"Esc to stop" in `Engine::Latch` is true on all three. Where Esc cannot be had (labwc), it is left out: `Platform::HearsEsc()`.
 
 **Not planned:** GNOME on Wayland without the extension. A window through Xwayland lies above the show, but its circle does not move
 over a Wayland program (seen); an ordinary window takes the keyboard away from the show (seen). Also not planned: a rule that opens all
@@ -180,10 +182,11 @@ and Fedora have nothing else, and it is where we know least.
 
 0. **The prototypes on two real desktops,** started from a USB stick with a remote: a current Fedora KDE and a current Ubuntu. A few hours that may
    change the rest: does the extension load (it only names GNOME up to 49, see `prototypes/`), does the lens work, is it smooth, pointer speed, mirrored screens.
-1. **Share more:** `mac/overlay_look.h`, `mac/fades.h` and the plain rules of `mac/rules_mac.*` (show, clock screen, mirrored screens, timers, file stamp) to
-   `src/`. `Platform::HearsEsc()`. Build on Windows and on a Mac again.
-2. **App without effects:** `qt/main.cpp`, `platform_qt.*` (timers, sending, pointer speed), `session_qt.*`, tray, one instance, guard.
-   The remote can then page, click and start a show on every desktop.
+1. **Done. Share more:** `src/overlay_look.h`, `src/fades.h`, `src/rules.*` (show, clock screen, mirrored screens, timers, file stamp),
+   `Platform::HearsEsc()`. Built and tested on Windows and on a Mac again.
+2. **Done. App without effects:** `qt/main.cpp`, `platform_qt.*` (timers, sending, pointer speed), `session_qt.*`, tray, one instance, guard.
+   The remote can page, click and start a show on every desktop. Seen: started in Xvfb, KWin and GNOME Shell without a screen; what the
+   buttons do only with made-up reports, for a nested desktop hears no uinput.
 3. **GNOME:** `linux/gnome-extension/`, `desktop_gnome.*`. All effects, clock, message, show.
 4. **KDE:** `desktop_layer.*`, `kwin.*` (script, screenshot, Esc), `qt/protocols/`. Independent of 3.
 5. **Settings window:** `settings_qt.*`. Independent of 3 and 4.
@@ -193,14 +196,29 @@ and Fedora have nothing else, and it is where we know least.
 | File | What |
 |---|---|
 | `qt/main.cpp`, `session_qt.*` | the app around the engine, like `mac/main.mm`, `mac/session_mac.*` |
-| `qt/platform_qt.*` | `Platform`: timers, `LinuxSender`, `PointerSpeed`, notifications, and the rest passed on to the desktop |
-| `qt/desktop.h` | what a way to draw has to do; replaces `linux/other_input.h` where Esc and clicks come from it |
+| `qt/platform_qt.*` | `Platform`: timers, `LinuxSender`, `PointerSpeed`, when Esc and clicks go where, and the rest passed on to the desktop |
+| `qt/desktop.h`, `desktop.cpp` | what a way to draw has to do, and which one is chosen |
+| `qt/windows_qt.*` | from the windows a desktop knows to the rules in `src/rules.*`, for all three |
+| `qt/canvas.*`, `signs.*` | for X11 and KDE: all effects, message and clock as pixels, what fades and what has to be drawn again |
+| `qt/notes_qt.h` | the texts above |
+| `qt/app_qt.*`, `seat_qt.*` | one instance, start at login, Solaar and others; sleep, lock, another user |
 | `qt/desktop_x11.*`, `other_x11.*` | X11: window, copy of the screen, lens; keys and clicks of others |
 | `qt/desktop_layer.*`, `kwin.*`, `kwin_script.js`, `protocols/*.xml` | layer-shell; what only KWin has |
 | `qt/desktop_gnome.*`, `linux/gnome-extension/` | D-Bus side of the app; `extension.js`, `metadata.json` |
 | `qt/tray_qt.*`, `settings_qt.*`, `guard_linux.*` | tray, settings, after a crash |
 | `linux/freelight.desktop`, `cmake/packages.cmake` | installing |
-| `tests/test_qt_wiring.cpp`, `tests/nested/*.sh` | engine and platform without a screen; the desktops without a screen |
+| `tests/test_qt_*.cpp`, `tests/nested/*` | the app without a desktop; the desktops without a screen |
+
+### For steps 3 to 6, at the same time
+
+- **`qt/desktop.h` is the contract.** Its comments say who does what. In short: the desktop tells what is there (`Screens`, `Windows`, `Can`,
+  `Pointer`) and does what it is told; the rules, the moment for Esc and the way of a click are the platform's. It may call its host at any time.
+- **Everybody has files of their own,** and a stub of each is there: GNOME `qt/desktop_gnome.*`, `linux/gnome-extension/`; KDE
+  `qt/desktop_layer.*` (also `.cmake`), `kwin.*`, `kwin_script.js`, `protocols/`; X11 `qt/desktop_x11.*` (also `.cmake`), `other_x11.*`; settings
+  `qt/settings_*`. New files begin with the same names. `CMakeLists.txt` finds `qt/*.cpp` and `tests/test_qt_*.cpp` by itself, so nobody has to change it.
+- **Shared files** (`desktop.h`, `canvas.*`, `platform_qt.*`, `session_qt.*`, `notes_qt.h`, `src/`) only get what cannot be done otherwise, in a small
+  commit of its own, with a test, and so that the others still build. `QtUiHost` in `settings_qt.h` and its answers in `main.cpp` belong to the settings.
+- **Tests:** what can be decided without a desktop in `tests/test_qt_NAME.cpp`, the rest in `tests/nested/NAME.sh`, with `env.sh` and `desk.py`.
 
 ## macOS (branch `macos`)
 

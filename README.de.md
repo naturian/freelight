@@ -13,7 +13,7 @@ und bleibt deshalb klein: 0,7 MB unter Windows, 2 MB auf dem Mac.
 |---|---|
 | **Windows 10 und 11** | Fertig, Version 1.2.0 |
 | **macOS ab 12**, Apple und Intel | Läuft, wird noch erprobt. Noch kein Download, [selbst bauen](README.md#building-from-source) |
-| **Linux** | Findet und liest die Geräte, zeigt aber noch nichts an. Siehe [Plan](linux/PLAN.md) (englisch) |
+| **Linux** | In Arbeit: Tasten und Timer gehen, angezeigt wird noch nichts. Siehe [Plan](linux/PLAN.md) (englisch) |
 
 Freelight ist aus [Limelight](https://github.com/raganapa/limelight) von
 **[raganapa](https://github.com/raganapa)** entstanden, der die Grundlage dieser App gebaut hat.

@@ -1,8 +1,8 @@
 # Freelight on Linux
 
-Work in progress, see [PLAN.md](PLAN.md). So far there is the part that talks to the remotes, and `freelight-probe`, which
-shows whether they are found and what their buttons send. There are no effects on the screen yet. The input side of the
-app is there, too, but no app that uses it.
+Work in progress, see [PLAN.md](PLAN.md). There is an app, `freelight`: the remote pages, clicks and starts a show on every desktop,
+with timer, tray and notifications. **There are no effects on the screen yet**, and the settings window is only a placeholder. And
+there is `freelight-probe`, which shows whether the remotes are found and what their buttons send.
 
 ## Access to the remotes
 
@@ -25,7 +25,7 @@ A program that has them open keeps them, even when another user takes over the s
   would have to type or click are missing.
 - **The remotes and their receivers:** a program can read what they send. The Bolt receiver of the Spotlight 2 may also
   carry a keyboard, and then that includes what is typed on it; Freelight only looks at the few keys a remote has.
-- **Not** the other keyboards and mice. `other_input.h` says what that means for Esc.
+- **Not** the other keyboards and mice. `qt/desktop.h` says what that means for Esc.
 
 ## Keys and layouts
 
@@ -41,15 +41,26 @@ get their own shortcuts (table in `keys_linux.cpp`), if the desktop tells which 
 
 ```bash
 sudo apt install cmake g++ pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb-xinput-dev libwayland-dev
+sudo apt install qt6-base-dev libx11-xcb-dev libxcb-present-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev
 cmake -B build && cmake --build build -j
 build/freelight-probe
+build/freelight
 ```
 
-Press the buttons of the remote; `Ctrl+C` ends it and gives all buttons back to the remote.
+`freelight-probe`: press the buttons of the remote; `Ctrl+C` ends it and gives all buttons back to the remote. `freelight` stays in the
+tray; started again it shows its settings, `freelight --quit` ends it. Without the second line of packages only the parts below
+the app are built. The log is `~/.local/state/freelight/freelight.log`.
 
 ## Tests
 
-`ctest --test-dir build` runs everything against a simulated remote. `sudo build/test_linux
+`ctest --test-dir build` runs everything against a simulated remote; none of it needs a desktop. `test_qt_wiring` is the app without
+one: from the reports of a remote to what the desktop is told. `test_qt_canvas` compares the pixels with those of Windows.
+
+`tests/nested/` tries the app on real desktops without a screen, never on the one you sit at: `app.sh` on a bare X server (needs
+`xvfb openbox xdotool imagemagick python3-dbus python3-gi`), `wayland.sh kde` and `wayland.sh gnome` inside KWin and GNOME Shell.
+`desk.py` plays tray, notifications and logind for them.
+
+As root: `sudo build/test_linux
 build/virtual_remote` also plugs that remote into the kernel (needs the `uhid` module).
 
 `test_linux_input` sends keys and clicks through the kernel and reads them back, if it may use `/dev/uinput` and

@@ -7,7 +7,7 @@
 // Everything happens on the thread that calls Dispatch, there is no thread of its own. The front end
 // watches Fd() (Qt: QSocketNotifier) and calls Dispatch when there is something to read.
 //
-// All other devices: other_input.h.
+// All other devices: qt/desktop.h.
 #pragma once
 #include <map>
 #include <memory>

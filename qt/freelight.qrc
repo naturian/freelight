@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="freelight.png">../res/freelight-512.png</file>
+  </qresource>
+</RCC>
