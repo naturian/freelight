@@ -1,0 +1,189 @@
+#!/bin/bash
+# The extension inside a GNOME Shell without a screen, and the app that talks to it: everything it shows, the show, Esc, clicks, the clock,
+# other screens, and that nothing is left on the screen whatever happens.
+#   tests/nested/gnome.sh <folder with test_qt_gnome and freelight> [folder for pictures]
+set -u
+B=$(cd "$1" && pwd); T=$B/test_qt_gnome
+[ -n "${2:-}" ] && SHOTS=$2
+NEST=${NEST:-gnome} . "$(dirname "$0")/gnome_env.sh"
+trap nest_stop EXIT
+export LANG=de_DE.UTF-8
+rm -rf "$XDG_CONFIG_HOME/freelight" "$XDG_STATE_HOME/freelight"
+nest_start; desk tray
+BEFORE="gsettings set org.gnome.mutter experimental-features \"['scale-monitor-framebuffer']\"" shell_start --virtual-monitor 1920x1080 --virtual-monitor 1920x1080
+screens 0,0,1,0 1920,0,1,1 >/dev/null
+play notes libreoffice-impress 1 'Folien'
+play slides libreoffice-impress 0 'Vortragender'   # the last one has the keyboard
+drive
+echo "--- what is there"
+is "everything works" 'say state | head -1' 'can draws lens sees places esc'
+js 'St.Settings.get().uninhibit_animations()' >/dev/null  # GNOME has none where the processor draws
+is "animations come..." 'say state | head -1' '*esc animations'
+js 'St.Settings.get().inhibit_animations()' >/dev/null
+is "... and go" 'say state | head -1' '*esc'
+yes "both screens" '[ "$(say state | grep -c "^screen")" = 2 ]'
+is "the show" 'say state | grep "^show"' 'show running open infront screen 1*'
+is "nothing is shown yet" left "$NOTHING"
+
+echo "--- one after the other"
+scale=1 wide=1920; before
+near spotlight spotlight 700 420
+near squarelight squarelight 700 420 60
+near magnifier magnifier 700 420 900
+near magnifier-corner magnifier 20 30 900
+near laser laser 700 420 150
+js 'move(500, 500); await wait(100)' >/dev/null
+say show draw
+js 'for (let i = 20; i >= 0; --i) { move(900 - i * 20, 700 - i * 10); await wait(40); } await wait(200)' >/dev/null
+shot pen false >/dev/null
+is "the pen" '"$T" compare "$SHOTS/before.png" "$SHOTS/pen.png" 1 900 700 draw stroke=20 wide=1920' '*more than 24: 0*'
+say show none; wait_ 400
+is "the drawing stays, and takes Esc" left '{"seen":true,"hidden":false,"esc":true}'
+is "... the app knows" 'say state | grep "^show"' '*effect none ink'
+say show magnifier; js 'move(700, 600); await wait(400)' >/dev/null; shot pen-in-the-lens false >/dev/null; say show none
+say wipe; wait_ 500
+is "wiped, nothing is left" left "$NOTHING"
+is "... and the app knows" 'say state | grep "^show"' '*effect none'
+js 'await wait(200)' >/dev/null; shot after false >/dev/null
+is "not a single pixel" '"$T" compare "$SHOTS/before.png" "$SHOTS/after.png" 1 900 700 none' 'most 0 *'
+say message "Laserpunkt an – Esc beendet"; wait_ 300; shot message false >/dev/null
+is "... all of it in one line" 'js "return ours()._effects._toast.actor.clutter_text.get_layout().get_line_count()"' 1
+is "a message" left '{"seen":true,"hidden":false,"esc":false}'
+wait_ 1500
+is "... goes by itself" left "$NOTHING"
+js 'move(960, 540); await wait(100)' >/dev/null
+say show spotlight; wait_ 300
+is "dimmed is the screen with the pointer" light 'spotlight 1.0 0.0'
+js 'move(2500, 540); await wait(400)' >/dev/null; shot other-screen false >/dev/null
+is "... and only that one" light 'spotlight 0.0 1.0'
+say look spot 100; wait_ 200
+is "another size in the middle: it stays" light 'spotlight 0.0 1.0'
+say look spot 190; say show none; wait_ 350
+
+echo "--- the remote"
+say light spotlight; js 'move(100, 100); await wait(50)' >/dev/null
+say hold 900; wait_ 500
+is "held: the effect, in the middle of the slides" 'light; js "return tracker.get_pointer()[0].x"' $'spotlight 0.0 1.0\n288?'
+is "... the pointer is hidden, Esc still belongs to the show" left '{"seen":true,"hidden":true,"esc":false}'
+wait_ 1100
+is "let go: all of it is gone" left "$NOTHING"
+
+echo "--- Esc and clicks"
+say latch laser >/dev/null; wait_ 400
+is "an effect that stays takes Esc" left '{"seen":true,"hidden":true,"esc":true}'
+js 'move(700, 420); await click()' >/dev/null; wait_ 100
+yes "a click goes through to the program" 'grep -q "^press 700,420" "$N/log/slides.log"'
+js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 350
+is "the first Esc ends the effect" 'say state | grep "^show"; left' '*effect none*"hidden":false,"esc":false*'
+yes "... the show has not got it, nor that it is let go of" '! grep -q "1000000" "$N/log/slides.log"'
+say latch laser >/dev/null; js 't.down(Clutter.KEY_Escape); await wait(400)' >/dev/null
+is "held down for long" 'js "const e = ours(); return [e._effects._effect, !!e._esc, !!e._escHeld]"' '\["none",true,true\]'
+js 't.up(Clutter.KEY_Escape); await wait(100)' >/dev/null
+is "... and let go of" 'js "const e = ours(); return [!!e._esc, !!e._escHeld, !!e._escTimer]"' '\[false,false,false\]'
+yes "... the show has not got that either" '! grep -q "1000000" "$N/log/slides.log"'
+js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 200
+yes "the second one goes to the show" '[ "$(grep -c "^key 1000000" "$N/log/slides.log")" = 1 ]'
+say latch laser >/dev/null; wait_ 300
+is "Esc from us: given back first" 'say end; js "return !!ours()._esc"' $'*key 27*false'
+js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 100
+yes "... so the show gets that one" '[ "$(grep -c "^key 1000000" "$N/log/slides.log")" = 2 ]'
+say latch laser >/dev/null; wait_ 1900
+is "switched off from the settings: nothing is left" left "$NOTHING"
+yes "... and all of it was given back" none_left
+js 'global.other = global.display.grab_accelerator("Escape", 0); Main.wm.allowKeybinding(Meta.external_binding_name_for_action(global.other), Shell.ActionMode.ALL)' >/dev/null
+before=$(grep -c . "$XDG_STATE_HOME/freelight/freelight.log")
+say latch laser >/dev/null; wait_ 800
+is "another program has Esc: the effect is there all the same" 'say state | head -1; light' '*places*laser*'
+yes "... and nobody quarrels about it" '[ "$(($(grep -c . "$XDG_STATE_HOME/freelight/freelight.log") - before))" -le 6 ]'
+say latch laser >/dev/null; js 'global.display.ungrab_accelerator(global.other)' >/dev/null; wait_ 5200
+is "... later we ask again" 'say state | head -1' '*esc*'
+is "dragging is not for a show" 'say pan' 'pan no'
+
+echo "--- the clock"
+kill "$(pid slides)"; sleep 0.5
+is "the slides alone, on the other screen" 'say state | grep "^show"' 'show running open infront screen 1*'
+say timer >/dev/null; wait_ 1300; shot clock false >/dev/null
+is "the clock is on the screen of the presenter" 'js "const c = ours()._effects._clock; return [c.c.screen, c.c.text]"' '\[0,"*:*"\]'
+at=$(js "const c = ours()._effects._clock.c; return [c.x + 20, c.y + 20]")
+js "const [x, y] = $at; move(x, y); await wait(50); button(true); await wait(50); for (let i = 1; i <= 10; ++i) { move(x + 30 * i, y + 40 * i); await wait(20); } await wait(1100); button(false); await wait(200)" >/dev/null
+is "it can be dragged, also while it goes on" 'js "const c = ours()._effects._clock.c; const [x, y] = $at; return [c.x + 20 - x, c.y + 20 - y]"' '\[30[01],40[01]\]'
+js "const [x, y] = $at; move(x + 300, y + 400); await wait(50); button(true); await wait(50); for (let i = 1; i <= 10; ++i) { move(x + 300 + 200 * i, y + 400); await wait(20); } button(false); await wait(200)" >/dev/null
+is "... but not to the audience" 'js "const c = ours()._effects._clock.c; return c.x + c.w"' '1920'
+sleep 2.5
+yes "its place is kept" 'grep -q "^ClockX=[1-9]" "$XDG_CONFIG_HOME/freelight/settings.ini"'
+shot clock-moved false >/dev/null
+say timer >/dev/null; wait_ 200
+is "and it goes" left "$NOTHING"
+
+echo "--- other screens"
+say latch spotlight >/dev/null; wait_ 300
+screens 0,0,1.5,0 1280,0,1,1 >/dev/null
+is "that ends the effect" left "$NOTHING"
+yes "the new ones are known" 'say state | grep -q "^screen 0,0 1280x720 main"'
+screens 0,0,1.5,0+1 >/dev/null; wait_ 500
+is "mirrored: one place" 'say state | grep "^screen"' 'screen 0,0 1280x720 main mirrored'
+play slides libreoffice-impress 0 'Folien'
+kill "$(pid notes)"; sleep 0.5
+js 'move(1000, 600); await wait(300)' >/dev/null; shot before false >/dev/null; scale=1.5
+near spotlight-mirrored-150 spotlight 400 300
+near squarelight-150 squarelight 401 301 100
+near magnifier-150 magnifier 401 300 30000 4000  # GNOME has a sharper picture of the window than the screen shows
+near laser-150 laser 401 301 300
+screens 0,0,1,0 1920,0,1,1 >/dev/null; wait_ 500
+
+echo "--- whatever happens"
+on() { say latch spotlight >/dev/null; wait_ 400; [ "$(left)" = '{"seen":true,"hidden":true,"esc":true}' ] || { echo "FAIL  no effect before: $(left)"; bad=1; }; }
+ctl() { gdbus call --session -d org.gnome.Shell -o /org/gnome/Shell -m org.gnome.Shell.Extensions."$1" "$2" >/dev/null; }
+bare='return {layer: !!layer(), hidden: !tracker.get_pointer_visible()}'
+on; ctl DisableExtension $UUID; wait_ 300
+is "switched off in the middle: nothing is left" 'js "$bare"' '{"layer":false,"hidden":false}'
+is "... and the app knows" 'say state | head -1' 'can'
+js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 100
+yes "... Esc is free" 'grep -q "^key 1000000" "$N/log/slides.log"'
+sleep 1.6
+is "... it offers to switch it on" 'say notes | head -1' '*Einschalten\]'
+say press; wait_ 700
+is "... and does" 'say state | head -1' 'can draws lens sees places esc'
+is "somebody else's extension was started before ours" 'js "return Main.extensionManager._extensionOrder.filter(u => u.match(/other|github/))"' '*other*,*github*'
+n=$(grep -c 'the extension is gone' "$XDG_STATE_HOME/freelight/freelight.log")
+on; ctl DisableExtension other@freelight.test; wait_ 500   # GNOME switches ours off and on again for it
+yes "off and on again at once: as before, or ended properly" '[[ "$(left)" == "$NOTHING" || "$(light)" == "spotlight 1.0"* ]]'
+yes "... it really was off" '[ "$(grep -c "the extension is gone" "$XDG_STATE_HOME/freelight/freelight.log")" -gt "$n" ]'
+echo "      (it was: $(light), $(left))"
+say state | grep -q 'effect spotlight' && say latch spotlight >/dev/null; wait_ 400
+is "... and then it ends" left "$NOTHING"
+scale=1; before; near after-off-and-on spotlight 700 420
+on; js 'Main.sessionMode.pushMode("unlock-dialog"); await wait(500)' >/dev/null
+is "the screen is locked: nothing is left" 'js "$bare"' '{"layer":false,"hidden":false}'
+js 'Main.sessionMode.popMode("unlock-dialog"); await wait(1200)' >/dev/null
+is "... and unlocked" 'say state | head -1' 'can draws lens sees places esc'
+is "somebody else is refused" 'gdbus call --session -d io.github.naturian.Freelight.Shell -o /io/github/naturian/Freelight/Shell -m io.github.naturian.Freelight.Shell1.SetEffect laser 2>&1; gdbus call --session -d io.github.naturian.Freelight.Shell -o /io/github/naturian/Freelight/Shell -m io.github.naturian.Freelight.Shell1.Hello 2>&1' '*say hello first*another program*'
+on; app=$(pid drive); kill -KILL "$app"; wait_ 400
+is "the app is killed: nothing is left" left "$NOTHING"
+drive
+on; js "ours()._effects._frame = () => { throw new Error('a test'); }; move(500, 500); await wait(300)" >/dev/null
+is "a mistake in the extension: it takes everything back" left "$NOTHING"
+is "... and the app says so" 'say state | head -1; say notes | head -1' $'can\n*kennt diese GNOME-Version noch nicht*'
+yes "... GNOME goes on" '[ "$(js "return 1")" = 1 ]'
+say quit; gone "$(pid drive)"
+ctl DisableExtension $UUID; ctl EnableExtension $UUID; wait_ 400
+
+echo "--- the program itself"
+bg app "$B/freelight" --background --demo=spotlight
+wait_ 1500; shot program false >/dev/null
+is "its effect is there" "light" 'spotlight *1.0*'
+sleep 5
+is "... and gone after 5 seconds" left "$NOTHING"
+"$B/freelight" --quit; gone "$(pid app)"
+yes "... and all of it was given back" none_left
+bg app "$B/freelight" --background --demo=magnifier
+wait_ 1500; kill -KILL "$(pgrep -P "$(pid app)")"; wait_ 500
+is "killed in the middle: nothing is left" left "$NOTHING"
+yes "... and all of it was given back" none_left
+gone "$(pid app)"
+grep -A6 'CRITICAL.*Extension\|JS ERROR' "$N/log/gnome.log" | grep -v 'a test' >"$N/log/errors.log"
+yes "GNOME has nothing to complain about, but for our test" '[ "$(grep -c "JS ERROR\|CRITICAL" "$N/log/errors.log")" -le 1 ]'
+
+[ -n "${VERBOSE:-}" ] && { cat "$N/log/errors.log" "$XDG_STATE_HOME/freelight/freelight.log"; }
+[ $bad = 0 ] && echo "all good"
+exit $bad
