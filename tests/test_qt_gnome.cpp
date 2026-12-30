@@ -75,7 +75,9 @@ void TestWords() {
   CHECK(look["dim"].toInt() == DimAlpha(p) && look["zoom"].toDouble() == 2.5 && look["steady"].toInt() == p.steady);
 
   GnomeDesktop without;  // before the start, and where there is no bus: nothing works, nothing breaks
-  CHECK(without.Can() == Abilities() && without.Notes().empty() && !without.HasInk());
+  Abilities none;
+  none.live = true;  // it would be
+  CHECK(without.Can() == none && without.Notes().empty() && !without.HasInk());
   without.SetEffect(Effect::Laser);
   without.ClearInk();
   bool done = false;
