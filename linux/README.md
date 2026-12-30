@@ -1,6 +1,6 @@
 # Freelight on Linux
 
-**Still being tried out.** Both remotes, on their USB receivers and over Bluetooth, work in virtual machines with Ubuntu 26.04 (GNOME 50) and Fedora 45 (Plasma 6.8):
+Both remotes, on their USB receivers and over Bluetooth, work in virtual machines with Ubuntu 26.04 (GNOME 50) and Fedora 45 (Plasma 6.8):
 paging, spotlight, laser dot, magnifier, pen, pointer speed, settings window. Not tried: how smooth it is on a real computer
 ([how to try that from a USB stick](ERSTER-TEST.md), in German). Everything else ran with a played remote in desktops without a screen, see [PLAN.md](PLAN.md).
 

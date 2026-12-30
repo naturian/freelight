@@ -11,9 +11,9 @@ version is written for its system, so it stays small: 0.7 MB on Windows, 2 MB on
 
 | System | State |
 |---|---|
-| **Windows 10 and 11** | Ready, version 1.2.2 |
-| **macOS 12 or later**, Apple and Intel | Works, still being tried out. [Download](#on-a-mac) |
-| **Linux**, GNOME, KDE Plasma and X11 | Works, still being tried out: so far in virtual machines, not yet on a real computer. [Packages](#install-on-linux) for Ubuntu, Debian and Fedora |
+| **Windows 10 and 11** | Ready. [Download](#install-on-windows) |
+| **macOS 12 or later**, Apple and Intel | Ready. [Download](#on-a-mac) |
+| **Linux**, GNOME, KDE Plasma and X11 | Ready, see [what is tested](#state-of-testing). [Packages](#install-on-linux) for Ubuntu, Debian and Fedora |
 
 Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 **[raganapa](https://github.com/raganapa)**, who built the app this one stands on. See
@@ -70,7 +70,7 @@ you used Limelight before, your settings are taken over on the first start.
 
 ## On a Mac
 
-1. Download **`Freelight-mac.zip`** from [Releases](../../releases), from the newest one for Mac and Linux,
+1. Download **`Freelight-mac.zip`** from [Releases](../../releases)
    and unpack it. Or build the app [yourself](#building-from-source).
 2. Put `Freelight.app` into your Applications folder and open it. macOS refuses, because Apple does not know
    the app: it is not notarized.
@@ -92,7 +92,7 @@ Freelight lives in the menu bar. macOS asks for up to three permissions, and
 
 ## Install on Linux
 
-Download the package from [Releases](../../releases), from the newest one for Mac and Linux, or make it with
+Download the package from [Releases](../../releases), or make it with
 `linux/package.sh`. Then, in the folder where it is:
 
 | System | Command |
@@ -186,8 +186,8 @@ whether your remote is found, and `linux/package.sh` a package for the system it
 see [linux/README.md](linux/README.md).
 
 GitHub Actions builds every push and runs the tests on Windows and Linux, and on a Mac for changes to
-the Mac version. Each Linux package is installed, started and removed in five systems. A release for
-Windows gets the Windows files attached, one with `linux` in its tag the packages.
+the Mac version. Each Linux package is installed, started and removed in five systems. A release
+gets the files for all three systems attached once every test has passed.
 
 | Test | What it covers |
 |---|---|

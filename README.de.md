@@ -11,9 +11,9 @@ deshalb klein: 0,7 MB unter Windows, 2 MB auf dem Mac, ein Paket von 0,6 MB unte
 
 | System | Stand |
 |---|---|
-| **Windows 10 und 11** | Fertig, Version 1.2.2 |
-| **macOS ab 12**, Apple und Intel | Läuft, wird noch erprobt. [Herunterladen](#auf-dem-mac) |
-| **Linux**, GNOME, KDE Plasma und X11 | Läuft, wird noch erprobt: bisher in virtuellen Maschinen, noch nicht auf einem echten Rechner. [Pakete](#unter-linux-installieren) für Ubuntu, Debian und Fedora |
+| **Windows 10 und 11** | Fertig. [Herunterladen](#unter-windows-installieren) |
+| **macOS ab 12**, Apple und Intel | Fertig. [Herunterladen](#auf-dem-mac) |
+| **Linux**, GNOME, KDE Plasma und X11 | Fertig, siehe [was getestet ist](#was-getestet-ist). [Pakete](#unter-linux-installieren) für Ubuntu, Debian und Fedora |
 
 Freelight ist aus [Limelight](https://github.com/raganapa/limelight) von
 **[raganapa](https://github.com/raganapa)** entstanden, der die Grundlage dieser App gebaut hat.
@@ -70,8 +70,8 @@ aus Limelight werden beim ersten Start übernommen.
 
 ## Auf dem Mac
 
-1. **`Freelight-mac.zip`** unter [Releases](../../releases) herunterladen, im neuesten Release für Mac und
-   Linux, und entpacken. Oder die App [selbst bauen](README.md#building-from-source) (englisch).
+1. **`Freelight-mac.zip`** unter [Releases](../../releases) herunterladen
+   und entpacken. Oder die App [selbst bauen](README.md#building-from-source) (englisch).
 2. `Freelight.app` in deinen Ordner „Programme“ legen und öffnen. macOS lehnt das ab, denn Apple kennt die App
    nicht: Sie ist nicht notarisiert.
 3. **Systemeinstellungen → Datenschutz & Sicherheit** öffnen, nach unten scrollen und **Dennoch öffnen**
@@ -93,7 +93,7 @@ fehlt, steht unter **Einstellungen → Allgemein**:
 
 ## Unter Linux installieren
 
-Lade das Paket unter [Releases](../../releases) herunter, im neuesten Release für Mac und Linux, oder bau es mit
+Lade das Paket unter [Releases](../../releases) herunter, oder bau es mit
 `linux/package.sh`. Dann in dem Ordner, in dem es liegt:
 
 | System | Befehl |

@@ -1,7 +1,7 @@
 name: build
 
 # Builds Freelight.exe, Freelight-Setup.exe and the packages for Linux on every push, tests them,
-# and attaches them to a GitHub release (the packages to one with "linux" in its tag, the .exe files to any other):
+# and attaches all of them, with the app for the Mac, to a GitHub release:
 #   * automatically when you publish a release (Releases -> Draft a new release), or
 #   * for a release that already exists: Actions -> build -> Run workflow -> enter its tag.
 
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Attach the files to this existing release (for example v1.2.2, or v1.2.2-mac-linux for the packages)"
+        description: "Attach the files to this existing release (for example v1.0.0)"
         required: false
         default: ""
 
@@ -207,7 +207,7 @@ jobs:
 
   # Minutes on a Mac count ten times in a private repository, so only when it is about macOS.
   macos:
-    if: github.ref == 'refs/heads/macos' || github.event_name == 'release'
+    if: github.ref == 'refs/heads/macos' || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -285,33 +285,32 @@ jobs:
           $log
           if (-not ($log -match 'overlay: \d+ frames')) { Write-Error 'no frames were rendered'; exit 1 }
 
+  # One release for all systems, and only when everything above is good.
   attach-to-release:
-    if: (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) && !contains(github.event.release.tag_name || inputs.tag, 'linux')
-    needs: [build, test-on-windows]
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    needs: [build, test-on-windows, macos, linux, linux-app, package, test-package]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: Freelight
+          path: windows
 
-      - name: Attach Freelight-Setup.exe and Freelight.exe
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: gh release upload "$TAG" Freelight-Setup.exe Freelight.exe --clobber --repo "$GITHUB_REPOSITORY"
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: mac
 
-  attach-packages-to-release:
-    if: (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) && contains(github.event.release.tag_name || inputs.tag, 'linux')
-    needs: [package, test-package]
-    runs-on: ubuntu-latest
-    steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: package-*
           merge-multiple: true
+          path: linux
 
-      - name: Attach the .deb and the .rpm
+      - name: Attach the files for Windows, macOS and Linux
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: gh release upload "$TAG" *.deb *.rpm --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          gh release upload "$TAG" windows/Freelight-Setup.exe windows/Freelight.exe mac/Freelight-mac.zip linux/*.deb linux/*.rpm \
+            --clobber --repo "$GITHUB_REPOSITORY"
