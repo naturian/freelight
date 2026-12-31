@@ -65,12 +65,23 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 
 ## Install on Windows
 
+With winget, in a terminal:
+
+```
+winget install naturian.Freelight
+```
+
+Then open Freelight from the Start menu.
+
+Or by hand:
+
 1. Download **`Freelight-Setup.exe`** from [Releases](../../releases), or `Freelight.exe` if you
    prefer a single portable file.
 2. Run it. The setup installs for your user only, without administrator rights.
 3. Windows SmartScreen may say *"Windows protected your PC"*, because the app is not
    code-signed. Click **More info → Run anyway**.
-4. Quit or uninstall **Logi Options+** and **Logitech Presentation**. They would also try to control the remote.
+
+Either way, quit or uninstall **Logi Options+** and **Logitech Presentation**. They would also try to control the remote.
 
 Freelight sits next to the clock. Click its icon for the settings, right-click for the menu. If
 you used Limelight before, your settings are taken over on the first start.
