@@ -5,7 +5,7 @@ if(CPACK_GENERATOR STREQUAL "DEB")
   set(dir ${CPACK_PACKAGE_DIRECTORY}/depends)
   file(MAKE_DIRECTORY ${dir}/debian)
   file(WRITE ${dir}/debian/control "")
-  execute_process(COMMAND dpkg-shlibdeps -O ${CPACK_PACKAGE_DIRECTORY}/../freelight ${CPACK_PACKAGE_DIRECTORY}/../freelight-probe
+  execute_process(COMMAND dpkg-shlibdeps -O ${CPACK_PACKAGE_DIRECTORY}/../freelight
                   WORKING_DIRECTORY ${dir} OUTPUT_VARIABLE found OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE bad)
   file(REMOVE_RECURSE ${dir})
   if(bad OR NOT found MATCHES "^shlibs:Depends=.*libqt6gui6")

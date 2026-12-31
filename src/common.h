@@ -63,10 +63,7 @@
 enum : UINT {
   WM_APP_TRAY = WM_APP + 1,      // tray icon callback
   WM_APP_PRESENTER,              // wParam = PresenterEvent, lParam = value
-  WM_APP_PAUSE_DEVICE,           // sent by the diagnostics tool: release the remote
-  WM_APP_RESUME_DEVICE,          // sent by the diagnostics tool: take the remote back
-  WM_APP_RELOAD_SETTINGS,        // settings.ini changed on disk (laser finder)
-  WM_APP_SHOW_SETTINGS,          // second instance asks us to show the window
+  WM_APP_SHOW_SETTINGS = WM_APP + 6,  // second instance asks us to show the window. The numbers stay: it may be another version
   WM_APP_SETTINGS_EDITED,        // the settings window changed something
   WM_APP_QUIT,                   // installer / --quit
 };

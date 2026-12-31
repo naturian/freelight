@@ -56,7 +56,7 @@ void Engine::AllReleased() {
 }
 
 std::wstring Engine::StatusLine() {
-  if (r_[0].p.Paused()) return Tr(L"Paused: diagnostics window is open", L"Pausiert: Diagnosefenster ist offen");
+  if (r_[0].p.Paused()) return Tr(L"Paused", L"Pausiert");
   const bool both = r_[0].p.Connected() && r_[1].p.Connected();
   std::wstring t;
   for (const Remote& r : r_) {
@@ -115,9 +115,6 @@ RemoteLink::Config Engine::PresenterConfig(Model m) const {
     key(hidpp::CID_LASER_SHORT, G_ACTION, G_ACTION, m == SPOTLIGHT_2);
   }
   if (m == SPOTLIGHT_2) {
-    c.laserOn = s_.physicalLaser && s_.laserKnown;
-    c.laserSrc = uint16_t(s_.laserSrcCid);
-    c.laserDst = uint16_t(s_.laserDstCid);
     c.hardCid = uint16_t(s_.hardCid);
   } else {
     c.holdFromMotion = oneFromMotion_;

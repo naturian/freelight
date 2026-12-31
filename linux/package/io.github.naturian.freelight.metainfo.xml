@@ -39,7 +39,6 @@
     <modalias>hid:b0005g*v0000046Dp0000B503</modalias>
     <modalias>hid:b0005g*v0000046Dp0000B506</modalias>
     <binary>freelight</binary>
-    <binary>freelight-probe</binary>
   </provides>
   <content_rating type="oars-1.1"/>
 </component>

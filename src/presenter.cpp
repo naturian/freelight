@@ -490,6 +490,7 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   for (auto& k : controls_)
     Log("  control %04X (%s) flags %04X group %d gmask %02X", k.cid, ControlName(k.cid), k.flags,
         k.group, k.gmask);
+  UndoLaserRemap();
   ReadForceButtons();
   // Behind a receiver: does another device (a mouse, a keyboard) use it too? Then pointer
   // motion cannot tell us the presenter's light press is held.
@@ -510,7 +511,6 @@ void Presenter::Adopt(std::unique_ptr<Device> d, const std::string& name) {
   receiverShared_ = shared;
   diverted_.clear();
   moving_.clear();
-  laserApplied_ = false;
   pressureApplied_ = -1;
   ApplyConfig(true);
   ReadBattery();
@@ -526,7 +526,6 @@ void Presenter::Disconnect() {
   moving_.clear();
   unsupported_.clear();
   speedApplied_ = -1;
-  laserApplied_ = false;
   retryAt_ = 0;
   retryRounds_ = 0;
   readBackUnreliable_ = false;
@@ -560,6 +559,21 @@ uint8_t Presenter::DivertFlags(uint16_t cid, bool on, bool motion) const {
   return uint8_t((on ? 0x03 : 0x02) | (raw ? 0x20 : 0x00) | (raw && on && motion ? 0x10 : 0x00));
 }
 
+// Versions up to 1.0 could put the real laser on another button. That does not work, but the remote may still have
+// it, and such a button reports nothing.
+void Presenter::UndoLaserRemap() {
+  if (model_ != SPOTLIGHT_2) return;
+  for (const uint16_t cid : {CID_HIGHLIGHT_SOFT, CID_HIGHLIGHT_HARD, CID_ACTION}) {
+    Reply g = dev_->GetCidReporting(cid);
+    if (g.timeout && !g.writeFailed) g = dev_->GetCidReporting(cid);
+    const uint16_t to = uint16_t(g.d[3] << 8 | g.d[4]);
+    if (!g.ok || (to != CID_LASER_LONG && to != CID_LASER_SHORT)) continue;
+    Reply r = dev_->SetCidReporting(cid, 0x00, cid);
+    if (r.timeout && !r.writeFailed) r = dev_->SetCidReporting(cid, 0x00, cid);
+    Log("presenter: laser taken off %04X (%s): %s", cid, ControlName(cid), r.Describe().c_str());
+  }
+}
+
 void Presenter::ApplyConfig(bool deviceForgot) {
   if (!dev_) return;
   Config c;
@@ -571,7 +585,6 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   if (deviceForgot) {
     speedTries_ = 0;
     retryRounds_ = 0;  // it is back: what was tried in vain while it slept does not count any more
-    laserApplied_ = false;
     forceReportingOn_ = false;
     unsupported_.clear();
   }
@@ -580,7 +593,6 @@ void Presenter::ApplyConfig(bool deviceForgot) {
       if (k.cid == cid) return &k;
     return nullptr;
   };
-  const bool laser = c.laserOn && c.laserSrc;
   // Leave the light press to the remote when it has a hard press and the app can see its
   // pointer motion (not on a receiver another device shares).
   bool hasHard = false;
@@ -596,15 +608,15 @@ void Presenter::ApplyConfig(bool deviceForgot) {
   // Both levels of the highlight button are always diverted, even when the remote's
   // control list came back incomplete or did not mark them divertable: the commands are
   // known to work, and a missing hard press is far worse than one extra command.
-  if (c.divertSoft && !motion && !(laser && c.laserSrc == CID_HIGHLIGHT_SOFT))
+  if (c.divertSoft && !motion)
     want.insert(CID_HIGHLIGHT_SOFT);
-  if (c.divertHard && (hasHard || model_ == SPOTLIGHT_2) && !(laser && c.laserSrc == CID_HIGHLIGHT_HARD))
+  if (c.divertHard && (hasHard || model_ == SPOTLIGHT_2))
     want.insert(CID_HIGHLIGHT_HARD);
-  // On some remotes the hard press arrives as another control (found by the hard press
-  // finder in diagnostics).
+  // On some remotes the hard press arrives as another control (found by
+  // the diagnostics of versions up to 1.0).
   const uint16_t hardWas = hardCid_.exchange(c.hardCid);
-  if (c.divertHard && c.hardCid && !(laser && c.laserSrc == c.hardCid)) want.insert(c.hardCid);
-  if (c.divertAction && !(laser && c.laserDst && c.laserSrc == CID_ACTION)) {
+  if (c.divertHard && c.hardCid) want.insert(c.hardCid);
+  if (c.divertAction) {
     const Control* k = find(CID_ACTION);
     if (k && (k->flags & KF_DIVERTABLE)) want.insert(CID_ACTION);
   }
@@ -625,17 +637,11 @@ void Presenter::ApplyConfig(bool deviceForgot) {
 
   // 0) The light press must not stay taken over (an earlier version, or a crash, may have
   //    left it that way): that alone stops the hard press from being reported.
-  if (motion && deviceForgot && !(laser && c.laserSrc == CID_HIGHLIGHT_SOFT)) {
+  if (motion && deviceForgot) {
     Reply r = dev_->SetCidReporting(CID_HIGHLIGHT_SOFT, DivertFlags(CID_HIGHLIGHT_SOFT, false), 0);
     Log("presenter: light press handed back to the remote: %s", r.Describe().c_str());
   }
-  // 1) Undo a laser remap that is no longer wanted (before re-diverting that control).
-  if (laserApplied_ && (!laser || !c.laserDst || laserAppliedSrc_ != c.laserSrc)) {
-    Reply r = dev_->SetCidReporting(laserAppliedSrc_, 0x00, laserAppliedSrc_);
-    Log("presenter: laser remap undone: %s", r.Describe().c_str());
-    laserApplied_ = false;
-  }
-  // 2) Release what is no longer wanted.
+  // 1) Release what is no longer wanted.
   bool missing = false;
   for (auto it = diverted_.begin(); it != diverted_.end();) {
     if (want.count(*it)) {
@@ -652,7 +658,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
       ++it;
     }
   }
-  // 3) Divert. A command the remote drops (no answer) is retried; only confirmed ones
+  // 2) Divert. A command the remote drops (no answer) is retried; only confirmed ones
   //    are remembered, so anything that failed is tried again a little later.
   for (uint16_t cid : want) {
     if (diverted_.count(cid) && !redo.count(cid)) continue;
@@ -717,15 +723,7 @@ void Presenter::ApplyConfig(bool deviceForgot) {
     needSetup_ = false;
   }
   nextCheck_ = NowMs() + 2000;
-  // 4) Laser remap.
-  if (laser && c.laserDst && !laserApplied_) {
-    Reply r = dev_->SetCidReporting(c.laserSrc, uint8_t(DivertFlags(c.laserSrc, false)), c.laserDst);
-    Log("presenter: laser remap %04X -> %04X: %s", c.laserSrc, c.laserDst, r.Describe().c_str());
-    laserApplied_ = r.ok;
-    laserAppliedSrc_ = c.laserSrc;
-  }
-
-  // 5) How hard the hard press is. Sent every time the remote (re)connects, in case it
+  // 3) How hard the hard press is. Sent every time the remote (re)connects, in case it
   //    lost it: without a usable value the hard press may never fire, even though the
   //    button itself is set up.
   ApplyPressure(c.pressure, deviceForgot || pressureApplied_ != c.pressure);
@@ -953,8 +951,6 @@ void Presenter::RestoreDevice() {
   if (idxSpeed_.load() && speedSent_) dev_->Send(idxSpeed_.load(), 1, {SpeedValue(kSpeedDefault)});
   speedSent_ = false;
   speedApplied_ = -1;
-  if (laserApplied_) dev_->SetCidReporting(laserAppliedSrc_, 0x00, laserAppliedSrc_);
-  laserApplied_ = false;
 }
 
 void Presenter::ApplySpeed(int level) {

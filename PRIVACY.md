@@ -21,8 +21,8 @@ What Freelight does on your computer:
 
 The settings and the log are files on your computer. You can read and delete them at any time. Where they are is in the
 [README](README.md#troubleshooting). The app from the Microsoft Store keeps new ones inside its package, and Windows
-deletes those when you uninstall it. The diagnostics saves a report on your desktop. It only leaves your computer
-if you send it to someone yourself.
+deletes those when you uninstall it. They only
+leave your computer if you send them to someone yourself.
 
 The Microsoft Store and GitHub, where you get Freelight, have privacy policies of their own. Microsoft shows
 the author anonymous numbers, such as downloads and crashes.
@@ -54,8 +54,8 @@ Was Freelight auf deinem Computer macht:
 
 Einstellungen und Protokoll sind Dateien auf deinem Computer. Du kannst sie jederzeit lesen und löschen. Wo sie liegen,
 steht in der [README](README.de.md). Die App aus dem Microsoft Store legt neue Dateien in ihrem Paket ab, und
-Windows löscht sie beim Deinstallieren. Die Diagnose speichert einen Bericht auf deinem Desktop. Er verlässt deinen
-Computer nur, wenn du ihn selbst jemandem schickst.
+Windows löscht sie beim Deinstallieren. Sie verlassen deinen Computer nur, wenn
+du sie selbst jemandem schickst.
 
 Der Microsoft Store und GitHub, wo du Freelight bekommst, haben eigene Datenschutzerklärungen. Microsoft zeigt dem Autor
 anonyme Zahlen, zum Beispiel Downloads und Abstürze.

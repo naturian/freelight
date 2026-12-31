@@ -27,10 +27,9 @@ endif()
 # ---- what only a package needs
 set(CMAKE_SKIP_INSTALL_ALL_DEPENDENCY ON)  # or cpack would build the tests first
 configure_file(linux/package/freelight.1 ${CMAKE_BINARY_DIR}/freelight.1 @ONLY)
-file(WRITE ${CMAKE_BINARY_DIR}/freelight-probe.1 ".so man1/freelight.1\n")
 find_program(GZIP gzip REQUIRED)
-execute_process(COMMAND ${GZIP} -9nf ${CMAKE_BINARY_DIR}/freelight.1 ${CMAKE_BINARY_DIR}/freelight-probe.1)
-install(FILES ${CMAKE_BINARY_DIR}/freelight.1.gz ${CMAKE_BINARY_DIR}/freelight-probe.1.gz DESTINATION share/man/man1)
+execute_process(COMMAND ${GZIP} -9nf ${CMAKE_BINARY_DIR}/freelight.1)
+install(FILES ${CMAKE_BINARY_DIR}/freelight.1.gz DESTINATION share/man/man1)
 
 set(CPACK_PACKAGE_NAME freelight)
 set(CPACK_PACKAGE_VERSION ${FREELIGHT_VERSION})

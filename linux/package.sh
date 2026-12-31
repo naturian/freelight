@@ -25,7 +25,7 @@ esac
 CXXFLAGS+=" -ffile-prefix-map=$PWD=."; CFLAGS+=" -ffile-prefix-map=$PWD=."
 rm -rf "$build/packages"
 cmake -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DFREELIGHT_PACKAGE=$kind
-cmake --build "$build" -j"$jobs" --target freelight freelight-probe
+cmake --build "$build" -j"$jobs" --target freelight
 (cd "$build" && cpack)
 rm -rf "$build/packages/_CPack_Packages"
 ls -l "$build"/packages/*."$kind"

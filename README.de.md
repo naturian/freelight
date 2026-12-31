@@ -160,9 +160,7 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 ## Wenn etwas nicht klappt
 
 - **Eine Taste reagiert nicht:** *Einstellungen → Tasten* zeigt jede Taste, die ankommt, und was sie tut. Fehlt
-  eine, prüft unter Windows *Hilfe → Diagnose öffnen* jede Taste einzeln. Auf dem Mac und unter Linux steht
-  unter *Hilfe → Protokoll zeigen*, was Freelight vom Spotlight hört. Unter Linux kannst du Freelight auch
-  beenden und im Terminal `freelight-probe` eingeben: Es nennt jede Taste, die du drückst.
+  eine, steht unter *Hilfe → Protokoll zeigen*, was Freelight vom Spotlight hört.
 - **„Suche deinen Spotlight …“:** Eine Taste drücken, um das Gerät zu wecken. Der Empfänger muss
   stecken oder das Gerät in den Bluetooth-Einstellungen gekoppelt sein.
 - **Effekte flackern oder erscheinen doppelt:** Logi Options+, Logitech Presentation oder Limelight
@@ -192,7 +190,7 @@ Freelight stammt von **[naturian](https://github.com/naturian)**. Fragen, Ideen 
 ## Danksagung
 
 - **[raganapa](https://github.com/raganapa) und [Limelight](https://github.com/raganapa/limelight)**:
-  die ursprüngliche App. Effekte, HID++-Grundlage, Diagnose und Setup stammen von dort, und der
+  die ursprüngliche App. Effekte, HID++-Grundlage und Setup stammen von dort, und der
   vollständige Verlauf des Originals ist Teil dieses Repositorys.
 - [spotlight2-linux (foco)](https://github.com/fmesasc/spotlight2-linux) und
   [Projecteur](https://github.com/gbin/Projecteur): Erkenntnisse zu Tasten und Druckstufen.

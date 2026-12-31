@@ -158,10 +158,7 @@ and **Settings → General → Factory settings** brings the defaults back.
 ## Troubleshooting
 
 - **A button does not react:** *Settings → Buttons* shows every button that arrives, and what it does. If one is
-  missing: on Windows *Settings → Help → Open diagnostics* tests every button and can look for a setup
-  that makes the hard press work. On a Mac and on Linux *Settings → Help → Show the log* has what
-  Freelight hears of the remote. On Linux, quit Freelight and type `freelight-probe` in a terminal: it
-  names every button you press.
+  missing, *Settings → Help → Show the log* has what Freelight hears of the remote.
 - **"Looking for your Spotlight…":** press any button to wake the remote. Make sure its receiver
   is plugged in, or that it is paired in the Bluetooth settings of your system.
 - **Effects flicker or appear twice:** Logi Options+, Logitech Presentation or Limelight is still running.
@@ -200,9 +197,8 @@ Plain C++17 without other dependencies: Win32 on Windows, AppKit on a Mac.
   Run `mac/zertifikat.sh` once before: it makes a certificate for this Mac only, and later builds keep
   their permissions. Its key stays in `~/.freelight-signing` and never belongs in a repository.
 
-**Linux:** `cmake -B build && cmake --build build` makes `freelight` and `freelight-probe`, which shows
-whether your remote is found, and `linux/package.sh` a package for the system it runs on. What they need:
-see [linux/README.md](linux/README.md).
+**Linux:** `cmake -B build && cmake --build build` makes `freelight`, and `linux/package.sh`
+a package for the system it runs on. What they need: see [linux/README.md](linux/README.md).
 
 GitHub Actions builds every push and runs the tests on Windows and Linux, and on a Mac for changes to
 the Mac version. Each Linux package is installed, started and removed in five systems. A release
@@ -215,7 +211,6 @@ gets the files for all three systems attached once every test has passed.
 | `test_engine.exe` | What the buttons, effects, timer and alarm do, on a made-up desktop with made-up time |
 | `test_steady.exe` | The stabilizer, with a made-up trembling hand |
 | `ui_preview.exe <folder>` | Drives the settings window and saves pictures of it |
-| `test_diag.exe` | The hard press finder. Writes the real settings file. |
 | `tests/test_mac*.mm` | The Mac version: reports of the remotes, effects, clock, settings window, and what is left after sleep or a crash |
 
 ## How it works
@@ -233,7 +228,6 @@ gets the files for all three systems attached once every test has passed.
 | `src/ui.cpp` | The settings window |
 | `src/demo.cpp` | What it plays for every button, as simple shapes |
 | `src/steady.h` | The stabilizer |
-| `src/diag.cpp` | `Freelight.exe --diagnostics` |
 | `mac/` | The Mac version around the same engine: input, effects, clock, settings window, menu |
 | `linux/`, `qt/` | The Linux version: remotes and input, app and effects |
 
@@ -264,7 +258,7 @@ welcome under [Issues](../../issues).
 ## Credits
 
 - **[raganapa](https://github.com/raganapa) and [Limelight](https://github.com/raganapa/limelight)**:
-  the original app. The effects, the HID++ foundation, the diagnostics and the installer come from
+  the original app. The effects, the HID++ foundation and the installer come from
   there, and its full commit history is part of this repository.
 - [spotlight2-linux (foco)](https://github.com/fmesasc/spotlight2-linux) and
   [Projecteur](https://github.com/gbin/Projecteur): findings about the buttons and the pressure levels.

@@ -242,7 +242,7 @@ void Handle(const uint8_t* q) {
       const uint16_t cid = uint16_t((p[0] << 8) | p[1]);
       if (fn == 2) {
         const uint16_t rm = remaps.count(cid) ? remaps[cid] : 0;
-        return Reply(q, {p[0], p[1], reporting[cid], uint8_t(rm >> 8), uint8_t(rm)});
+        return Reply(q, {p[0], p[1], reporting.count(cid) ? reporting[cid] : uint8_t(0), uint8_t(rm >> 8), uint8_t(rm)});
       }
       if (fn == 3) {
         if (refuseButtons > 0) return --refuseButtons, Error(q, 8);

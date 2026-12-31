@@ -478,7 +478,7 @@ int main(int argc, char** argv) {
     g_events.clear();
   }
 
-  printf("hard press reported as another control (found by the finder)\n");
+  printf("hard press reported as another control (found by versions up to 1.0)\n");
   mock::SetHardAs(0x00FB);
   c.hardCid = 0x00FB;
   p.Configure(c);
@@ -543,23 +543,11 @@ int main(int argc, char** argv) {
   }
   CHECK(played);
 
-  printf("action button + laser remap\n");
+  printf("action button\n");
   c.divertAction = true;
   p.Configure(c);
   Pump(400);
   CHECK(Rep(0x01B0) == 1);
-  c.laserOn = true;
-  c.laserSrc = 0x00D8;
-  c.laserDst = 0x00FC;
-  p.Configure(c);
-  Pump(400);
-  CHECK(Rep(0x00D8) == 0);   // light press handed back to the remote...
-  CHECK(Remap(0x00D8) == 0x00FC);  // ...and remapped to the laser
-  c.laserOn = false;
-  p.Configure(c);
-  Pump(400);
-  CHECK(Remap(0x00D8) == 0x00D8);  // remap undone
-  CHECK(Rep(0x00D8) == (motion ? 0 : 1));  // back to how it was
 
   printf("remote slept and woke up\n");
   mock::ForgetSetup();
@@ -576,17 +564,25 @@ int main(int argc, char** argv) {
   b = Buttons();
   CHECK(b.size() == 2 && b[0] == BTN_HARD && b[1] == 0);
 
-  printf("pause / resume (diagnostics)\n");
+  printf("pause / resume\n");
   p.Pause(true);
   CHECK(p.Paused());
   CHECK(Rep(0x00D8) == 0);
   CHECK(Rep(0x01A8) == 0);
   CHECK(Rep(0x01B0) == 0);
   g_events.clear();
+  // The laser on another button, left on the remote by an earlier version.
+  {
+    std::lock_guard<std::mutex> lk(mock::m);
+    mock::remaps[0x01B0] = 0x00FC;
+  }
   p.Pause(false);
   CHECK(WaitFor(PE_CONNECTED, 6000));
   CHECK(Rep(0x00D8) == (motion ? 0 : 1));
   CHECK(Rep(0x01A8) == 1);
+
+  Pump(400);
+  CHECK(Remap(0x01B0) == 0x01B0 && Rep(0x01B0) == 1);  // taken off, and the button is ours again
 
   printf("shutdown\n");
   p.Stop();

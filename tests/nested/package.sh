@@ -36,14 +36,13 @@ yes "nothing complains" '! grep -i -E "freelight.*(error|warn)|scriptlet|depende
 yes "all files are there" '[ -z "$(check)" ] && files | grep -q "^/usr/lib/udev/rules.d/70-freelight.rules$"'
 yes "everybody may read them, and nobody else changes them" \
   '[ -z "$(files | while read -r f; do [ -e "$f" ] && find "$f" -maxdepth 0 \( ! -perm -a+r -o -perm /022 -o -type d ! -perm -a+x \) ! -type l; done)" ]'
-yes "the programs find their libraries" '! ldd /usr/bin/freelight /usr/bin/freelight-probe | grep "not found"'
+yes "the program finds its libraries" '! ldd /usr/bin/freelight | grep "not found"'
 for way in xcb wayland; do
   plugin=$(find /usr/lib* -path "*qt6/plugins/platforms/libq$way*.so" | head -1)
   yes "Qt can do $way: ${plugin##*/}" '[ -n "$plugin" ] && ! ldd "$plugin" | grep "not found"'
 done
 yes "... and has windows there" 'find /usr/lib* -path "*qt6/plugins/wayland-shell-integration/libxdg-shell.so" | grep -q .'
 yes "no path of the build" '! grep -a -q -E "/root/|/w/src|/__w/" /usr/bin/freelight'
-yes "the probe runs" 'timeout -s INT 3 freelight-probe >"$log" 2>&1; [ -s "$log" ] && ! grep -q "not found" "$log"'
 yes "without a desktop it says so" 'env -u XDG_RUNTIME_DIR freelight 2>&1 | grep -q "needs a desktop"'
 
 echo "--- as a user, on an X server"
