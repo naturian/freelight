@@ -23,8 +23,6 @@ class RemoteLink {
     std::set<uint16_t> divertKeys;  // back / next, short or held, that have an action
     std::set<uint16_t> moveKeys;    // ... of these, held ones that also report motion (PE_MOVE)
     int pointerSpeed = hidpp::kSpeedDefault;  // 0..9
-    bool laserOn = false;
-    uint16_t laserSrc = 0, laserDst = 0;
     bool hapticEnabled = true;
     int hapticLevel = 60;
     int pressure = 2;  // hard press force: 0 lightest, 1 soft, 2 medium, 3 firm
@@ -32,8 +30,8 @@ class RemoteLink {
     bool operator==(const Config& o) const {
       return divertSoft == o.divertSoft && divertHard == o.divertHard &&
              divertAction == o.divertAction && divertTap == o.divertTap &&
-             holdFromMotion == o.holdFromMotion && divertKeys == o.divertKeys && laserOn == o.laserOn && laserSrc == o.laserSrc &&
-             laserDst == o.laserDst && hapticEnabled == o.hapticEnabled &&
+             holdFromMotion == o.holdFromMotion && divertKeys == o.divertKeys &&
+             hapticEnabled == o.hapticEnabled &&
              hapticLevel == o.hapticLevel && pressure == o.pressure && hardCid == o.hardCid &&
              lightFromMotion == o.lightFromMotion && moveKeys == o.moveKeys &&
              pointerSpeed == o.pointerSpeed;

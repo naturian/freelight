@@ -97,10 +97,10 @@ void TestMenu() {
   CHECK(press("Pause effects") == " pause" && Entry(m, "Pause effects")->isChecked());
   press("Start at login");
   CHECK(h.login && Entry(m, "Start at login")->isChecked() && press("Quit") == " quit");
-  h.one = h.ink = h.s.laserKnown = true;
+  h.one = h.ink = true;
   h.notes = {notes::PagingUnseen(), notes::ExtensionOld()};
   t.Fill(&m);
-  CHECK(has("Spotlight 1: Hold") && has("Spotlight 2: Hold lightly") && has("Real laser") && has("Something does not work yet"));
+  CHECK(has("Spotlight 1: Hold") && has("Spotlight 2: Hold lightly") && has("Something does not work yet"));
   CHECK(Entry(m, "Clear drawing")->isEnabled() && press("Clear drawing") == " wiped");
   const int before = int(m.findChildren<QMenu*>().size());
   for (int i = 0; i < 10; ++i) t.Fill(&m);

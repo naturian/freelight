@@ -91,12 +91,6 @@ void FillMenu(NSMenu* m, MacUiHost* h) {
     EffectMenu(m, h, p2 + Tr(L"Press hard", L"Fest drücken"), &s.keys[SPOTLIGHT_2].second);
   }
   if (one) EffectMenu(m, h, p1 + Tr(L"Hold", L"Halten"), &s.keys[SPOTLIGHT_1].light);
-  if (s.laserKnown)
-    Add(m, Tr(L"Real laser", L"Echter Laser"), [h] {
-      Settings& p = h->Prefs();
-      p.physicalLaser = !p.physicalLaser;
-      h->PrefsChanged();
-    }, s.physicalLaser);
 
   Line(m);
   Add(m, Tr(L"Clear drawing", L"Zeichnung löschen"), h->HasInk() ? std::function<void()>([h] { h->ClearInk(); }) : nullptr);

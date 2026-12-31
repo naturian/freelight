@@ -169,16 +169,9 @@ class Engine {
   bool Unfreeze();
   void Freeze(Remote& r, Effect e);
   void MotionEnded();
-  // What holding lightly / pressing hard shows: nothing while the real laser does it.
-  bool RealLaser(const Remote& r, int cid) const {
-    return r.model == SPOTLIGHT_2 && s_.physicalLaser && s_.laserKnown && s_.laserSrcCid == cid;
-  }
-  Effect LightEffect(const Remote& r) const {
-    return RealLaser(r, 0x00D8) ? Effect::None : Showable(r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light);
-  }
-  Effect HardEffect(const Remote& r) const {
-    return RealLaser(r, 0x01A8) ? Effect::None : Showable(s_.keys[r.model].second);
-  }
+  // What holding lightly / pressing hard shows.
+  Effect LightEffect(const Remote& r) const { return Showable(r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light); }
+  Effect HardEffect(const Remote& r) const { return Showable(s_.keys[r.model].second); }
   void CheckBattery(Remote& r);
   void OnClock();
   void UpdateTimerWindow();

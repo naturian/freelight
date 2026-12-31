@@ -258,10 +258,6 @@ void Settings::Load() {
   clockX = GetInt(L"Talk", L"ClockX", d.clockX, p);
   clockY = GetInt(L"Talk", L"ClockY", d.clockY, p);
 
-  physicalLaser = GetInt(L"Laser", L"Enabled", 0, p) != 0;
-  laserKnown = GetInt(L"Laser", L"Found", 0, p) != 0;
-  laserSrcCid = GetInt(L"Laser", L"SourceCid", 0, p);
-  laserDstCid = GetInt(L"Laser", L"TargetCid", 0, p);
   Sanitize();
 }
 
@@ -297,7 +293,6 @@ void Settings::Sanitize() {
   clockY = Clamp(clockY, 0, 1000);
   pointerSpeed = Clamp(pointerSpeed, 0, 9);
   steady = Clamp(steady, 0, 3);
-  if (!laserKnown) physicalLaser = false;
 }
 
 void Settings::Save() const {
@@ -351,10 +346,7 @@ void Settings::Save() const {
   PutInt(L"Talk", L"ClockX", clockX, p);
   PutInt(L"Talk", L"ClockY", clockY, p);
 
-  PutInt(L"Laser", L"Enabled", physicalLaser, p);
-  PutInt(L"Laser", L"Found", laserKnown, p);
-  PutInt(L"Laser", L"SourceCid", laserSrcCid, p);
-  PutInt(L"Laser", L"TargetCid", laserDstCid, p);
+  WritePrivateProfileStringW(L"Laser", nullptr, nullptr, p.c_str());  // of versions up to 1.0
 }
 
 #ifdef _WIN32

@@ -757,7 +757,9 @@ static void Trembling(MacOverlay& o) {
     CHECK(end <= 1 && off(g_at.x) <= 1 && layers()[2].position.x > there);
     if (level == 0) CHECK(behind <= 15 * scale + 1);
 
+    // First let the dot get there: a frame right after the one before takes it only part of the way, and the line would begin beyond the hand.
     g_at = NSMakePoint(x, y);
+    run(0.2);
     o.SetEffect(Effect::Draw);
     run(0.05);
     for (int i = 0; i < 6; ++i) g_at.x += i < 5 ? 10 : 40, run(0.012);

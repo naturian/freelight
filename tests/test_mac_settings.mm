@@ -168,7 +168,7 @@ static void AllControls() {
   host = FakeHost();
   host.s.alarmAt = 600;
   const std::map<std::string, std::string> all = Ini();
-  CHECK(all.size() > 80);
+  CHECK(all.size() > 75);
   auto page = [&] {
     std::vector<std::string> ids;
     Walk(Page(), [&](NSView* v) {
@@ -247,7 +247,6 @@ static void AllControls() {
     if (!by.count(e.first)) left.insert(e.first);
   std::set<std::string> known = {
       "Buttons/HardPressCid", "Buttons/LightPressFromMotion",                           // not on Windows either
-      "Laser/Enabled", "Laser/Found", "Laser/SourceCid", "Laser/TargetCid",             // the laser finder of the diagnostics
       "Behaviour/Welcomed", "Talk/ClockX", "Talk/ClockY",                               // the first start; dragging the clock
       "Spotlight1/HardPress", "Spotlight1/Action", "Spotlight1/ActionDouble"};          // it has no such buttons
   for (const auto& e : all)  // the own keys: only a key press sets them, see OwnKey
@@ -1096,7 +1095,6 @@ static void Menu() {
   host.ink = host.again = true;
   host.allowed[0] = host.allowed[1] = false;
   host.message = L"Eine Meldung\nDie Lupe braucht das. Was zu erlauben ist, steht im Menü von Freelight oben am Bildschirm.";
-  host.s.laserKnown = true;
   FillMenu(m, &host);
   CHECK(m.size.width < 500 && Item(m, @"Die Lupe braucht das.") && !Item(m, @"Die Lupe braucht das.").enabled);
   CHECK([m.itemArray[1].title isEqual:@"Eine Meldung"] && Item(m, @"Timer stoppen (Noch 12:34)") && Item(m, @"Durchatmen").state &&
@@ -1105,9 +1103,8 @@ static void Menu() {
     for (NSMenuItem* i in m.itemArray)
       printf("%s %s%s %s\n", i.state ? "x" : i.enabled ? " " : "-", i.separatorItem ? "--------" : i.title.UTF8String, i.submenu ? "  >" : "", i.keyEquivalent.UTF8String);
   Choose(Item(m, @"Zeichnung löschen"));
-  Choose(Item(m, @"Echter Laser"));
   Choose(Item(m, @"Freelight neu starten"));
-  CHECK(host.cleared == 1 && host.s.physicalLaser && host.restarts == 1);
+  CHECK(host.cleared == 1 && host.restarts == 1);
   Choose(Item(m, Allow(MacPermission::InputMonitoring)));
   CHECK(host.opened == 0);
   Choose(Item(m, Allow(MacPermission::Accessibility)));

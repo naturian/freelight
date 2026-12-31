@@ -67,13 +67,8 @@ Effect Shown(const What& w, const Settings& s) {
   return w.action == KeyAction::NextEffect ? AfterThat(light) : HoldEffect(w.action);
 }
 
-// The remote's own laser instead: always while action is held, elsewhere if the laser finder has put it there.
-bool RealLaser(const What& w, const Settings& s) {
-  if (w.press == kLaserHold) return true;
-  if (w.model != SPOTLIGHT_2 || !s.physicalLaser || !s.laserKnown) return false;
-  if (w.press == kHard) return s.laserSrcCid == 0x01A8;
-  return s.laserSrcCid == 0x00D8 && (w.press == kLight || Shown(w, s) != Effect::None);
-}
+// The remote's own laser instead: while action is held.
+bool RealLaser(const What& w) { return w.press == kLaserHold; }
 
 // ---------------------------------------------------------------- when
 struct Beat {
@@ -118,7 +113,7 @@ Plan MakePlan(const What& w, const Settings& s) {
     p.to = from + len;
   };
   if (w.press >= G_COUNT) {
-    const bool nothing = !RealLaser(w, s) && w.effect == Effect::None;
+    const bool nothing = !RealLaser(w) && w.effect == Effect::None;
     if (w.press == kHard) p.beats.push_back({kLead - 150, kLead, BTN_SOFT});  // on the way down
     held(kLead, nothing ? 1300 : 3700, button, 120);
     p.length = p.to + 700;
@@ -478,7 +473,7 @@ Frame Draw(const What& w, const Settings& s, double ms, bool still) {
   const float letGo = p.to < 0 ? 0 : 1 - Ease(Ramp(ms, p.to, 350));  // the hand goes back to where it was
   const Effect effect = Shown(w, s);
   const KeyAction a = w.press < G_COUNT ? Does(w, s) : KeyAction::Nothing;
-  const bool laser = RealLaser(w, s);
+  const bool laser = RealLaser(w);
   auto buzz = [&](double at) {
     if (ms >= at && ms < at + 170) f.buzz = 1;
   };
@@ -867,7 +862,7 @@ std::wstring Title(const What& w) {
 std::wstring Says(const What& w, const Settings& s) {
   const wchar_t* nothing = Tr(L"Nothing happens here.", L"Hier passiert nichts.");
   if (!w) return L"";
-  if (RealLaser(w, s))
+  if (RealLaser(w))
     return Tr(L"The remote's real laser. Never point it at eyes.", L"Der echte Laser im Spotlight. Nie auf Augen richten.");
   if (w.press >= G_COUNT) {
     switch (w.effect) {

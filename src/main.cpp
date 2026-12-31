@@ -10,7 +10,6 @@
 #include <map>
 
 #include "cursor.h"
-#include "diag.h"
 #include "engine.h"
 #include "platform_win.h"
 #include "presenter.h"
@@ -32,7 +31,6 @@ namespace {
 enum : UINT_PTR {
   TIMER_OTHER_APPS = 3,
   TIMER_RESCAN = 4,
-  TIMER_DIAG = 6,
   TIMER_DEMO = 8,
 };
 
@@ -41,13 +39,11 @@ enum : UINT {
   ID_SOFT_BASE = 200,  // + Effect
   ID_HARD_BASE = 300,  // + Effect
   ID_SOFT1_BASE = 500,  // the same for the Spotlight 1
-  ID_REAL_LASER = 400,
-  ID_CLEAR_INK,
+  ID_CLEAR_INK = 400,
   ID_TIMER,
   ID_BREATHE,
   ID_PAUSE,
   ID_SETTINGS,
-  ID_DIAGNOSTICS,
   ID_AUTOSTART,
   ID_QUIT,
 };
@@ -90,7 +86,7 @@ class App : public UiHost, public WinPlatform {
   int StatusLevel() override { return engine_.StatusLevel(); }
   void TryEffect(Effect e) override;
   void Preview(Effect e) override { engine_.Preview(e); }
-  void OpenDiagnostics() override;
+  void OpenLogFolder() override;
   bool HasActionButton(Model m) override { return engine_.HasActionButton(m); }
   bool HasPointerSpeed() override { return engine_.HasPointerSpeed(); }
   bool HasPressure(Model m) override { return engine_.HasPressure(m); }
@@ -134,7 +130,6 @@ class App : public UiHost, public WinPlatform {
   Settings& s_ = engine_.Prefs();
   const wchar_t* otherApp_ = nullptr;
   bool otherAppWarned_ = false;
-  HANDLE diagProcess_ = nullptr;
   Effect demo_ = Effect::None;
   std::map<HANDLE, Source> rawKinds_;
 };
@@ -308,19 +303,18 @@ void App::TryEffect(Effect e) {
   engine_.Latch(e);
 }
 
-void App::OpenDiagnostics() {
-  if (diagProcess_) return;
-  wchar_t exe[MAX_PATH];
-  GetModuleFileNameW(nullptr, exe, MAX_PATH);
-  std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --diagnostics";
-  STARTUPINFOW si{sizeof si};
-  PROCESS_INFORMATION pi{};
-  if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr,
-                     nullptr, &si, &pi)) {
-    CloseHandle(pi.hThread);
-    diagProcess_ = pi.hProcess;
-    SetTimer(hwnd_, TIMER_DIAG, 1000, nullptr);
+void App::OpenLogFolder() {
+  std::wstring file = AppDataDir(false) + L"\\freelight.log";
+  // The app from the Microsoft Store has its files elsewhere than it thinks: ask where this one really is.
+  const HANDLE f = CreateFileW(file.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                               OPEN_EXISTING, 0, nullptr);
+  if (f != INVALID_HANDLE_VALUE) {
+    wchar_t real[1024];
+    const DWORD n = GetFinalPathNameByHandleW(f, real, 1024, 0);
+    CloseHandle(f);
+    if (n > 4 && n < 1024 && wcsncmp(real, L"\\\\?\\", 4) == 0 && wcsncmp(real + 4, L"UNC\\", 4) != 0) file = real + 4;
   }
+  ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + file + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
 }
 
 void App::SetAutostartPref(bool on) {
@@ -415,9 +409,6 @@ void App::ShowMenu() {
   if (one)
     AppendMenuW(m, MF_POPUP, UINT_PTR(effectMenu(ID_SOFT1_BASE, s_.keys[SPOTLIGHT_1].light)),
                 (p1 + Tr(L"Hold", L"Halten")).c_str());
-  if (s_.laserKnown)
-    AppendMenuW(m, MF_STRING | (s_.physicalLaser ? MF_CHECKED : 0), ID_REAL_LASER,
-                Tr(L"Real laser", L"Echter Laser"));
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING | (overlay_.HasInk() ? 0 : MF_GRAYED), ID_CLEAR_INK,
               Tr(L"Clear drawing", L"Zeichnung löschen"));
@@ -430,7 +421,6 @@ void App::ShowMenu() {
               Tr(L"Pause effects", L"Effekte pausieren"));
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING | MF_DEFAULT, ID_SETTINGS, Tr(L"Settings…", L"Einstellungen …"));
-  AppendMenuW(m, MF_STRING, ID_DIAGNOSTICS, Tr(L"Diagnostics…", L"Diagnose …"));
   AppendMenuW(m, MF_STRING | (Autostart() ? MF_CHECKED : 0), ID_AUTOSTART,
               Tr(L"Start with Windows", L"Mit Windows starten"));
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -459,12 +449,6 @@ void App::OnCommand(UINT id) {
       return;
     }
   switch (id) {
-    case ID_REAL_LASER:
-      if (s_.laserKnown) {
-        s_.physicalLaser = !s_.physicalLaser;
-        PrefsChanged();
-      }
-      break;
     case ID_CLEAR_INK:
       overlay_.ClearInk();
       break;
@@ -479,9 +463,6 @@ void App::OnCommand(UINT id) {
       break;
     case ID_SETTINGS:
       ShowSettingsWindow(inst_, this);
-      break;
-    case ID_DIAGNOSTICS:
-      OpenDiagnostics();
       break;
     case ID_AUTOSTART:
       SetAutostartPref(!Autostart());
@@ -549,42 +530,12 @@ LRESULT App::Handle(UINT msg, WPARAM w, LPARAM l) {
           KillTimer(hwnd_, TIMER_RESCAN);
           for (Presenter& p : p_) p.Rescan();
           break;
-        case TIMER_DIAG:
-          if (!diagProcess_ || WaitForSingleObject(diagProcess_, 0) == WAIT_OBJECT_0) {
-            KillTimer(hwnd_, TIMER_DIAG);
-            if (diagProcess_) CloseHandle(diagProcess_);
-            diagProcess_ = nullptr;
-            for (Presenter& p : p_)
-              if (p.Paused()) p.Pause(false);
-            s_.Load();
-            engine_.ApplySettings();
-          }
-          break;
         default:
           engine_.OnTimer(TimerId(w));
           break;
       }
       return 0;
 
-    case WM_APP_PAUSE_DEVICE: {
-      // The diagnostics tool wants the remote. wParam = its process id.
-      for (Presenter& p : p_) p.Pause(true, false);  // both at once, then wait
-      for (Presenter& p : p_) p.WaitPaused();
-      if (!diagProcess_ && w) {
-        diagProcess_ = OpenProcess(SYNCHRONIZE, FALSE, DWORD(w));
-        SetTimer(hwnd_, TIMER_DIAG, 1000, nullptr);
-      }
-      UpdateTray();
-      return 1;
-    }
-    case WM_APP_RESUME_DEVICE:
-      for (Presenter& p : p_) p.Pause(false);
-      UpdateTray();
-      return 1;
-    case WM_APP_RELOAD_SETTINGS:
-      s_.Load();
-      engine_.ApplySettings();
-      return 1;
     case WM_APP_SHOW_SETTINGS:
       ShowSettingsWindow(inst_, this);
       return 0;
@@ -647,7 +598,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
   auto has = [&](const wchar_t* flag) { return cmd.find(flag) != std::wstring::npos; };
 
   if (!has(L"--quit")) AdoptLimelightSettings();
-  if (has(L"--diagnostics")) return RunDiagnostics();
   if (has(L"--quit")) return QuitRunningInstance();
 
   LogInit();

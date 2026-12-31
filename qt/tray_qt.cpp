@@ -71,12 +71,6 @@ std::vector<Item> Items(QtUiHost* h) {
     m.push_back(EffectMenu(h, p2 + Tr(L"Press hard", L"Fest drücken"), &s.keys[SPOTLIGHT_2].second));
   }
   if (one) m.push_back(EffectMenu(h, p1 + Tr(L"Hold", L"Halten"), &s.keys[SPOTLIGHT_1].light));
-  if (s.laserKnown)
-    m.push_back({Tr(L"Real laser", L"Echter Laser"), [h] {
-      Settings& p = h->Prefs();
-      p.physicalLaser = !p.physicalLaser;
-      h->PrefsChanged();
-    }, s.physicalLaser});
 
   m.push_back({});
   m.push_back({Tr(L"Clear drawing", L"Zeichnung löschen"), h->HasInk() ? std::function<void()>([h] { h->ClearInk(); }) : nullptr});

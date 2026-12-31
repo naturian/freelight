@@ -606,9 +606,9 @@ void Build() {
     plain(W::CardEnd);
     plain(W::CardBegin);
     buttons(Tr(L"A button does not react?", L"Eine Taste reagiert nicht?"),
-            Tr(L"The diagnostics pauses Freelight while it is open",
-               L"Die Diagnose pausiert Freelight, solange sie offen ist"),
-            {Tr(L"Open diagnostics", L"Diagnose öffnen")}, [h](int) { h->OpenDiagnostics(); });
+            Tr(L"The log says what Freelight hears of the remote. Nothing you type is in it.",
+               L"Im Protokoll steht, was Freelight vom Spotlight hört. Was du tippst, steht nicht darin."),
+            {Tr(L"Show the log", L"Protokoll zeigen")}, [h](int) { h->OpenLogFolder(); });
     plain(W::CardEnd);
     plain(W::Section, Tr(L"About Freelight", L"Über Freelight"));
     plain(W::CardBegin);

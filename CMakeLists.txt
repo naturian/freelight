@@ -25,12 +25,6 @@ endif()
 add_library(freelight_core STATIC ${CORE} src/hid_desc.cpp src/report.cpp src/rules.cpp src/slide_watch.cpp ${HID})
 target_link_libraries(freelight_core PUBLIC Threads::Threads)
 
-add_executable(freelight-probe linux/probe.cpp)
-target_link_libraries(freelight-probe freelight_core)
-if(NOT APPLE AND NOT FREELIGHT_PACKAGE)  # alone it has to run anywhere
-  target_link_options(freelight-probe PRIVATE -static-libstdc++ -static-libgcc)
-endif()
-install(TARGETS freelight-probe DESTINATION bin)
 if(NOT APPLE)
   install(FILES linux/70-freelight.rules DESTINATION lib/udev/rules.d)
 endif()

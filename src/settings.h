@@ -57,7 +57,7 @@ struct Settings {
   // What the highlight button does.
   KeyPrefs keys[MODEL_COUNT];
   int pressure = 2;         // hard press force: 0 lightest, 1 soft, 2 medium, 3 firm
-  int hardCid = 0;          // control the hard press arrives as, if not 0x01A8 (finder)
+  int hardCid = 0;          // control the hard press arrives as, if not 0x01A8 (found by versions up to 1.0)
   // Leave the light press to the remote and see it as pointer motion (needed for the hard
   // press on the Spotlight 2). 0 = take it over with HID++ like older versions did.
   bool lightFromMotion = true;
@@ -95,12 +95,6 @@ struct Settings {
   int alarmAt = -1;         // vibrate at this time of day once (minutes since midnight), -1 = off
   int clockX = 0, clockY = 15;  // where that is, see TimerWindow::Place
   int ownScreen = 1;        // with two screens, on the one without the show: 0 nothing, 1 timer, 2 clock
-
-  // Real laser (found by the laser finder in diagnostics).
-  bool physicalLaser = false;
-  int laserSrcCid = 0;      // control that should fire the laser
-  int laserDstCid = 0;      // laser function it is remapped to (0 = native, no remap)
-  bool laserKnown = false;  // laser finder succeeded
 
   bool paused = false;
   bool welcomed = false;    // first-run welcome shown

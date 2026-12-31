@@ -211,7 +211,7 @@ static void AllControls() {
   host.s.alarmAt = 600;
   RefreshSettingsWindow();
   const std::map<std::string, std::string> all = Ini();
-  CHECK(all.size() > 80);
+  CHECK(all.size() > 75);
   auto page = [&] {
     QStringList ids;
     for (QWidget* w : Page()->findChildren<QWidget*>())
@@ -290,7 +290,6 @@ static void AllControls() {
     if (!by.count(e.first)) left.insert(e.first);
   std::set<std::string> known = {
       "Buttons/HardPressCid", "Buttons/LightPressFromMotion",                           // not on Windows either
-      "Laser/Enabled", "Laser/Found", "Laser/SourceCid", "Laser/TargetCid",             // the laser finder of the diagnostics
       "Behaviour/Welcomed", "Talk/ClockX", "Talk/ClockY",                               // the first start; dragging the clock
       "Spotlight1/HardPress", "Spotlight1/Action", "Spotlight1/ActionDouble"};          // it has no such buttons
   for (const auto& e : all)  // the own keys: only a key press sets them, see OwnKey

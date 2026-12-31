@@ -51,7 +51,7 @@ Section "Freelight" SecMain
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\Freelight.lnk" "$INSTDIR\Freelight.exe"
-  CreateShortcut "$SMPROGRAMS\Freelight diagnostics.lnk" "$INSTDIR\Freelight.exe" "--diagnostics" "$INSTDIR\Freelight.exe" 0
+  Delete "$SMPROGRAMS\Freelight diagnostics.lnk"  ; of versions up to 1.0
 
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "Freelight"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"

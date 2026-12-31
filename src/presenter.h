@@ -37,7 +37,7 @@ class Presenter : public RemoteLink {
   void Reconfigure() override;
   // The remote is being used (the app saw it move the pointer): check its setup now.
   void Activity() override;
-  // Release the device so another program (the diagnostics tool) can use it.
+  // Release the device so that another program can use it.
   void Pause(bool pause, bool wait = true);
   void WaitPaused();
   void LetGo(LPARAM bits);  // these buttons can no longer report their release
@@ -63,6 +63,7 @@ class Presenter : public RemoteLink {
   bool TryConnect();
   void Adopt(std::unique_ptr<hidpp::Device> d, const std::string& name);
   void Disconnect();
+  void UndoLaserRemap();
   void ApplyConfig(bool deviceForgot);
   void RestoreDevice();
   void QuickCheck();
@@ -112,8 +113,6 @@ class Presenter : public RemoteLink {
   bool speedSent_ = false;     // put it back when we let go of the remote
   void SetBattery(uint8_t level, uint8_t status);
   std::set<uint16_t> unsupported_;  // controls the remote said it does not have
-  bool laserApplied_ = false;
-  uint16_t laserAppliedSrc_ = 0;
   double lastAttempt_ = -1e9, lastBattery_ = 0, lastReconfigure_ = 0;
   double retryAt_ = 0, nextCheck_ = 0;
   int retryRounds_ = 0;
@@ -140,7 +139,7 @@ class Presenter : public RemoteLink {
       idxWireless_{0}, idxForce_{0}, idxVibrate_{0}, idxSpeed_{0};
   std::atomic<bool> viaReceiver_{false}, unifiedBattery_{true};
   std::atomic<LPARAM> buttons_{0};
-  std::atomic<uint16_t> hardCid_{0};  // extra control that means "hard press" (finder)
+  std::atomic<uint16_t> hardCid_{0};  // extra control that means "hard press" (Config::hardCid)
   std::atomic<int> otherMessages_{0};
 
   // status

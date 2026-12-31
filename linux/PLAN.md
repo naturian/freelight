@@ -177,7 +177,7 @@ keyboards, because then every program of the user could read passwords.
   Qt drops them silently.
 - **Settings:** an ordinary Qt window with the pages, names, limits and texts of `src/options.h`, laid out like
   `mac/settings_mac.mm`, German and English, light and dark. It opens at the first start and when asked for, never by itself during
-  a show. No diagnostics, as on the Mac.
+  a show.
 - **Start at login:** `~/.config/autostart/freelight.desktop`. **Settings file and log:** as now, `~/.config` and `~/.local/state`.
 - **Who else wants the remote:** Solaar, Projecteur, logiops. Say so, as for Logitech Options.
 
@@ -318,7 +318,7 @@ our own effects stay out of it, its colours); the pen with fast strokes; the clo
 settings window over a full-screen show; starting at login; sleep;
 the new start after a hang; VoiceOver; macOS 12 to 26.
 
-**Not built:** the installer, and the diagnostics of the Windows app.
+**Not built:** the installer.
 
 **Limits:**
 

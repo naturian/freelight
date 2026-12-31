@@ -5,7 +5,7 @@ paging, spotlight, laser dot, magnifier, pen, pointer speed, settings window. No
 ([how to try that from a USB stick](ERSTER-TEST.md), in German). Everything else ran with a played remote in desktops without a screen, see [PLAN.md](PLAN.md).
 
 How to install the package: [README.md](../README.md#install-on-linux). The app, `freelight`, has everything the others have: paging, clicking and starting a show,
-all effects, message, timer with its clock, tray and settings. `freelight-probe` shows whether the remotes are found and what their buttons send.
+all effects, message, timer with its clock, tray and settings.
 
 | Desktop | What works | Seen in |
 |---|---|---|
@@ -57,11 +57,10 @@ get their own shortcuts (table in `keys_linux.cpp`), if the desktop tells which 
 sudo apt install cmake g++ pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb-xinput-dev libwayland-dev
 sudo apt install qt6-base-dev qt6-wayland libx11-xcb-dev libxcb-present-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev
 cmake -B build && cmake --build build -j
-build/freelight-probe
 build/freelight
 ```
 
-`freelight-probe`: press the buttons of the remote; `Ctrl+C` ends it and gives all buttons back to the remote. `freelight` stays in the
+`freelight` stays in the
 tray; started again it shows its settings, `freelight --quit` ends it. Without the second line of packages only the parts below
 the app are built. The log is `~/.local/state/freelight/freelight.log`.
 

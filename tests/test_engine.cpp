@@ -1153,7 +1153,7 @@ void Receiver() {
   d.Wait(20000);
   d.Key(Source::Spotlight2, VK_RIGHT);
   d.Motion(Source::SharedReceiver, 1);
-  d.Is("not while the diagnostics window has the remote", "r", "");
+  d.Is("not while the remote is let go of", "r", "");
 }
 
 void Status() {
@@ -1180,7 +1180,7 @@ void Status() {
   d.Is("the other one is gone, too", "u", "status");
   is("no remote", "0 Looking for your Spotlight… press a button on it");
   d.two.paused = true;
-  is("the diagnostics window has it", "0 Paused: diagnostics window is open");
+  is("let go of, as during sleep", "0 Paused");
   d.two.paused = false;
   d.two.connected = d.one.connected = true;
   d.Event(S2, PE_CONNECTED, 2);
