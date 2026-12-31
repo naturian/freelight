@@ -158,6 +158,21 @@ struct MacOverlay::Impl {
   bool ticking = false;
   double lastTick = 0;
 
+  // The same once more, small, on the slide in the presenter view: the layers are as large as the show, what they are in shrinks them.
+  struct Copy {
+    CALayer* root = [CALayer layer];
+    DimLayers dim;
+    InkLayers ink;
+    LensLayer lens;
+    DotLayer dot;
+    int on = -1;  // the screen it is on, or -1
+    bool shown = false;
+  } copy;
+  SlideWatch slides;
+  std::function<void(std::vector<WindowBox>*, std::vector<DisplayBox>*)> lookAround;
+  double lookedAt = -1e9;
+  bool looksLater = false;
+
   int frames = 0;  // for the log, one line per use
   double firstFrame = 0, lastFrame = 0, worstGap = 0;
 
@@ -166,6 +181,11 @@ struct MacOverlay::Impl {
     lens.Root().zPosition = 1;
     dot.Root().zPosition = 2;
     toast.Root().zPosition = 3;
+    copy.root.anchorPoint = CGPointZero;
+    copy.root.masksToBounds = YES;
+    copy.root.zPosition = 2.5;
+    for (CALayer* l : {copy.dim.Root(), copy.ink.Root(), copy.lens.Root(), copy.dot.Root()}) [copy.root addSublayer:l];
+    copy.dim.Shrunk(), copy.lens.Shrunk(), copy.dot.Shrunk();
   }
   ~Impl() {
     StopTicking();
@@ -180,6 +200,9 @@ struct MacOverlay::Impl {
       [s->win orderOut:nil];
       [s->win close];
     }
+    [copy.root removeFromSuperlayer];
+    copy.on = -1, copy.shown = false;
+    slides.Reset();
     screens.clear();
     boxes.clear();
     ticksOn = -1;
@@ -311,6 +334,8 @@ struct MacOverlay::Impl {
       dot.Set(pen, boxes[size_t(at)], look);
       dot.MoveTo(p.x, p.y);
     }
+    LookAround(effect != Effect::None ? at : -1, now);
+    PlaceCopy();
     lens.SetOpacity(Smooth01(fades.Lens()));
     dot.SetOpacity(Smooth01(fades.Dot()));
     toast.SetOpacity(Smooth01(fades.Toast()));
@@ -325,11 +350,12 @@ struct MacOverlay::Impl {
       s.ink.Show();
       s.ink.SetOpacity(Smooth01(fades.Ink()));
 
-      const bool show = fades.Shown(i);
+      const bool show = fades.Shown(i) || (int(i) == copy.on && copy.shown);
       if (show && !s.shown) [s.win orderFrontRegardless];  // does not activate the app
       if (!show && s.shown) [s.win orderOut:nil];
       s.shown = show;
     }
+    if (copy.on >= 0 && copy.shown) DrawCopy(at, p);
     if (!fades.HasInk()) ClearTiles();
     if (effect != Effect::Magnifier && fades.Lens() <= 0.f) ForgetPicture();
     if (!any) {
@@ -337,7 +363,110 @@ struct MacOverlay::Impl {
         Log("overlay: %d frames in %.0f ms (avg %.1f ms/frame, worst gap %.1f ms)", frames, now - firstFrame,
             (now - firstFrame) / (frames - 1), worstGap);
       StopTicking();
+      if (fades.HasInk() && copy.on >= 0) LookLater();
     }
+  }
+
+  // ---- the copy in the presenter view
+  // at: the screen with an effect, or -1: then the ink stays where it was.
+  void LookAround(int at, double now) {
+    if (!lookAround || boxes.size() < 2) return;
+    if (at < 0) at = slides.Show();
+    if (at < 0 || (now - lookedAt < 250 && at == slides.Show())) return;
+    lookedAt = now;
+    std::vector<WindowBox> windows;
+    std::vector<DisplayBox> displays;
+    lookAround(&windows, &displays);
+    if (displays.size() != boxes.size()) return;  // they are just changing
+    slides.Update(windows, displays, at);
+    if (!slides.Wants(now) || !MayRecord()) return;
+    // Pictures of both screens, without anything of ours. Then the search, beside everything else.
+    const int number = slides.Began(), view = slides.Screen();
+    const DisplayBox& d = displays[size_t(view)];
+    const SlideRect& w = slides.Window();
+    const double x0 = std::max(w.x, d.x), y0 = std::max(w.y, d.y), x1 = std::min(w.x + w.w, d.x + d.w), y1 = std::min(w.y + w.h, d.y + d.h);
+    const SlideRect seen{(x0 - d.x) / d.w, (y0 - d.y) / d.h, (x1 - x0) / d.w, (y1 - y0) / d.h};
+    // What is found is told in fractions of the whole window, which may hang over the edge.
+    const SlideRect in{(x0 - w.x) / w.w, (y0 - w.y) / w.h, (x1 - x0) / w.w, (y1 - y0) / w.h};
+    SlideFound before = slides.Found();
+    before.slide = {(before.slide.x - in.x) / in.w, (before.slide.y - in.y) / in.h, before.slide.w / in.w, before.slide.h / in.h};
+    const int wide = int(std::lround(x1 - x0));
+    const std::weak_ptr<int> still = alive;
+    screenpicture::Order show = OrderFor(at), presenter = OrderFor(view);
+    show.ink.clear(), presenter.ink.clear();
+    const double start = NowMs();
+    void (^failed)(void) = ^{
+      if (!still.expired()) slides.Failed(number, NowMs());
+    };
+    screenpicture::Take(show, ^(id a) {
+      if (still.expired()) return;
+      if (!a) return failed();
+      screenpicture::Take(presenter, ^(id b) {
+        if (still.expired()) return;
+        if (!b) return failed();
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+          SlideFound f = LookForSlide(screenpicture::Brightness(b, seen, wide), screenpicture::Brightness(a, {0, 0, 1, 1}, 1920), before);
+          f.slide = {in.x + f.slide.x * in.w, in.y + f.slide.y * in.h, f.slide.w * in.w, f.slide.h * in.h};
+          dispatch_async(dispatch_get_main_queue(), ^{
+            if (still.expired()) return;
+            const bool first = f.ok && !slides.Found().ok;
+            slides.Came(number, f, NowMs());
+            if (first) Log("presenter view: the slide was found after %.0f ms", NowMs() - start);
+            if (first && fades.HasInk()) Wake();
+          });
+        });
+      });
+    });
+  }
+
+  // While ink stays there are no frames. But the presenter view may move, or something may be laid on it.
+  void LookLater() {
+    if (std::exchange(looksLater, true)) return;
+    const std::weak_ptr<int> still = alive;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if (still.expired()) return;
+      looksLater = false;
+      if (!ticking && fades.HasInk()) Wake();
+    });
+  }
+
+  void PlaceCopy() {
+    SlideRect slide, show;
+    const int from = slides.Show(), on = slides.Screen();
+    if (!slides.Where(&slide, &show) || size_t(from) >= boxes.size() || size_t(on) >= boxes.size() || !fades.Shown(size_t(from))) {
+      if (copy.shown) copy.root.hidden = YES;
+      copy.shown = false;
+      if (copy.on >= 0 && !slides.Where(&slide, &show) && !fades.HasInk()) copy.on = -1;
+      return;
+    }
+    // The list of windows counts from the top of the main screen downwards, the layers from the bottom.
+    const double top = boxes[0].h;
+    const ScreenBox &f = boxes[size_t(from)], &v = boxes[size_t(on)];
+    const double k = slide.w / show.w;
+    copy.root.bounds = CGRectMake(show.x - f.x, top - (show.y + show.h) - f.y, show.w, show.h);
+    copy.root.affineTransform = CGAffineTransformMakeScale(k, slide.h / show.h);
+    copy.root.position = CGPointMake(slide.x - v.x, top - (slide.y + slide.h) - v.y);
+    CALayer* to = screens[size_t(on)]->win.contentView.layer;
+    if (copy.root.superlayer != to) [to addSublayer:copy.root];
+    copy.on = on;
+    copy.root.hidden = NO;
+    copy.shown = true;
+  }
+
+  void DrawCopy(int at, Hand::Point p) {
+    const int from = slides.Show();
+    const ScreenBox& b = boxes[size_t(from)];
+    copy.dim.Set(b, look);
+    if (at == from) {
+      if (fades.Dim(size_t(from)) > 0.f) copy.dim.SetShape(rect), copy.dim.MoveTo(p.x, p.y);
+      if (fades.LensOn() == from && effect == Effect::Magnifier) copy.lens.Set(b, look), copy.lens.SetPicture(picture), copy.lens.MoveTo(p.x, p.y);
+      if (fades.DotOn() == from && (effect == Effect::Laser || effect == Effect::Draw)) copy.dot.Set(pen, b, look), copy.dot.MoveTo(p.x, p.y);
+    }
+    copy.dim.SetOpacity(Smooth01(fades.Dim(size_t(from))));
+    copy.lens.SetOpacity(fades.LensOn() == from ? Smooth01(fades.Lens()) : 0.f);
+    copy.dot.SetOpacity(fades.DotOn() == from ? Smooth01(fades.Dot()) : 0.f);
+    copy.ink.Same(screens[size_t(from)]->ink);
+    copy.ink.SetOpacity(Smooth01(fades.Ink()));
   }
 
   int Here() const {
@@ -392,6 +521,7 @@ struct MacOverlay::Impl {
 
   void ClearTiles() {
     for (auto& s : screens) s->ink.Clear();
+    copy.ink.Clear();
   }
 
   // ---- the picture for the magnifier
@@ -459,6 +589,7 @@ struct MacOverlay::Impl {
     wish.Forget();
     picture = nil;
     lens.SetPicture(nil);
+    copy.lens.SetPicture(nil);
   }
 
   void SayMissing() {
@@ -483,6 +614,8 @@ bool MacOverlay::Start() {
   i->hidePointer = [this](bool hide) {
     if (hidePointer) hidePointer(hide);
   };
+  if (lookAround)
+    i->lookAround = [this](std::vector<WindowBox>* w, std::vector<DisplayBox>* d) { lookAround(w, d); };
   i->ticker = [[FLTicker alloc] initWithBlock:^{
     i->Tick();  // stopped before i goes away
   }];
@@ -528,6 +661,14 @@ void MacOverlay::SetEffect(Effect e) {
   impl_->effect = e;
   if (e == Effect::Magnifier && !(impl_->mayRecord = MayRecord())) impl_->SayMissing();
   impl_->Wake();
+}
+
+bool MacOverlay::InShow(double* x, double* y) const {
+  SlideRect slide, show;
+  if (!impl_ || !impl_->slides.Where(&slide, &show) || !slide.Has(*x, *y)) return false;
+  *x = show.x + (*x - slide.x) / slide.w * show.w;
+  *y = show.y + (*y - slide.y) / slide.h * show.h;
+  return true;
 }
 
 void MacOverlay::ClearInk() {

@@ -305,4 +305,27 @@ id Compose(id surface, const std::vector<InkPiece>& ink) {
   IOSurfaceUnlock(from, kIOSurfaceLockReadOnly, nullptr);
   return made;
 }
+
+slide::Gray Brightness(id surface, const SlideRect& part, int wide) {
+  IOSurfaceRef from = (__bridge IOSurfaceRef)surface;
+  if (!from || IOSurfaceLock(from, kIOSurfaceLockReadOnly, nullptr) != kIOReturnSuccess) return {};
+  const int w = int(IOSurfaceGetWidth(from)), h = int(IOSurfaceGetHeight(from));
+  const size_t row = IOSurfaceGetBytesPerRow(from);
+  const auto* px = static_cast<const uint8_t*>(IOSurfaceGetBaseAddress(from));
+  const int x0 = Clamp(int(std::lround(part.x * w)), 0, w), x1 = Clamp(int(std::lround((part.x + part.w) * w)), x0, w);
+  const int y0 = Clamp(int(std::lround(part.y * h)), 0, h), y1 = Clamp(int(std::lround((part.y + part.h) * h)), y0, h);
+  const int every = std::max(1, (x1 - x0 + wide - 1) / std::max(wide, 1));  // the mean of so many by so many
+  slide::Gray g((x1 - x0) / every, (y1 - y0) / every);
+  for (int y = 0; y < g.h; ++y)
+    for (int x = 0; x < g.w; ++x) {
+      int sum = 0;
+      for (int j = 0; j < every; ++j) {
+        const uint8_t* p = px + size_t(y0 + y * every + j) * row + size_t(x0 + x * every) * 4;
+        for (int i = 0; i < every; ++i, p += 4) sum += (p[2] * 77 + p[1] * 151 + p[0] * 28) >> 8;  // BGRA
+      }
+      g.At(x, y) = uint8_t(sum / (every * every));
+    }
+  IOSurfaceUnlock(from, kIOSurfaceLockReadOnly, nullptr);
+  return g;
+}
 }  // namespace screenpicture

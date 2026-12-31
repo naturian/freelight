@@ -8,6 +8,7 @@
 #pragma once
 #import <AppKit/AppKit.h>
 
+#include "../src/slide_watch.h"
 #include "overlay_layers.h"
 
 namespace screenpicture {
@@ -37,6 +38,10 @@ bool Following();
 
 // For the tests, which must not look at the screen: takes the place of Take, and of the permission.
 extern void (*standIn)(const Order& order, void (^done)(id surface));
+
+// The brightness of a part of such a surface, for LookForSlide. In fractions from the upper left corner; `wide` pixels across at most.
+// Takes a while: not on the main thread.
+slide::Gray Brightness(id surface, const SlideRect& part, int wide);
 
 // The part that needs no permission: a surface with this image and the ink on it.
 id Compose(CGImageRef image, const std::vector<InkPiece>& ink);

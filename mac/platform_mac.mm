@@ -98,6 +98,7 @@ std::vector<WindowBox> Windows() {
 
 MacPlatform::MacPlatform() {
   overlay_.hidePointer = [](bool hide) { hide ? maccursor::Hide() : maccursor::Restore(); };
+  overlay_.lookAround = [](std::vector<WindowBox>* windows, std::vector<DisplayBox>* screens) { *windows = Windows(), *screens = Displays(); };
   source_ = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
   if (!source_) return;
   CGEventSourceSetUserData(source_, int64_t(FREELIGHT_KEY));  // the event tap leaves them out
@@ -348,6 +349,24 @@ void MacPlatform::Recenter() {
   }
   CGWarpMouseCursorPosition(CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r)));
   // Otherwise the pointer would not follow the remote for the next quarter of a second.
+  CGAssociateMouseAndMouseCursorPosition(true);
+  movedAt_ = -1e9;
+}
+
+// An effect that starts where the pointer is, but that is in the presenter view: the audience would not see it.
+void MacPlatform::IntoShow() {
+  std::vector<WindowBox> windows;
+  std::vector<DisplayBox> screens;
+  int front = 0;
+  Look(&windows, &screens, &front);
+  const int show = FindShow(windows, screens, front).screen, view = PresenterWindow(windows, screens, show);
+  if (view < 0) return;
+  const CGPoint p = Pointer();
+  const WindowBox& w = windows[size_t(view)];
+  if (DisplayAt(screens, p.x, p.y) != DisplayAt(screens, w.x + w.w / 2, w.y + w.h / 2)) return;
+  double x = p.x, y = p.y;
+  if (!overlay_.InShow(&x, &y)) return Recenter();
+  CGWarpMouseCursorPosition(CGPointMake(x, y));
   CGAssociateMouseAndMouseCursorPosition(true);
   movedAt_ = -1e9;
 }
