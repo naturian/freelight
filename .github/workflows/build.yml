@@ -258,6 +258,13 @@ jobs:
       - name: Live magnifier
         run: .\test_live_lens.exe
 
+      - name: Finding the slide in the presenter view
+        run: .\test_find_slide.exe
+
+      # A made-up PowerPoint with its presenter view, beside each other on one screen.
+      - name: Effects in the presenter view
+        run: .\test_presenter_view.exe
+
       - name: Settings window
         run: |
           mkdir pictures | Out-Null

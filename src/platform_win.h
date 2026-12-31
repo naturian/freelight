@@ -23,6 +23,7 @@ class WinPlatform : public Platform {
   bool ShowInFront() override;
   bool CanPan() override;
   void Recenter() override;
+  void IntoShow() override;
   void HideCursor(bool hide) override;
   void HoldPointerSpeed(int level) override;
   void ReleasePointerSpeed() override;

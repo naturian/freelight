@@ -79,6 +79,7 @@ class Platform {
   virtual bool ShowInFront() = 0;  // ... and it is what has the keyboard
   virtual bool CanPan() = 0;       // would dragging pan here?
   virtual void Recenter() = 0;     // the pointer into the middle of the show
+  virtual void IntoShow() {}       // ... out of the presenter view, to the same place of the slide
   virtual void HideCursor(bool hide) = 0;
   virtual void HoldPointerSpeed(int level) = 0;  // the button is held (0..9)
   virtual void ReleasePointerSpeed() = 0;

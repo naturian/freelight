@@ -148,6 +148,12 @@ void WinPlatform::Recenter() {
                  (mi.rcMonitor.top + mi.rcMonitor.bottom) / 2);
 }
 
+// An effect that starts where the pointer is, but that is in the presenter view: the audience would not see it.
+void WinPlatform::IntoShow() {
+  POINT p;
+  if (GetCursorPos(&p) && overlay_.View().IntoShow(p)) SetCursorPos(p.x, p.y);
+}
+
 void WinPlatform::HideCursor(bool hide) { hide ? syscursor::Hide() : syscursor::Restore(); }
 void WinPlatform::HoldPointerSpeed(int level) { pointerspeed::Hold(level); }
 void WinPlatform::ReleasePointerSpeed() { pointerspeed::Release(); }

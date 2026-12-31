@@ -21,6 +21,7 @@ SetSourceFn g_setSource;
 SetTransformFn g_setTransform;
 SetFilterFn g_setFilter;
 SetSmoothFn g_setSmooth;  // not documented, may be missing
+int g_running = 0;         // lenses: the last one ends it
 
 template <class F>
 bool Get(HMODULE dll, const char* name, F& f) {
@@ -52,7 +53,8 @@ bool LiveLens::Start() {
       !Get(dll_, "MagSetWindowFilterList", g_setFilter))
     return no("Windows has no magnifier");
   Get(dll_, "MagSetLensUseBitmapSmoothing", g_setSmooth);
-  if (!g_initialize()) return no("the magnifier does not start");
+  if (!g_running && !g_initialize()) return no("the magnifier does not start");
+  ++g_running;
   ready_ = true;
   const HINSTANCE inst = GetModuleHandleW(nullptr);
   static bool registered = false;
@@ -78,7 +80,7 @@ bool LiveLens::Start() {
 void LiveLens::Stop() {
   if (host_) DestroyWindow(host_);  // and what is in it
   host_ = mag_ = nullptr;
-  if (ready_) g_uninitialize();
+  if (ready_ && !--g_running) g_uninitialize();
   if (dll_) FreeLibrary(dll_);
   dll_ = nullptr;
   ready_ = visible_ = false;

@@ -131,6 +131,8 @@ struct FakePlatform : Platform {
   bool ShowInFront() override { return front; }
   bool CanPan() override { return pan; }
   void Recenter() override { log.Add('p', "centre"); }
+  void IntoShow() override { ++into; }
+  int into = 0;  // asked to leave the presenter view
   void HideCursor(bool hide) override {
     if (hide != hidden) log.Add('p', hide ? "hidden" : "visible");
     hidden = hide;
@@ -299,6 +301,22 @@ constexpr Model S2 = SPOTLIGHT_2, S1 = SPOTLIGHT_1;
 
 void Holding() {
   printf("holding the highlight button\n");
+  {
+    Desk d;
+    d.Buttons(S2, BTN_SOFT);
+    d.Wait(500);
+    d.Buttons(S2, 0);
+    Desk::Yes("the middle is in the show anyway", d.os.into == 0);
+    d.Wait(500);
+    d.Buttons(S2, BTN_SOFT);
+    Desk::Yes("soon again: where the pointer is, but out of the presenter view", d.os.into == 1);
+    d.Buttons(S2, 0);
+    d.s.keys[S2].light = Effect::Draw;
+    d.Changed();
+    d.Wait(5000);
+    d.Buttons(S2, BTN_SOFT);
+    Desk::Yes("so does the pen", d.os.into == 2);
+  }
   {
     Desk d;
     d.Buttons(S2, BTN_SOFT);
