@@ -272,6 +272,7 @@ void LayerDesktop::Tick(bool stalled) {
   dirty_ = false;
   const double now = NowMs();
   if (started_ && Dims(effect_)) dimmedUntil_ = now + kFadeOutMs + 50;
+  LookForSlide();
   more_ = canvas_.Frame(now, at_, stalled);
   int place = 0, number = 0;
   if (canvas_.WantsPicture(&place, &number)) Snap(place, number);
@@ -296,6 +297,27 @@ void LayerDesktop::Tick(bool stalled) {
   else stalled_.stop();
   open ? tidy_.stop() : tidy_.start();
   wire_.Flush();
+}
+
+// A drawing, or an effect: once more on the slide in the presenter view.
+void LayerDesktop::LookForSlide() {
+  if (!kwin_ || !kwin_->TakesPictures()) return;
+  const bool drawing = effect_ == Effect::None && canvas_.HasInk();
+  SlideCopy::Order order;
+  if ((drawing || started_) && copy_.Look(Windows(), screens_, drawing ? SlideCopy::kInk : canvas_.PlaceAt(at_), &order)) {
+    // Of the windows alone, so nothing of ours is in it. One after the other: each is a whole screen through a pipe.
+    const int show = ShownOn(Windows(), screens_, order.show);
+    const auto& all = kwin_->Windows();
+    if (show < 0 || size_t(order.window) >= all.size()) {
+      copy_.Took(order.number, {}, {});
+    } else {
+      kwin_->TakePicture(all[size_t(show)].id, {}, [this, number = order.number, view = all[size_t(order.window)].id](const QImage& a) {
+        if (a.isNull() || !kwin_) return copy_.Took(number, {}, {});
+        kwin_->TakePicture(view, {}, [this, number, a](const QImage& b) { copy_.Took(number, b, a); });
+      });
+    }
+  }
+  canvas_.SetCopy(copy_.Copy(canvas_.Places()));
 }
 
 void LayerDesktop::Paint(LayerWindow& w) {
@@ -470,6 +492,13 @@ void LayerDesktop::PointerTo(int screen) {
   if (screen < 0 || size_t(screen) >= screens_.size()) return;
   const DisplayBox& d = screens_[size_t(screen)];
   wire_.FakeMoveTo(d.x + d.w / 2, d.y + d.h / 2);
+}
+
+bool LayerDesktop::IntoShow() {
+  Canvas::Point p = at_;
+  if (!Knows() || !copy_.IntoShow(&p.x, &p.y)) return false;
+  wire_.FakeMoveTo(p.x, p.y);
+  return true;
 }
 
 // Where a window of ours takes the pointer.
@@ -647,4 +676,5 @@ void LayerDesktop::WindowsChanged() {
   Wanted();
   // Perhaps a panel is somewhere else now. Not worth ending anything.
   if (effect_ == Effect::None && !canvas_.HasInk() && !more_) SetPlaces(), Soon();
+  else if (canvas_.HasInk() && copy_.Screen() >= 0) Soon();  // the presenter view, or something on it
 }

@@ -35,6 +35,7 @@ class X11Desktop : public Desktop {
   void HideClock() override;
 
   void PointerTo(int screen) override;
+  bool IntoShow() override;
 
  private:
   struct Impl;

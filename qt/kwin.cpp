@@ -404,7 +404,7 @@ void Link::TakePicture(const std::string& window, const std::string& screen, std
   int fd[2];
   if (!Here() || pipe2(fd, O_CLOEXEC | O_NONBLOCK)) return done(QImage());
   fcntl(fd[0], F_SETPIPE_SZ, 1 << 20);
-  QVariantMap how{{"native-resolution", true}, {"include-cursor", false}, {"include-shadow", false}};
+  QVariantMap how{{"native-resolution", true}, {"include-cursor", false}, {"include-shadow", false}, {"include-decoration", true}};
   if (LeavesUsOut()) how["hide-caller-windows"] = true;
   QString method;
   QVariantList a;

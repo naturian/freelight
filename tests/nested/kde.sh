@@ -12,7 +12,7 @@ export NEST=${NEST:-kde}
 . "$(dirname "$0")/env.sh"
 SHOTS=${2:-$N/shots}; mkdir -p "$SHOTS"
 shift; [ $# -gt 0 ] && shift
-PARTS=${*:-effects clicks touch esc clock lens mirrored scaled restart refused crash real impress sway}
+PARTS=${*:-effects clicks touch esc clock lens presenter mirrored scaled restart refused crash real impress sway}
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=5
 export WAYLAND_DISPLAY=freelight-${NEST//\//-} LANG=en_US.UTF-8 LANGUAGE= LC_ALL=C.UTF-8
 trap nest_stop EXIT
@@ -204,6 +204,32 @@ part_lens() {
   say latch magnifier; play "sweep 900 500 960 540 200 125"; sleep 0.8; shot lens-desk
   yes "without a show, too" 'has "effect=magnifier"'
   say latch magnifier; sleep 0.4; say quit; sleep 0.4
+}
+
+# The effects once more on the slide in the presenter view, which is at 96,90 there and half as large. In thousandths of the slide.
+part_presenter() {
+  begin --width 1920 --height 1080 --output-count 2; slides 0 libreoffice-impress presenter; slides 1 libreoffice-impress slide; live
+  big() { rgb "$1" $((1920 * $2 / 1000)) $((1080 * $3 / 1000)); }
+  small() { rgb "$1" $((96 + 960 * $2 / 1000)) $((90 + 540 * $3 / 1000)); }
+  to() { echo "$((1920 + 1920 * $1 / 1000)) $((1080 * $2 / 1000))"; }
+  say set centre=0; play "move $(to 500 230)"; say latch spotlight; play "sweep $(to 520 240) $(to 500 230) 200 125"
+  for i in $(seq 40); do applog "the slide was found" && break; sleep 0.1; done; sleep 0.4; shot p-spot; shot p-spot1 Virtual-1
+  yes "the slide in the presenter view is found" 'applog "the slide was found"'
+  yes "it is dimmed as well, but around the same place" '[ $(small p-spot 500 230) = f0f0f0 ] && [ $(small p-spot 950 950) = $(big p-spot1 950 950) ] && [ $(small p-spot 950 950) != f0f0f0 ]'
+  yes "and nothing beside it" '[ $(rgb p-spot 60 80) = 1a1a1a ] && [ $(rgb p-spot 1500 900) = 1a1a1a ]'
+  say latch spotlight; sleep 0.5
+  say latch magnifier; play "sweep $(to 740 500) $(to 760 520) 200 125"; sleep 1; shot p-lens; shot p-lens1 Virtual-1
+  yes "the magnifier" '[ $(small p-lens 820 520) = 3c965a ] || [ $(small p-lens 825 520) = e6b428 ]'
+  yes "as on the show" 'near $(px p-lens $((96 + 960 * 825 / 1000)) $((90 + 540 * 520 / 1000))) $(px p-lens1 $((1920 * 825 / 1000)) $((1080 * 520 / 1000)))'
+  say latch magnifier; sleep 0.5
+  play "move $((96 + 192)) $((90 + 124))"; say set light=laser; say light 1; sleep 0.4
+  yes "begins in the presenter view: the same place of the show" 'state | grep -Eq "pointer=1,23(0[2-9]|1[0-9]).*,(24[4-9]|25[0-2])"'
+  say light 0; sleep 0.4
+  say set light=draw; play "move $(to 200 230)"; say light 1; play "sweep $(to 200 230) $(to 500 230) 400 125"; say light 0; sleep 0.8; shot p-ink; shot p-ink1 Virtual-1
+  yes "a drawing, too" '[ $(big p-ink1 350 230) = ff3b30 ] && [ $(small p-ink 350 230) = ff3b30 ]'
+  say set action=clear; say press action; sleep 0.6; shot p-after
+  yes "wiped" '[ $(small p-after 350 230) = f0f0f0 ] && [ $(small p-after 950 950) = f0f0f0 ]'
+  say quit; sleep 0.4
 }
 
 part_mirrored() {

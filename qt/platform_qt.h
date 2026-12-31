@@ -40,6 +40,7 @@ class QtPlatform : public Platform, public DesktopHost {
   bool ScreenFilled() { return Show().filled; }  // somebody may be looking: for messages
   bool CanPan() override;
   void Recenter() override;
+  void IntoShow() override;
   void HideCursor(bool hide) override { desktop_->HideCursor(hide); }
   void HoldPointerSpeed(int level) override;
   void ReleasePointerSpeed() override;

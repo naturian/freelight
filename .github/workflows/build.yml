@@ -121,7 +121,7 @@ jobs:
           setcap -r /usr/bin/kwin_wayland
 
       - name: Effects on KDE
-        run: bash tests/nested/kde.sh build pictures effects clicks touch esc clock lens mirrored scaled restart crash real
+        run: bash tests/nested/kde.sh build pictures effects clicks touch esc clock lens presenter mirrored scaled restart crash real
 
       - name: Effects on GNOME
         if: success() || failure()

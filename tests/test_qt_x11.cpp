@@ -20,7 +20,7 @@
 // It prints what it hears of the keys and clicks of others.
 //
 // And the others: a window with a pattern that says which keys and clicks reach it.
-//   --show CLASS WxH+X+Y [full] [moving] [locker|wall]   locker: as screen lockers do it, without the window manager and always on top.
+//   --show CLASS WxH+X+Y [full] [moving] [slide|presenter] [locker|wall]   slide, presenter: see fake_slide.h. locker: as screen lockers do it, without the window manager and always on top.
 //                    wall: without it, too, but below everything
 //
 // And devices, for an X server that reads real ones: a keyboard and a mouse of somebody, and those of a receiver of Logitech.
@@ -48,6 +48,7 @@ static int g_failures = 0;
     if (!ok) ++g_failures;                                    \
   } while (0)
 #include "fake_hidraw.h"
+#include "fake_slide.h"
 #include "test_reports.h"
 #include <linux/input-event-codes.h>  // last: it has names of ours as macros
 
@@ -306,9 +307,12 @@ int RunDrive(int argc, char** argv) {
 class Other : public QWidget {
  public:
   int n = 0;
+  bool slide = false, presenter = false;
   void paintEvent(QPaintEvent* e) override {
     QPainter p(this);
     p.setClipRegion(e->region());
+    if (slide) return PaintSlide(p, rect());
+    if (presenter) return PaintPresenter(p, rect());
     p.fillRect(rect(), QColor(200, 200, 200));
     for (int y = 0; y < height(); y += 40)
       for (int x = (y / 40 % 2) * 40; x < width(); x += 80) p.fillRect(x, y, 40, 40, QColor(120, 170, 220));
@@ -327,6 +331,7 @@ int RunOther(int argc, char** argv) {
   int w = 800, h = 600, x = 0, y = 0;
   if (argc > 3) sscanf(argv[3], "%dx%d+%d+%d", &w, &h, &x, &y);
   Other o;
+  o.slide = all.contains("slide"), o.presenter = all.contains("presenter");
   if (all.contains("locker") || all.contains("wall")) o.setWindowFlags(Qt::X11BypassWindowManagerHint | Qt::FramelessWindowHint);
   o.setGeometry(x, y, w, h);
   QTimer t;

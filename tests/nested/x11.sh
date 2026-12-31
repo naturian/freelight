@@ -172,6 +172,41 @@ yes "it can be dragged" 'grep -q "^clock moved" "$N/log/drive.log" && [ "$(see d
 say clock 0
 xdotool mousemove 1400 500; sleep 0.3
 yes "it goes" '[ "$(see differ "$N/before2" | cut -d" " -f1)" = 0 ]'
+
+# ---- the presenter view: the slide is at 48,90 in it, half as large
+kill $(pid show); sleep 0.3
+other desk libreoffice-impress 960x1080+0+0 full presenter
+other show libreoffice-impress 960x1080+960+0 full slide
+at() { see px "$((960 + 960 * $1 / 1000))" "$((1080 * $2 / 1000))"; }       # thousandths of the slide, on the show
+small() { see px "$((48 + 480 * $1 / 1000))" "$((90 + 540 * $2 / 1000))"; }  # ... in the presenter view
+to() { xdotool mousemove "$((960 + 960 * $1 / 1000))" "$((1080 * $2 / 1000))"; sleep 0.4; }
+found() { grep -c "the slide was found" "$XDG_STATE_HOME/freelight/freelight.log"; }
+to 500 230; see copy "$N/before3"
+say light 1; for i in $(seq 30); do [ $(found) -gt 0 ] && break; sleep 0.1; done; to 500 230; shot presenter
+yes "the slide in the presenter view is found" '[ $(found) = 1 ]'
+yes "it is dimmed as well, but around the same place" '[ $(small 500 230) = f0f0f0 ] && [ $(small 950 950) = $(at 950 950) ] && [ $(at 950 950) != f0f0f0 ] && [ $(small 20 20) = $(at 20 20) ]'
+yes "... and nothing beside it" '[ "$(see px 30 80)" = 1a1a1a ] && [ "$(see px 700 800)" = 1a1a1a ]'
+to 800 880
+yes "it goes along" '[ $(small 800 880) = f0f0f0 ] && [ $(small 500 230) != f0f0f0 ]'
+say light 0
+yes "... and away" '[ -z "$(see differ "$N/before3" | awk "\$2 < 960 && \$1 > 0")" ]'
+to 760 520; say latch magnifier; sleep 0.5; shot presenter-lens
+yes "the magnifier" '[ $(small 830 520) = e6b428 ] && [ $(at 830 520) = e6b428 ] && [ $(small 890 520) = e6b428 ] && [ $(small 925 520) = 3c965a ]'
+say latch magnifier; sleep 0.3
+xdotool mousemove $((48 + 480 * 200 / 1000)) $((90 + 540 * 220 / 1000)); say first laser; say light 1; sleep 0.3; s=$(state)
+yes "an effect that begins on the slide in the presenter view begins at the same place of the show" '[[ "$s" == *pointer=115[0-3],23[6-9]* ]]'
+say light 0
+to 200 230; say first draw; say light 1
+for i in $(seq 30); do xdotool mousemove_relative -- 10 0; sleep 0.01; done; sleep 0.3; say light 0; sleep 0.4; shot presenter-ink
+yes "a drawing, too" '[ $(at 350 230) = ff3b30 ] && [ $(small 350 230) = ff3b30 ]'
+other note other 400x500+100+150; sleep 0.8
+yes "but not on a window that lies on it" '[ "$(see px 216 214)" != ff3b30 ]'
+kill $(pid note); sleep 1
+yes "... until it is gone" '[ $(small 350 230) = ff3b30 ]'
+xdotool click 1; sleep 0.8; to 500 230
+yes "wiped" '[ "$(see differ "$N/before3" | cut -d" " -f1)" = 0 ]'
+say first spotlight; kill $(pid desk) $(pid show); sleep 0.3
+
 xrandr --delmonitor HDMI-1; xrandr --delmonitor eDP-1
 xrandr --setmonitor eDP-1 1920/500x1080/300+0+0 screen; xrandr --setmonitor HDMI-1 1920/500x1080/300+0+0 none 2>/dev/null
 sleep 0.8; kill $(pid show); sleep 0.2

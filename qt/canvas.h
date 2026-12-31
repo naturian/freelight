@@ -60,7 +60,7 @@ class Canvas {
   Point At() const { return hand_.At(); }  // where the effect is: the pointer without the tremble
 
   // After a frame.
-  bool Shown(size_t place) const { return fades_.Shown(place) || clock_.on == int(place); }
+  bool Shown(size_t place) const { return fades_.Shown(place) || clock_.on == int(place) || shown_.to == int(place); }
   QRegion Damage(size_t place) const { return damage_[place]; }  // since the frame before, in pixels of the window
   // Draws this part into out, which is where its upper left corner goes; stride in pixels. Premultiplied 0xAARRGGBB.
   void Paint(size_t place, const QRect& part, uint32_t* out, int stride) const;
@@ -80,6 +80,19 @@ class Canvas {
     float opacity = 0;
   };
   bool LensAt(size_t place, LensView* v) const;
+
+  // The effects once more, smaller, on another place: on the slide in the presenter view. Without the message and the clock.
+  // Before a frame; from the next one on it is shown while there is something on `from`. Paint draws it, too.
+  struct Copy {
+    int from = -1, to = -1;
+    QRect part, at;  // what of `from`, and where that goes on `to`, both in pixels
+    bool operator==(const Copy& o) const { return from == o.from && to == o.to && part == o.part && at == o.at; }
+  };
+  void SetCopy(const Copy& c) { copy_ = c; }
+  bool Copied(size_t to, Copy* c) const {
+    if (shown_.to != int(to)) return false;
+    return *c = shown_, true;
+  }
 
   // The clock is dragged with the mouse: Grab when the button goes down on it, Drop when it is let go of. True: it is somewhere else
   // now, x and y as in ClockView.
@@ -116,6 +129,8 @@ class Canvas {
   const Img& Dot(size_t place) const;
   const Img& Rim(size_t place) const;
   Seen Look(size_t place) const;
+  void PaintEffects(size_t place, const Seen& s, const QRect& part, uint32_t* out, int stride) const;
+  void PaintCopy(const QRect& part, uint32_t* out, int stride) const;
   void PaintLens(size_t place, const QRect& part, uint32_t* out, int stride) const;
 
   std::vector<Place> places_;
@@ -130,6 +145,8 @@ class Canvas {
   std::vector<Seen> seen_;
   std::vector<QRegion> damage_, inked_;
   std::vector<Sheet> sheets_;
+  Copy copy_, shown_;  // as told, and as of the last frame; to = -1: none
+  mutable std::vector<uint32_t> large_;
   bool all_ = true;  // everything has to be drawn again
 
   PenStroke stroke_;

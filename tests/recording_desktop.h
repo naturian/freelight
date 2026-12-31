@@ -15,6 +15,7 @@ struct Recorder {
   bool knowsPointer = true, ink = false, hidden = false, clock = false, animations = true;
   int look = 0;  // of the clock, ClockLook + 10 if it is large
   int clockOn = -1;
+  bool onSlide = false;  // the pointer is on the slide in the presenter view
   bool escTaken = false, slow = false;  // slow: the answers come when the test calls them
   std::vector<std::function<void()>> open;
   DesktopHost* host = nullptr;
@@ -62,7 +63,15 @@ class RecordingDesktop : public Desktop {
     if (r_.clock) r_.log += " noclock";
     r_.clock = false, r_.clockOn = -1;
   }
-  void PointerTo(int screen) override { r_.log += " centre" + std::to_string(screen); }
+  void PointerTo(int screen) override {
+    r_.log += " centre" + std::to_string(screen);
+    const DisplayBox& s = r_.screens[size_t(screen)];
+    r_.x = s.x + s.w / 2, r_.y = s.y + s.h / 2;
+  }
+  bool IntoShow() override {
+    if (r_.onSlide) r_.log += " slide";
+    return std::exchange(r_.onSlide, false);
+  }
   void LetThrough(std::function<void()> go) override {
     r_.log += " through";
     r_.slow ? r_.open.push_back(go) : go();
