@@ -277,7 +277,7 @@ struct Overlay::Impl {
     LensCache cache;
     LiveLens live;
     Image snap;
-    bool snapValid = false;
+    bool snapValid = false, snapFailed = false;
     bool lensDirty = true;
     POINT at{INT_MIN, INT_MIN}, lastLens{INT_MIN, INT_MIN};
     std::vector<Layer*> All() { return {&dim, &ink, &lens, &dot}; }
@@ -582,6 +582,7 @@ struct Overlay::Impl {
     lastLensCur = POINT{INT_MIN, INT_MIN};
     lensDirty = true;
     copy.snapValid = copy.on && CaptureScreen(copy.snap, copy.to);
+    copy.snapFailed = copy.on && !copy.snapValid;
     copy.lensDirty = true;
   }
 
@@ -863,8 +864,7 @@ struct Overlay::Impl {
       const bool resized = to.right - to.left != copy.to.right - copy.to.left || to.bottom - to.top != copy.to.bottom - copy.to.top || !EqualRect(&from, &copy.from);
       copy.to = to, copy.from = from;
       copy.k = float(to.right - to.left) / float(from.right - from.left);
-      copy.snapValid = false;
-      if (resized) DropCopyInk();
+      if (resized) copy.snapValid = false, DropCopyInk();  // only moved: the slide looks as before
       for (Layer* l : {static_cast<Layer*>(&copy.dim), static_cast<Layer*>(&copy.ink)}) l->pos = POINT{to.left, to.top}, l->posDirty = true;
     }
     // Only for effects on the show: with the pointer in the presenter view itself they are there already.
@@ -1075,7 +1075,8 @@ struct Overlay::Impl {
     // The magnifier is live if the user wants it. Else, or where that does not work, it needs a clean screenshot before it shows.
     if (!P.live && live.Running()) live.Stop(), copy.live.Stop(), lensDirty = copy.lensDirty = true;
     if (P.live && wantLens && !live.Running() && !RunningOnWine() && live.Start()) lensDirty = copy.lensDirty = true;
-    if (wantLens && !live.Running() && (!snapValid || snapMon != mons[curMon].h)) CaptureForLens(curMon);
+    if (wantLens && !live.Running() && (!snapValid || snapMon != mons[curMon].h || (copy.on && !copy.snapValid && !copy.snapFailed)))
+      CaptureForLens(curMon);
 
     // Spotlight / squarelight: only the monitor under the pointer is dimmed.
     for (size_t i = 0; i < mons.size(); ++i) {
@@ -1139,7 +1140,7 @@ struct Overlay::Impl {
     if (!wantLens && lens.alpha <= 0.f && snapValid) {
       snap.Destroy();
       copy.snap.Destroy();
-      snapValid = copy.snapValid = false;
+      snapValid = copy.snapValid = copy.snapFailed = false;
       snapMon = nullptr;
     }
     if (restackNeeded || now - lastRestack > 750) Restack();
