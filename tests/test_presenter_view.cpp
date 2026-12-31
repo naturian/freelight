@@ -58,9 +58,8 @@ static void Run(int ms) {
 }
 
 // After an effect has ended. Wine takes about two seconds to hide a window.
-static void Gone() {
-  Run(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") ? 3000 : 700);
-}
+static bool Wine() { return GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr; }
+static void Gone() { Run(Wine() ? 3000 : 700); }
 
 static COLORREF At(POINT p) {
   Image i;
@@ -172,7 +171,7 @@ int main() {
 
   {  // ... and live, where Windows can do that
     LiveLens can;
-    if (can.Start()) {
+    if (!Wine() && can.Start()) {
       can.Stop();
       s.liveLens = true;
       o.SetParams(OverlayParams::From(s));
