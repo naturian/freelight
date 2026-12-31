@@ -4,6 +4,10 @@
 
 *[Deutsche Fassung](README.de.md)*
 
+![Freelight in one minute: spotlight, magnifier, laser dot, pen and the settings](docs/demo.gif)
+
+*Recorded with Freelight 1.0.0 on Linux. The remote and the hand are simulated.*
+
 A small, fully local, open-source app for Windows, macOS and Linux. No account, no telemetry, no
 cloud: it never goes online. It talks to the remote directly over Logitech's HID++ protocol, and each
 version is written for its system, so it stays small: 0.7 MB on Windows, 2 MB on a Mac, a package of

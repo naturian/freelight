@@ -4,6 +4,10 @@
 
 *[English version](README.md)*
 
+![Freelight in einer Minute: Spotlight, Lupe, Laserpunkt, Stift und die Einstellungen](docs/demo.de.gif)
+
+*Aufgenommen mit Freelight 1.0.0 unter Linux. Fernbedienung und Hand sind simuliert.*
+
 Eine kleine, quelloffene App für Windows, macOS und Linux, die vollständig auf deinem Rechner läuft.
 Kein Konto, keine Datensammlung, keine Cloud: Sie geht nie ins Netz. Sie spricht über Logitechs
 HID++-Protokoll direkt mit dem Presenter. Jede Fassung ist eigens für ihr System geschrieben und bleibt
