@@ -263,7 +263,11 @@ jobs:
 
       # A made-up PowerPoint with its presenter view, beside each other on one screen.
       - name: Effects in the presenter view
-        run: .\test_presenter_view.exe
+        run: |
+          .\test_presenter_view.exe
+          $r = $LASTEXITCODE
+          Get-Content $env:LOCALAPPDATA\Freelight\freelight.log -Tail 40
+          exit $r
 
       - name: Settings window
         run: |

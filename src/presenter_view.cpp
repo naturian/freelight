@@ -44,6 +44,8 @@ bool Picture(const RECT& r, slide::Gray& out) {
   return true;
 }
 
+bool SameSize(const RECT& r, SIZE s) { return r.right - r.left == s.cx && r.bottom - r.top == s.cy; }
+
 RECT Moved(RECT r, const RECT& by) {
   OffsetRect(&r, by.left, by.top);
   return r;
@@ -83,7 +85,8 @@ void PresenterView::Run() {
     wait = kSearchMs;
     {
       std::lock_guard<std::mutex> lk(m_);
-      if (w.view != view_ || w.show != show_ || w.v.right - w.v.left != viewSize_.cx || w.v.bottom - w.v.top != viewSize_.cy) next = 0;
+      if (w.view != view_ || w.show != show_ || w.v.right - w.v.left != viewSize_.cx || w.v.bottom - w.v.top != viewSize_.cy ||
+          !SameSize(w.s, showSize_)) next = 0;
     }
     // Found: only look now and then, reading the screen costs a video in the show some time.
     if (rest_ || NowMs() < next) continue;
@@ -115,7 +118,7 @@ bool PresenterView::Look() {
   const int dx = seen.left - w.v.left, dy = seen.top - w.v.top;
   {
     std::lock_guard<std::mutex> lk(m_);
-    if (view_ == w.view && show_ == w.show && size.cx == viewSize_.cx && size.cy == viewSize_.cy) {
+    if (view_ == w.view && show_ == w.show && size.cx == viewSize_.cx && size.cy == viewSize_.cy && SameSize(w.s, showSize_)) {
       const slide::Box at{slide_.left - dx, slide_.top - dy, slide_.right - slide_.left, slide_.bottom - slide_.top};
       const slide::Box was{part_.left, part_.top, part_.right - part_.left, part_.bottom - part_.top};
       if (slide::StillThere(view, at, show, was) != slide::Check::Other) return true;
@@ -126,6 +129,7 @@ bool PresenterView::Look() {
   if (b.Empty()) return false;
   std::lock_guard<std::mutex> lk(m_);
   view_ = w.view, show_ = w.show, viewSize_ = size;
+  showSize_ = SIZE{w.s.right - w.s.left, w.s.bottom - w.s.top};
   slide_ = RECT{b.x + dx, b.y + dy, b.x + dx + b.w, b.y + dy + b.h};
   part_ = RECT{part.x, part.y, part.x + part.w, part.y + part.h};
   Log("presenter view: the slide is at %ld,%ld %dx%d (%.0f ms)", slide_.left, slide_.top, b.w, b.h, NowMs() - began);
@@ -135,7 +139,8 @@ bool PresenterView::Look() {
 bool PresenterView::At(RECT& slide, RECT& show) const {
   std::lock_guard<std::mutex> lk(m_);
   RECT v, s;
-  if (!view_ || !Usable(view_, v) || !Usable(show_, s) || v.right - v.left != viewSize_.cx || v.bottom - v.top != viewSize_.cy) return false;
+  if (!view_ || !Usable(view_, v) || !Usable(show_, s) || v.right - v.left != viewSize_.cx || v.bottom - v.top != viewSize_.cy ||
+      !SameSize(s, showSize_)) return false;
   slide = Moved(slide_, v);
   show = Moved(part_, s);
   return Uncovered(view_, slide);

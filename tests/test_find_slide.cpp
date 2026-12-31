@@ -70,6 +70,7 @@ int main() {
     CHECK(StillThere(Sums(v), at, Sums(next), all) == Check::Other);
     CHECK(StillThere(Sums(v), {40, 123, 567, 319}, Sums(show), all) == Check::Other);
     CHECK(StillThere(Sums(v), {900, 123, 567, 319}, Sums(show), all) == Check::Other);
+    CHECK(StillThere(Sums(v), at, Sums(show), {0, 0, show.w + 1, show.h}) == Check::Other);  // the show was larger then
     // Nothing like it there.
     CHECK(Timed(v, Slide(1920, 1080, 3, 20, 230), all).Empty());
     // One colour: no search, and what was found before may stay.

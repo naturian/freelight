@@ -5,6 +5,7 @@
 #include "../src/live_lens.h"
 #include "../src/raster.h"
 #include "../src/settings.h"
+#include <functional>
 
 static int g_bad = 0;
 #define CHECK(x) \
@@ -74,6 +75,20 @@ static bool Near(COLORREF a, COLORREF b) {
   return same;
 }
 
+// A slow computer needs longer for its fades.
+static bool Turns(const std::function<POINT()>& where, COLORREF to) {
+  const double begin = NowMs();
+  for (;;) {
+    const COLORREF c = At(where());
+    if (std::abs(GetRValue(c) - GetRValue(to)) < 24 && std::abs(GetGValue(c) - GetGValue(to)) < 24 && std::abs(GetBValue(c) - GetBValue(to)) < 24) {
+      if (NowMs() - begin > 1000) printf("      that took %.0f ms\n", NowMs() - begin);
+      return true;
+    }
+    if (NowMs() - begin > 5000) return Near(c, to);
+    Run(30);
+  }
+}
+
 static HWND Window(const wchar_t* name, int x, int y, int w, int h) {
   WNDCLASSW wc{};
   wc.lpfnWndProc = Proc;
@@ -87,6 +102,7 @@ static HWND Window(const wchar_t* name, int x, int y, int w, int h) {
 
 int main() {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  if (getenv("CI")) LogInit();  // how fast the frames were
   const int W = GetSystemMetrics(SM_CXSCREEN);
   const bool two = GetSystemMetrics(SM_CMONITORS) > 1;
   RECT at{0, 0, 480, 270};
@@ -163,11 +179,14 @@ int main() {
   const POINT edge = inView(832, 520);
   CHECK(Near(At(edge), RGB(60, 150, 90)));
   o.SetEffect(Effect::Magnifier);
-  Run(900);
-  CHECK(Near(At(edge), RGB(230, 180, 40)));
+  CHECK(Turns([&] { return edge; }, RGB(230, 180, 40)));
+  SetWindowPos(view, nullptr, W - 500, 40, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);  // it goes along
+  CHECK(Turns([&] { return inView(832, 520); }, RGB(230, 180, 40)));
+  SetWindowPos(view, nullptr, W - 500, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  CHECK(Turns([&] { return edge; }, RGB(230, 180, 40)));
   o.SetEffect(Effect::None);
+  CHECK(Turns([&] { return edge; }, RGB(60, 150, 90)));
   Gone();
-  CHECK(Near(At(edge), RGB(60, 150, 90)));
 
   {  // ... and live, where Windows can do that
     LiveLens can;
@@ -212,6 +231,13 @@ int main() {
   o.ClearInk();
   Gone();
   CHECK(Near(At(inView(350, 230)), RGB(240, 240, 240)));
+
+  // The show gets smaller, as with a lower resolution: what was known of it is void.
+  SetWindowPos(show, nullptr, 0, 0, 440, 248, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  InvalidateRect(show, nullptr, TRUE);
+  CHECK(!o.View().At(slide, part));
+  Run(4000);
+  CHECK(o.View().At(slide, part) && part.right - part.left == 440 && std::abs(slide.right - slide.left - 400) <= 4);
 
   // The presenter view closes.
   DestroyWindow(view);

@@ -114,7 +114,9 @@ enum class Check { Same, Other, Unclear };
 
 // Is the slide still there? Unclear: the show is of one colour just now.
 inline Check StillThere(const Sums& view, const Box& at, const Sums& show, const Box& part) {
-  if (at.Empty() || at.x < 0 || at.y < 0 || at.x + at.w > view.W() || at.y + at.h > view.H()) return Check::Other;
+  // Either picture may have another size than when it was found.
+  const auto in = [](const Box& b, const Sums& s) { return !b.Empty() && b.x >= 0 && b.y >= 0 && b.x + b.w <= s.W() && b.y + b.h <= s.H(); };
+  if (!in(at, view) || !in(part, show)) return Check::Other;
   const Look l = LookOf(show, part, kAcross, kDown);
   if (l.contrast < kFlat) return Check::Unclear;
   return Alike(Difference(view, at, l), l) ? Check::Same : Check::Other;

@@ -35,7 +35,7 @@ class PresenterView {
   std::atomic<bool> rest_{false};
   // Guarded by m_.
   HWND view_ = nullptr, show_ = nullptr;
-  SIZE viewSize_{};  // of the window, when the slide was found
+  SIZE viewSize_{}, showSize_{};  // of the windows, when the slide was found
   RECT slide_{};     // from its upper left corner
   RECT part_{};      // from that of the show: without black bars
 };
