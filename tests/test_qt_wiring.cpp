@@ -340,12 +340,18 @@ void TestEveryEffect() {
   printf("each effect, held lightly, pressed hard and from the settings\n");
   for (Effect e : {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser, Effect::Draw}) {
     const std::string on = std::string(" ") + EffectKey(e) + " hidden", off = " none visible";
-    const std::string centre = e == Effect::Draw ? "" : " centre1";  // a stroke of the pen begins where the pointer is
+    const std::string centre = " centre1";  // the pointer is in the presenter view
     printf("  %s\n", EffectKey(e));
     Setup light;
     light.engine.Prefs().keys[SPOTLIGHT_2].light = e;
     for (int i = 0; i < 10; ++i) light.Motion(1, 1), light.Step();
     CHECK(light.Is(centre + on));
+    light.Wait(300);
+    CHECK(light.Is(off));
+    // Soon again it stays where it is. But if that is in the presenter view, it goes to the same place of the show.
+    light.desk.x = 100, light.desk.y = 100, light.desk.onSlide = true;
+    for (int i = 0; i < 10; ++i) light.Motion(1, 1), light.Step();
+    CHECK(light.Is(" slide" + on));
     light.Wait(300);
     CHECK(light.Is(off));
 

@@ -4,6 +4,7 @@
 #include <ctime>
 
 #include "../linux/layout_linux.h"
+#include "../src/slide_watch.h"
 #include "guard_linux.h"
 
 namespace {
@@ -204,6 +205,19 @@ void QtPlatform::Recenter() {
     if (places[i].main) at = int(i);
   if (at < 0 && places.size() == 1) at = 0;
   if (at >= 0) desktop_->PointerTo(at);
+}
+
+// An effect that starts where the pointer is, but that is in the presenter view: the audience would not see it.
+void QtPlatform::IntoShow() {
+  const Abilities can = desktop_->Can();
+  if (!can.sees || !can.places) return;
+  const std::vector<DisplayBox> places = desktop_->Screens();
+  const std::vector<WindowBox> boxes = Boxes(desktop_->Windows(), places);
+  const int view = PresenterWindow(boxes, places, Show().screen);
+  double x = 0, y = 0;
+  if (view < 0 || !desktop_->Pointer(&x, &y)) return;
+  const WindowBox& w = boxes[size_t(view)];
+  if (DisplayAt(places, x, y) == DisplayAt(places, w.x + w.w / 2, w.y + w.h / 2) && !desktop_->IntoShow()) Recenter();
 }
 
 // -------------------------------------------------------------------------- screen

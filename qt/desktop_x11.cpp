@@ -11,6 +11,7 @@
 #include "canvas.h"
 #include "other_x11.h"
 #include "signs.h"
+#include "slide_copy.h"
 
 #include "desktop_x11_under.h"
 #include "desktop_x11_windows.h"
@@ -160,8 +161,13 @@ struct X11Desktop::Impl {
   GC gc = nullptr;
   Cursor arrow = 0;  // above the clock; elsewhere the mouse is not ours
   Bitmap mine, back, small;
-  Picture lensMask = 0;
-  int maskSide = 0, maskRadius = 0, maskAlpha = -1;
+  struct Disc {  // where the live picture is seen, in the lens and in its copy
+    Picture picture = 0;
+    QSize size;
+    double x = 0, y = 0, radius = 0;
+    int alpha = -1;
+  } discs[2];
+  SlideCopy copy{[this] { Want(); }};
   Atom compositor = 0;
 
   // ------------------------------------------------------------------ begin and end
@@ -333,8 +339,10 @@ struct X11Desktop::Impl {
     }
     under.Clear();  // after our windows: what they covered is drawn again from it
     for (Bitmap* b : {&mine, &back, &small}) Drop(*b);
-    if (lensMask) XRenderFreePicture(d, lensMask);
-    lensMask = 0, maskAlpha = -1;
+    for (Disc& m : discs) {
+      if (m.picture) XRenderFreePicture(d, m.picture);
+      m = Disc();
+    }
     XSync(d, False);  // the server may still read from what we free now
     pixels.Free();
     tops.clear();
@@ -446,6 +454,11 @@ struct X11Desktop::Impl {
     if (topsStale) LookAtTops(now);
     LookAtAreas();
 
+    const bool drawing = effect == Effect::None && canvas.HasInk();
+    SlideCopy::Order order;
+    const bool look = !blocked && x.below && (drawing || effect != Effect::None) &&
+                      copy.Look(windows.Get(), screens, drawing ? SlideCopy::kInk : canvas.PlaceAt(p), &order);
+    canvas.SetCopy(copy.Copy(canvas.Places()));
     bool more = canvas.Frame(now, p, stalled);
     ink.Frame(now, p, stalled);
     toastUp = signs.Frame(now, p, stalled);
@@ -473,6 +486,9 @@ struct X11Desktop::Impl {
       }
       if (!composited ? !shape[i].isEmpty() : !q.lensFrom.isEmpty()) need |= q.at;
     }
+    // Without a compositor it has to be known what the presenter view looks like before anything of ours lies on it.
+    if (const int desk = copy.Screen(); desk >= 0 && size_t(desk) < places.size() && (look || (!composited && !need.isEmpty())))
+      need |= places[size_t(desk)].at | places[size_t(look ? order.show : desk)].at;
     bool other = false;  // what is below us is something else now
     if (need.isEmpty()) {
       under.Clear();
@@ -481,6 +497,7 @@ struct X11Desktop::Impl {
     }
     needed = need;
     const QRegion below = under.TakeChanged();
+    if (look) copy.Took(order.number, PictureOf(order.at), PictureOf(places[size_t(order.show)].at));
 
     bool drawn = false;
     for (size_t i = 0; i < places.size(); ++i) {
@@ -493,6 +510,11 @@ struct X11Desktop::Impl {
       const QRegion under = below.translated(-q.at.topLeft());
       if (!composited) d += other ? QRegion(QRect(QPoint(), q.at.size())) : under;
       if (!q.lensAt.isEmpty() && (other || under.intersects(q.lensFrom))) d += q.lensAt;
+      Canvas::Copy c;
+      if (canvas.Copied(i, &c)) {
+        const Place& s = places[size_t(c.from)];
+        if (!s.lensAt.isEmpty() && (other || below.translated(-s.at.topLeft()).intersects(s.lensFrom))) d += Smaller(c, s.lensAt);
+      }
       if (shape[i] != q.shape) {
         SetRegion(q.w, ShapeBounding, q.shape = shape[i]);
         d = shape[i];
@@ -573,7 +595,9 @@ struct X11Desktop::Impl {
     Display* d = x.d;
     const int w = r.width(), h = r.height();
     const size_t n = size_t(w) * size_t(h);
-    const bool lens = q.lensAt.intersects(r), sign = !(SignsOn(i) & r).isEmpty();
+    Canvas::Copy c;
+    const bool copied = canvas.Copied(i, &c) && Smaller(c, places[size_t(c.from)].lensAt).intersects(r);
+    const bool lens = q.lensAt.intersects(r) || copied, sign = !(SignsOn(i) & r).isEmpty();
     uint32_t* px = pixels.Get(n);
     canvas.Paint(i, r, px, w);
     if (sign && !lens) LaySigns(i, r, px, w);
@@ -590,7 +614,8 @@ struct X11Desktop::Impl {
       XRenderComposite(d, PictOpOver, mine.picture, 0, back.picture, 0, 0, 0, 0, 0, 0, unsigned(w), unsigned(h));
     }
     if (lens) {
-      PaintLens(i, r);
+      if (q.lensAt.intersects(r)) PaintLens(i, r, nullptr);
+      if (copied) PaintLens(size_t(c.from), r, &c);
       if (sign) {
         px = pixels.Get(n);
         signs.Paint(i, r, px, w);
@@ -617,13 +642,18 @@ struct X11Desktop::Impl {
 
   // The rim is there already, with a white disc. On it goes the desktop below us with what the pen has drawn, enlarged as in canvas.cpp: between
   // the pixels, and at the edge of the screen it goes on with the last ones.
-  void PaintLens(size_t i, const QRect& r) {
+  // The copy in the presenter view shows the same, only smaller.
+  void PaintLens(size_t i, const QRect& r, const Canvas::Copy* c) {
     Place& q = places[i];
     Canvas::LensView v;
     if (!canvas.LensAt(i, &v) || q.lensFrom.isEmpty()) return;
     Display* d = x.d;
     const QRect from = q.lensFrom;
-    const int side = v.shape.Side();
+    // Where it goes, its middle there, and how much larger than the desktop it is there.
+    const double scale = c ? double(c->at.width()) / c->part.width() : 1, zoom = v.zoom * scale;
+    const QRect at = c ? Smaller(*c, q.lensAt) : q.lensAt;
+    const double mx = c ? c->at.x() + (v.x - c->part.x()) * scale : v.x, my = c ? c->at.y() + (v.y - c->part.y()) * scale : v.y;
+    if (at.isEmpty()) return;
     Drop(small);  // exactly as large as the picture, or its edge would not go on
     Room(small, from.size());
     if (!under.Empty()) under.Draw(small.picture, from.translated(q.at.topLeft()));
@@ -637,34 +667,56 @@ struct X11Desktop::Impl {
       Drop(b);
     }
     XTransform t{};
-    t.matrix[0][0] = t.matrix[1][1] = XDoubleToFixed(1 / v.zoom);
-    t.matrix[0][2] = XDoubleToFixed(v.x - side / 2. / v.zoom - from.x());
-    t.matrix[1][2] = XDoubleToFixed(v.y - side / 2. / v.zoom - from.y());
+    t.matrix[0][0] = t.matrix[1][1] = XDoubleToFixed(1 / zoom);
+    t.matrix[0][2] = XDoubleToFixed(v.x + (at.x() - mx) / zoom - from.x());
+    t.matrix[1][2] = XDoubleToFixed(v.y + (at.y() - my) / zoom - from.y());
     t.matrix[2][2] = XDoubleToFixed(1);
     XRenderSetPictureTransform(d, small.picture, &t);
     XRenderSetPictureFilter(d, small.picture, FilterBilinear, nullptr, 0);
     XRenderPictureAttributes a{};
     a.repeat = RepeatPad;
     XRenderChangePicture(d, small.picture, CPRepeat, &a);
-    XRenderComposite(d, PictOpOver, small.picture, Mask(v), back.picture, 0, 0, 0, 0, q.lensAt.x() - r.x(), q.lensAt.y() - r.y(), unsigned(side), unsigned(side));
+    XRenderComposite(d, PictOpOver, small.picture, Mask(discs[c != nullptr], at.size(), mx - at.x(), my - at.y(), v.shape.radius * scale, v.opacity),
+                     back.picture, 0, 0, 0, 0, at.x() - r.x(), at.y() - r.y(), unsigned(at.width()), unsigned(at.height()));
   }
 
-  Picture Mask(const Canvas::LensView& v) {
-    const int side = v.shape.Side(), alpha = int(v.opacity * 255 + 0.5f);
-    if (lensMask && maskSide == side && maskRadius == v.shape.radius && maskAlpha == alpha) return lensMask;
-    if (lensMask) XRenderFreePicture(x.d, lensMask);
-    uint32_t* px = pixels.Get(size_t(side) * size_t(side));
-    for (int y = 0; y < side; ++y)
-      for (int k = 0; k < side; ++k) {
-        const float dx = float(k) + 0.5f - float(side) * 0.5f, dy = float(y) + 0.5f - float(side) * 0.5f;
-        px[size_t(y) * size_t(side) + size_t(k)] = Premul(0, int(Clamp(float(v.shape.radius) + 0.5f - std::sqrt(dx * dx + dy * dy), 0.f, 1.f) * float(alpha) + 0.5f));
+  static QRect Smaller(const Canvas::Copy& c, const QRect& r) {
+    if (r.isEmpty()) return {};
+    const double sx = double(c.at.width()) / c.part.width(), sy = double(c.at.height()) / c.part.height();
+    return QRectF((r.x() - c.part.x()) * sx, (r.y() - c.part.y()) * sy, r.width() * sx, r.height() * sy).toAlignedRect().translated(c.at.topLeft()) & c.at;
+  }
+
+  // What the desktop looks like here without us. Only now and then: all of it goes through the connection.
+  QImage PictureOf(const QRect& r) {
+    if (r.isEmpty() || under.Empty()) return {};
+    Bitmap b;
+    Room(b, r.size());
+    under.Draw(b.picture, r);
+    XImage* i = XGetImage(x.d, b.map, 0, 0, unsigned(r.width()), unsigned(r.height()), AllPlanes, ZPixmap);
+    Drop(b);
+    if (!i) return {};
+    QImage q;
+    if (i->bits_per_pixel == 32) q = QImage(reinterpret_cast<const uchar*>(i->data), i->width, i->height, i->bytes_per_line, QImage::Format_RGB32).copy();
+    XDestroyImage(i);
+    return q;
+  }
+
+  Picture Mask(Disc& m, QSize size, double cx, double cy, double radius, float opacity) {
+    const int alpha = int(opacity * 255 + 0.5f);
+    if (m.picture && m.size == size && m.x == cx && m.y == cy && m.radius == radius && m.alpha == alpha) return m.picture;
+    if (m.picture) XRenderFreePicture(x.d, m.picture);
+    const int w = size.width(), h = size.height();
+    uint32_t* px = pixels.Get(size_t(w) * size_t(h));
+    for (int y = 0; y < h; ++y)
+      for (int k = 0; k < w; ++k) {
+        const float dx = float(k + 0.5 - cx), dy = float(y + 0.5 - cy);
+        px[size_t(y) * size_t(w) + size_t(k)] = Premul(0, int(Clamp(float(radius) + 0.5f - std::sqrt(dx * dx + dy * dy), 0.f, 1.f) * float(alpha) + 0.5f));
       }
-    const Pixmap map = XCreatePixmap(x.d, x.root, unsigned(side), unsigned(side), 32);
-    pixels.Put(map, gc, QRect(0, 0, side, side));
-    lensMask = XRenderCreatePicture(x.d, map, x.argb32, 0, nullptr);
+    const Pixmap map = XCreatePixmap(x.d, x.root, unsigned(w), unsigned(h), 32);
+    pixels.Put(map, gc, QRect(0, 0, w, h));
+    m = {XRenderCreatePicture(x.d, map, x.argb32, 0, nullptr), size, cx, cy, radius, alpha};
     XFreePixmap(x.d, map);  // the picture keeps it
-    maskSide = side, maskRadius = v.shape.radius, maskAlpha = alpha;
-    return lensMask;
+    return m.picture;
   }
 
   // ------------------------------------------------------------------ events
@@ -893,4 +945,12 @@ void X11Desktop::PointerTo(int screen) {
   XWarpPointer(d_->x.d, kNone, d_->x.root, 0, 0, 0, 0, c.x(), c.y());
   XFlush(d_->x.d);
   if (d_->effect != Effect::None) d_->Want();
+}
+
+bool X11Desktop::IntoShow() {
+  Canvas::Point p;
+  if (!d_ || !d_->Where(&p) || !d_->copy.IntoShow(&p.x, &p.y)) return false;
+  XWarpPointer(d_->x.d, kNone, d_->x.root, 0, 0, 0, 0, int(std::lround(p.x)), int(std::lround(p.y)));
+  XFlush(d_->x.d);
+  return true;
 }

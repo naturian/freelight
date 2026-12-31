@@ -121,7 +121,7 @@ jobs:
           setcap -r /usr/bin/kwin_wayland
 
       - name: Effects on KDE
-        run: bash tests/nested/kde.sh build pictures effects clicks touch esc clock lens mirrored scaled restart crash real
+        run: bash tests/nested/kde.sh build pictures effects clicks touch esc clock lens presenter mirrored scaled restart crash real
 
       - name: Effects on GNOME
         if: success() || failure()
@@ -205,9 +205,9 @@ jobs:
       - name: Install, start, remove
         run: bash tests/nested/package.sh package/*.${{ matrix.kind }} gnome
 
-  # Minutes on a Mac count ten times in a private repository, so only when it is about macOS.
+  # Minutes on a Mac would count ten times if the repository were private: then only when it is about macOS.
   macos:
-    if: github.ref == 'refs/heads/macos' || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    if: github.ref == 'refs/heads/macos' || (github.event_name == 'pull_request' && !github.event.repository.private) || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

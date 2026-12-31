@@ -43,6 +43,7 @@ void Canvas::SetPlaces(const std::vector<Place>& places) {
   wish_.Forget();
   ask_ = false;
   picture_ = QImage();
+  copy_ = shown_ = Copy();
   HideClock();
 }
 
@@ -167,6 +168,22 @@ bool Canvas::Frame(double now, Point p, bool stalled) {
     d &= whole;
   }
   all_ = false;
+
+  Copy next;
+  const auto fits = [this](int place, const QRect& r) {
+    return place >= 0 && size_t(place) < places_.size() && !r.isEmpty() && QRect(QPoint(), places_[size_t(place)].size).contains(r);
+  };
+  if (copy_.from != copy_.to && fits(copy_.from, copy_.part) && fits(copy_.to, copy_.at) && fades_.Shown(size_t(copy_.from))) next = copy_;
+  if (const Copy was = std::exchange(shown_, next); !(was == next)) {
+    if (was.to >= 0) damage_[size_t(was.to)] += was.at;
+    if (next.to >= 0) damage_[size_t(next.to)] += next.at;
+  } else if (next.to >= 0) {
+    const double sx = double(next.at.width()) / next.part.width(), sy = double(next.at.height()) / next.part.height();
+    for (const QRect& r : damage_[size_t(next.from)] & next.part) {
+      const QRectF f((r.x() - next.part.x()) * sx, (r.y() - next.part.y()) * sy, r.width() * sx, r.height() * sy);
+      damage_[size_t(next.to)] += f.toAlignedRect().adjusted(-1, -1, 1, 1).translated(next.at.topLeft()) & next.at;
+    }
+  }
   return more;
 }
 
@@ -375,6 +392,70 @@ void Canvas::PaintLens(size_t place, const QRect& part, uint32_t* out, int strid
 void Canvas::Paint(size_t place, const QRect& part, uint32_t* out, int stride) const {
   if (place >= places_.size() || part.isEmpty()) return;
   const Seen s = Look(place);
+  PaintEffects(place, s, part, out, stride);
+  if (shown_.to == int(place) && shown_.at.intersects(part)) PaintCopy(part, out, stride);
+  if (s.toast > 0.f) Lay(toast_, s.toastAt.topLeft(), s.toast, part, out, stride);
+  if (!s.clockAt.isEmpty()) Lay(clock_.image, s.clockAt.topLeft(), 1.f, part, out, stride);
+}
+
+// Drawn in full size and then made smaller, each pixel from all those it covers.
+void Canvas::PaintCopy(const QRect& part, uint32_t* out, int stride) const {
+  const QRect r = shown_.at & part, from = shown_.part;
+  struct Span {
+    int first;                   // counted from the first pixel drawn
+    std::vector<uint32_t> much;  // of 4096 together
+  };
+  const auto spans = [](int begin, int count, int small, int large, int* low, int* high) {
+    std::vector<Span> all;
+    const double step = double(large) / small;
+    *low = large, *high = 0;
+    for (int i = begin; i < begin + count; ++i) {
+      const double a = i * step, b = a + step;
+      Span s{std::min(int(a), large - 1), {}};
+      uint32_t left = 4096;
+      for (int k = s.first; k < large && (k < b - 1e-6 || k == s.first); ++k) {
+        const uint32_t w = std::min(left, uint32_t(std::lround((std::min(b, k + 1.) - std::max(a, double(k))) / step * 4096)));
+        s.much.push_back(w), left -= w;
+      }
+      s.much.back() += left;
+      *low = std::min(*low, s.first), *high = std::max(*high, s.first + int(s.much.size()));
+      all.push_back(std::move(s));
+    }
+    for (Span& s : all) s.first -= *low;
+    return all;
+  };
+  int x0, x1, y0, y1;
+  const std::vector<Span> across = spans(r.x() - shown_.at.x(), r.width(), shown_.at.width(), from.width(), &x0, &x1);
+  const std::vector<Span> down = spans(r.y() - shown_.at.y(), r.height(), shown_.at.height(), from.height(), &y0, &y1);
+  const QRect need(from.x() + x0, from.y() + y0, x1 - x0, y1 - y0);
+  const int wide = need.width();
+  large_.resize(size_t(wide) * size_t(need.height()));
+  PaintEffects(size_t(shown_.from), Look(size_t(shown_.from)), need, large_.data(), wide);
+  std::vector<uint32_t> sums(size_t(wide) * 4);
+  for (int y = 0; y < r.height(); ++y) {
+    const Span& rows = down[size_t(y)];
+    std::fill(sums.begin(), sums.end(), 0u);
+    for (size_t k = 0; k < rows.much.size(); ++k) {
+      const uint32_t* px = large_.data() + (size_t(rows.first) + k) * size_t(wide);
+      const uint32_t w = rows.much[k];
+      for (size_t x = 0; x < size_t(wide); ++x)
+        for (size_t c = 0; c < 4; ++c) sums[4 * x + c] += ((px[x] >> (8 * c)) & 255) * w;
+    }
+    uint32_t* to = out + ptrdiff_t(r.y() - part.y() + y) * stride + (r.x() - part.x());
+    for (int x = 0; x < r.width(); ++x, ++to) {
+      const Span& s = across[size_t(x)];
+      uint32_t p = 0;
+      for (size_t c = 0; c < 4; ++c) {
+        uint64_t sum = 0;
+        for (size_t k = 0; k < s.much.size(); ++k) sum += uint64_t(sums[4 * (size_t(s.first) + k) + c]) * s.much[k];
+        p |= uint32_t((sum + (1u << 23)) >> 24) << (8 * c);
+      }
+      if (p) *to = Over(p, *to);
+    }
+  }
+}
+
+void Canvas::PaintEffects(size_t place, const Seen& s, const QRect& part, uint32_t* out, int stride) const {
   const uint32_t dim = ScalePx(uint32_t(DimAlpha(look_)) << 24, s.dim);
   for (int y = 0; y < part.height(); ++y) std::fill_n(out + ptrdiff_t(y) * stride, part.width(), dim);
   if (const QRect r = s.hole & part; !r.isEmpty()) {
@@ -396,6 +477,4 @@ void Canvas::Paint(size_t place, const QRect& part, uint32_t* out, int stride) c
   }
   PaintLens(place, part, out, stride);
   if (s.dot > 0.f) Lay(Dot(place).px.data(), Dot(place).w, Dot(place).h, s.dotAt.topLeft(), s.dot, part, out, stride);
-  if (s.toast > 0.f) Lay(toast_, s.toastAt.topLeft(), s.toast, part, out, stride);
-  if (!s.clockAt.isEmpty()) Lay(clock_.image, s.clockAt.topLeft(), 1.f, part, out, stride);
 }

@@ -7,7 +7,7 @@
 //   test_qt_gnome port FILE STEADY.JS
 //                            writes a script that does with the extension's steady.js what src/hand.h has done, and says how far they differ.
 //                            Without arguments this is run, too, if there is gjs or node
-//   test_qt_gnome window APP SCREEN|- TITLE
+//   test_qt_gnome window APP SCREEN|- TITLE [slide|presenter: see fake_slide.h]
 //                            plays another program, full-screen on that screen, and says which clicks and keys it gets
 #include <QtCore/QAbstractEventDispatcher>
 #include <QtCore/QCoreApplication>
@@ -41,6 +41,7 @@ static int g_failures = 0;
     if (!ok) ++g_failures;                                    \
   } while (0)
 #include "fake_hidraw.h"
+#include "fake_slide.h"
 #include "test_reports.h"
 
 namespace {
@@ -227,8 +228,14 @@ int Compare(const QStringList& a) {
 
 // -------------------------------------------------------------------------- somebody else's program
 class Show : public QRasterWindow {
+ public:
+  QString other;
+
+ private:
   void paintEvent(QPaintEvent*) override {
     QPainter p(this);
+    if (other == "slide") return PaintSlide(p, QRect(QPoint(), size()));
+    if (other == "presenter") return PaintPresenter(p, QRect(QPoint(), size()));
     p.fillRect(QRect(QPoint(), size()), QColor(0xF4, 0xF4, 0xF0));
     for (int y = 0; y * 60 < height(); ++y)
       for (int x = 0; x * 80 < width(); ++x)
@@ -250,6 +257,7 @@ int Play(QGuiApplication& app) {
   QGuiApplication::setDesktopFileName(a.value(2));
   Show w;
   w.setTitle(a.value(4));
+  w.other = a.value(5);
   w.resize(700, 400);
   if (a.value(3) == "-") {
     w.show();

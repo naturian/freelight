@@ -7,7 +7,7 @@
 //   test_qt_layer play           somebody at another mouse and keyboard, see Play
 //   test_qt_layer bridge NODE... brings what our real mouse and keyboard (/dev/uinput) send into the nested desktop, which does not read
 //                                them itself. For "live" with FREELIGHT_TEST_UINPUT=1, which then sends as the app does and says NODE
-//   test_qt_layer show [N] [app] a full-screen window on screen N that writes down everything it gets
+//   test_qt_layer show [N] [app] [slide|presenter] a full-screen window on screen N that writes down everything it gets
 //   test_qt_layer window         an ordinary one
 //   test_qt_layer shot NAME FILE a picture of that screen, with everything on it
 //   test_qt_layer px FILE X Y    how bright it is there, 0 to 255, and the colour
@@ -44,6 +44,7 @@ static int g_failures = 0;
     if (!ok) ++g_failures;                                    \
   } while (0)
 #include "fake_hidraw.h"
+#include "fake_slide.h"
 #include "test_reports.h"
 
 namespace {
@@ -465,9 +466,12 @@ int RunLive(int argc, char** argv) {
 class Slides : public QWidget {
  public:
   int slide = 1;
+  QString other;  // "slide", "presenter": see fake_slide.h
   Slides() { setMouseTracking(true); }
   void paintEvent(QPaintEvent*) override {
     QPainter p(this);
+    if (other == "slide") return PaintSlide(p, rect());
+    if (other == "presenter") return PaintPresenter(p, rect());
     p.fillRect(rect(), slide % 2 ? QColor(200, 210, 220) : QColor(230, 200, 170));
     p.setPen(QColor(90, 90, 90));
     for (int x = 0; x < width(); x += 100) p.drawLine(x, 0, x, height()), p.drawText(x + 3, 12, QString::number(x));
@@ -506,6 +510,7 @@ int RunSlides(int argc, char** argv, bool full) {
   const QStringList a = app.arguments();
   QGuiApplication::setDesktopFileName(a.value(3, full ? "libreoffice-impress" : "org.example.editor"));
   Slides s;
+  s.other = a.value(4);
   s.setWindowTitle("Test");
   s.resize(700, 400);
   if (full) {

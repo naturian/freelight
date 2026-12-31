@@ -18,6 +18,7 @@
 #include "desktop.h"
 #include "desktop_layer_wire.h"
 #include "kwin.h"
+#include "slide_copy.h"
 
 class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link::Host {
  public:
@@ -46,6 +47,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   void Rest() override { resting_ = true; }
 
   void PointerTo(int screen) override;
+  bool IntoShow() override;
   void LetThrough(std::function<void()> go) override;
   void LetThroughEnd() override;
   void TakeEsc(bool take, std::function<void()> done) override;
@@ -92,6 +94,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   void PassOn();
   void Drop();
   void Snap(int place, int number);
+  void LookForSlide();
 
   DesktopHost* host_ = nullptr;
   LayerWire wire_;
@@ -105,6 +108,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   int losses_ = 0;
 
   Canvas canvas_;
+  SlideCopy copy_{[this] { Soon(); }};
   Effect effect_ = Effect::None;
   bool started_ = false;  // the canvas knows of the effect: before that we wait for the pointer
   bool more_ = false, dirty_ = false, posted_ = false;

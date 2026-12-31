@@ -102,6 +102,8 @@ class Desktop {
 
   // ---- pointer, clicks and Esc
   virtual void PointerTo(int screen) = 0;    // into the middle of it
+  // From the slide in the presenter view to the same place of the show. False: it is not on that, or nobody knows where that is.
+  virtual bool IntoShow() { return false; }
   // A click, a drag or the wheel is about to be sent and has to reach what is below us. Call go once it would, now or
   // later. (After 300 ms it is sent anyway.) LetThroughEnd: that is over, the mouse button is up.
   virtual void LetThrough(std::function<void()> go) { go(); }

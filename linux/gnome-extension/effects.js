@@ -11,11 +11,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {compat} from './compat.js';
 import * as shapes from './shapes.js';
+import {findSlide} from './slide.js';
 import {Hand} from './steady.js';
 
 const {Picture, smooth} = shapes;
 
 const TILE = 256;  // ink: pixels
+const FOUND = 8000, AGAIN = 1500;  // ms, until the slide in the presenter view is looked for once more
 const LINES = 300;  // ... pieces in one tile, before another one is laid over it
 const TILES = 1500;  // ... of them in all. The oldest go first
 
@@ -42,9 +44,10 @@ class Place {
     this.actor = new Clutter.Actor({x, y, width: w, height: h, clip_to_allocation: true});
     // The ink fades as one, also where two tiles lie on each other.
     this.ink = new Clutter.Actor({width: w, height: h, offscreen_redirect: Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY});
-    this.above = new Clutter.Actor();
-    this.below = new Clutter.Actor();
-    for (const a of [this.below, this.ink, this.above])
+    this.above = new Clutter.Actor({width: w, height: h});
+    this.below = new Clutter.Actor({width: w, height: h});
+    this.signs = new Clutter.Actor();  // message and clock
+    for (const a of [this.below, this.ink, this.above, this.signs])
       this.actor.add_child(a);
     parent.add_child(this.actor);
     this.dim = 0;
@@ -141,6 +144,29 @@ class Dot {
   }
 }
 
+// All but message and clock once more, smaller, on the slide in the presenter view.
+class Copy {
+  constructor(layer, place) {
+    this.place = place;
+    this.actor = new Clutter.Actor({clip_to_allocation: true});
+    this._all = new Clutter.Actor();
+    this._all.set_pivot_point(0, 0);
+    for (const source of [place.below, place.ink, place.above])
+      this._all.add_child(new Clutter.Clone({source}));
+    this.actor.add_child(this._all);
+    layer.insert_child_at_index(this.actor, 0);
+  }
+
+  // slide, show: the same part of both, on the stage.
+  move(slide, show) {
+    const sx = slide.w / show.w, sy = slide.h / show.h;
+    this.actor.set_position(slide.x, slide.y);
+    this.actor.set_size(slide.w, slide.h);
+    this._all.set_scale(sx, sy);
+    this._all.set_translation((this.place.x - show.x) * sx, (this.place.y - show.y) * sy, 0);
+  }
+}
+
 export class Effects {
   // tell: {ink(there), clockMoved(x, y), failed(error)}
   constructor(tell) {
@@ -176,7 +202,8 @@ export class Effects {
     this._wakeLater('hand', 0);
     this._places = [];
     this._look = null;
-    this._lens = this._dot = this._toast = this._clock = null;
+    this._lens = this._dot = this._toast = this._clock = this._copy = this._slide = null;
+    this._wakeLater('slide', 0);
     this._stroke = new shapes.Stroke();
     this._trail = [];
     this._hand = new Hand();
@@ -223,6 +250,8 @@ export class Effects {
   }
 
   setEffect(name) {
+    if (this._effect === 'none')
+      this._begun = {};
     this._effect = name;
     this._pointer();
     this._wake();
@@ -389,9 +418,111 @@ export class Effects {
       }
     }
     this._show();
+    this._present(at);
     // On its way between two pixels. GNOME only waits for the screen when there is something new to draw, else we would be asked without a pause.
     this._wakeLater('hand', hand.settling && !more ? 16 : 0);
     return more;
+  }
+
+  // ---- the presenter view
+  // Which screen the audience sees, and on which one this program has its presenter view. null: there is none.
+  setPresenter(presenter) {
+    if (JSON.stringify(presenter) === JSON.stringify(this._presenter ?? null))
+      return;
+    this._presenter = presenter;
+    this._slide = null;
+    this._misses = 0;
+    this._wake();
+  }
+
+  // Something was moved, opened or closed. Ink stays without any frames, but the presenter view may be elsewhere now.
+  windowsChanged() {
+    if (this._any && this._presenter)
+      this._wake();
+  }
+
+  _windowOn(screen, pid = 0) {
+    return global.get_window_actors().reverse().find(a => {
+      const w = a.meta_window;
+      return w && a.visible && !w.minimized && w.get_monitor() === screen && (pid ? w.get_pid() === pid && w.get_frame_rect().width >= 300
+        : w.is_fullscreen());
+    });
+  }
+
+  // Where the slide and the show are on the stage; null: not known, or something lies on it.
+  _slideOn(view) {
+    const place = this._places[this._presenter?.show], {found, w, h} = this._slide ?? {};
+    if (!view || !place || !found)
+      return null;
+    const r = view.meta_window.get_buffer_rect(), {slide, part} = found;
+    if (r.width !== w || r.height !== h)
+      return null;
+    const at = {x: r.x + slide.x * w, y: r.y + slide.y * h, w: slide.w * w, h: slide.h * h};
+    const x = at.x + at.w / 2, y = at.y + at.h / 2;
+    const upper = global.get_window_actors().reverse().find(a => {
+      const f = a.meta_window?.get_frame_rect();
+      return f && a.visible && !a.meta_window.minimized && x >= f.x && x < f.x + f.width && y >= f.y && y < f.y + f.height;
+    });
+    return upper === view
+      ? {slide: at, show: {x: place.x + part.x * place.w, y: place.y + part.y * place.h, w: part.w * place.w, h: part.h * place.h}} : null;
+  }
+
+  _present(at) {
+    const p = this._presenter, place = this._places[p?.show];
+    const view = place && this._any ? this._windowOn(p.screen, p.pid) : null;
+    if (view && (this._hasInk || at === place))
+      this._lookForSlide(view);
+    const both = this._slideOn(view);
+    if (!both) {
+      this._copy?.actor.destroy();
+      this._copy = null;
+      return;
+    }
+    this._copy ??= new Copy(this._layer, place);
+    this._copy.move(both.slide, both.show);
+  }
+
+  // Only when an effect begins, or if it was not found: taking the pictures costs a moment in which nothing moves.
+  _lookForSlide(view) {
+    const now = GLib.get_monotonic_time() / 1000, r = view.meta_window.get_buffer_rect(), known = this._slide;
+    const same = known && known.w === r.width && known.h === r.height;
+    if (this._looking || this._noPictures || (same && (this._lookedFor === this._begun || now < known.next)))
+      return;
+    const show = this._windowOn(this._presenter.show);
+    if (!show)
+      return;
+    this._lookedFor = this._begun;
+    const asked = this._presenter, before = same ? known.found : null, wanted = () => this._layer && this._presenter === asked;
+    this._looking = true;
+    findSlide(view, show, before, wanted).then(found => {
+      if (!wanted())
+        return;
+      this._misses = found ? 0 : (this._misses ?? 0) + 1;
+      const wait = found ? FOUND : Math.min(FOUND, this._misses * AGAIN);
+      // Not just in the middle of a transition?
+      this._slide = {found: found ?? (this._misses < 3 ? before : null), w: r.width, h: r.height, next: GLib.get_monotonic_time() / 1000 + wait};
+      if (!found) {
+        this._lookedFor = null;
+        this._wakeLater('slide', wait + 1);
+      }
+    }).catch(e => {
+      this._noPictures = true;  // all the rest works without
+      logError(e, 'Freelight');
+    }).finally(() => {
+      this._looking = false;
+      if (this._layer)
+        this._wake();
+    });
+  }
+
+  // From the slide in the presenter view to the same place of the show. False: the pointer is not on it.
+  intoShow() {
+    const p = this._presenter, both = p && this._slideOn(this._windowOn(p.screen, p.pid));
+    const [{x, y}] = this._tracker.get_pointer(), {slide: a, show: b} = both ?? {};
+    if (!both || x < a.x || y < a.y || x >= a.x + a.w || y >= a.y + a.h)
+      return false;
+    compat.seat().warp_pointer(Math.round(b.x + (x - a.x) / a.w * b.w), Math.round(b.y + (y - a.y) / a.h * b.h));
+    return true;
   }
 
   _make(thing) {
@@ -510,7 +641,7 @@ export class Effects {
       const actor = new St.Label({text, style: `background-color: ${rgba(t.back)}; color: ${rgba(t.fore)}; font-size: ${t.size}px;
         font-weight: 600; text-align: center; padding: ${t.padY}px ${t.padX}px; border-radius: ${t.corner}px;`});
       actor.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
-      place.above.add_child(actor);
+      place.signs.add_child(actor);
       actor.ensure_style();  // else it is measured in another font as long as nothing is shown yet
       const widest = Math.min((t.widest + 2 * t.padX) * u, place.w - 40 * u);
       const width = Math.min(Math.ceil(actor.get_preferred_width(-1)[1]) + 1, widest);
@@ -545,7 +676,7 @@ export class Effects {
     clock.actor.connect('button-press-event', (_a, event) => this._try(() => this._grab(clock, event)));
     clock.actor.connect('motion-event', (_a, event) => this._try(() => this._drag(clock, event)));
     clock.actor.connect('button-release-event', () => this._try(() => this._drop(clock)));
-    place.above.add_child(clock.actor);
+    place.signs.add_child(clock.actor);
     place.move(clock.actor, c.x, c.y);
     this._clock = clock;
     this._show();

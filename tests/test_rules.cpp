@@ -7,6 +7,7 @@
 
 #include "../src/fades.h"
 #include "../src/rules.h"
+#include "../src/slide_watch.h"
 
 static int g_failures = 0;
 #define CHECK(...)                                            \
@@ -345,6 +346,58 @@ static void TestEndings() {
   CHECK(!f.Clearing() && !f.HasInk());
 }
 
+// The presenter view: which window, when to look, and where the slide is then.
+static void TestSlideWatch() {
+  const std::vector<DisplayBox> two{{0, 0, 1440, 900}, {1440, 0, 1920, 1080}};
+  const std::vector<WindowBox> w{Window(9, 100, 100, 500, 400), Window(5, 1440, 0, 1920, 1080, true), Window(5, 0, 25, 1440, 875, true)};
+  CHECK(PresenterWindow(w, two, 1) == 2 && PresenterWindow(w, two, 0) == -1 && PresenterWindow(w, two, -1) == -1);
+  CHECK(PresenterWindow({w[0], w[2]}, two, 1) == -1);  // no show there
+  CHECK(PresenterWindow(w, {two[1]}, 0) == -1);
+  CHECK(WindowVisible(w, 2, 1000, 800) && !WindowVisible(w, 2, 300, 300) && !WindowVisible(w, 2, 1500, 300));
+
+  SlideWatch s;
+  SlideRect slide, show;
+  CHECK(!s.Wants(0) && !s.Where(&slide, &show));
+  s.Update(w, two, 1);
+  CHECK(s.Wants(0) && s.Show() == 1 && s.Screen() == 0 && s.Window() == SlideRect{0, 25, 1440, 875});
+  int n = s.Began();
+  CHECK(!s.Wants(0));
+  s.Failed(n, 100);
+  CHECK(!s.Wants(1000) && s.Wants(1700) && !s.Where(&slide, &show));
+  n = s.Began();
+  const SlideFound f{true, {0.5, 0.2, 0.25, 0.2}, {0.125, 0, 0.75, 1}};
+  s.Came(n, f, 2000);
+  CHECK(!s.Wants(5000) && s.Wants(10100) && s.Where(&slide, &show));
+  CHECK(slide == SlideRect{720, 200, 360, 175} && show == SlideRect{1680, 0, 1440, 1080});
+  s.Update(w, two, 1);
+  CHECK(s.Where(&slide, &show));
+  // Once it is not seen, as in a transition. Not three times.
+  s.Failed(s.Began(), 11000);
+  CHECK(s.Where(&slide, &show));
+  s.Failed(s.Began(), 13000), s.Failed(s.Began(), 17000);
+  CHECK(!s.Where(&slide, &show));
+  s.Came(s.Began(), f, 20000);
+  // Something lies on it, or it has moved.
+  auto v = w;
+  v[0].x = 700, v[0].y = 150;
+  s.Update(v, two, 1);
+  CHECK(!s.Where(&slide, &show));
+  v = w, v[2].x = 20, v[2].w = 1440;
+  s.Update(v, two, 1);
+  CHECK(s.Where(&slide, &show) && slide.x == 740);
+  // Another size: all over again, and an answer to the old question does not count.
+  n = s.Began();
+  v[2].w = 1000;
+  s.Update(v, two, 1);
+  CHECK(!s.Where(&slide, &show) && s.Wants(20001));
+  s.Came(n, f, 20002);
+  CHECK(!s.Where(&slide, &show));
+  s.Came(s.Began(), f, 20003);
+  CHECK(s.Where(&slide, &show));
+  s.Update({}, two, 1);
+  CHECK(!s.Where(&slide, &show) && !s.Wants(1e9));
+}
+
 int main() {
   TestShows();
   TestClockScreen();
@@ -355,6 +408,7 @@ int main() {
   TestFade();
   TestPictures();
   TestEndings();
+  TestSlideWatch();
   printf(g_failures ? "%d FAILED\n" : "all good\n", g_failures);
   return g_failures != 0;
 }

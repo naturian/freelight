@@ -77,6 +77,8 @@ DimLayers::DimLayers() {
   }
 }
 
+void DimLayers::Shrunk() { tile_.minificationFilter = kCAFilterTrilinear; }
+
 void DimLayers::Set(const ScreenBox& screen, const OverlayParams& look) {
   if (built_ && screen == screen_ && look == look_) return;
   screen_ = screen;
@@ -224,6 +226,26 @@ void InkLayers::Show() {
     }
     const FreeBitmap b{NewBitmap(t->px.data(), kTile, kTile)};
     if (b.c) t->layer.contents = CFBridgingRelease(CGBitmapContextCreateImage(b.c));  // a copy: we go on drawing
+  }
+}
+
+void InkLayers::Same(const InkLayers& as) {
+  if (!(screen_ == as.screen_)) Set(as.screen_);
+  if (as.tiles_.empty()) return Clear();
+  tiles_.resize(as.tiles_.size());
+  for (size_t i = 0; i < tiles_.size(); ++i) {
+    const Tile* from = as.tiles_[i].get();
+    if (!from || !from->layer) continue;
+    std::unique_ptr<Tile>& t = tiles_[i];
+    if (!t) {
+      t = std::make_unique<Tile>();
+      t->layer = PixelLayer();
+      t->layer.minificationFilter = kCAFilterTrilinear;
+      t->layer.contentsScale = screen_.scale;
+      t->layer.frame = from->layer.frame;
+      [root_ addSublayer:t->layer];
+    }
+    if (t->layer.contents != from->layer.contents) t->layer.contents = from->layer.contents;
   }
 }
 

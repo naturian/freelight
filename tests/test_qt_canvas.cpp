@@ -215,6 +215,65 @@ void TestInk() {
   CHECK(!s.more && !s.c.Shown(0) && !s.c.Shown(1) && s.Empty());
 }
 
+// The effects once more in the presenter view: smaller, only there, and drawing what has changed is enough.
+void TestCopy() {
+  printf("on the slide in the presenter view\n");
+  Canvas::Place show, desk;
+  show.x = 1600, show.w = 1920, show.h = 1080, show.size = {1920, 1080};
+  desk.w = 1600, desk.h = 900, desk.size = {1600, 900};
+  Screen s({desk, show});
+  Canvas::Copy c;
+  c.from = 1, c.to = 0, c.part = QRect(240, 0, 1440, 1080), c.at = QRect(101, 77, 607, 455);
+  s.c.SetCopy(c);
+  s.Frame();
+  Canvas::Copy now;
+  CHECK(!s.c.Shown(0) && !s.c.Copied(0, &now));
+  s.x = 1600 + 960, s.y = 540;
+  s.c.SetEffect(Effect::Spotlight);
+  s.Frame(40);
+  CHECK(s.c.Shown(0) && s.c.Copied(0, &now) && now == c && s.Same());
+  CHECK(s.Alpha(0, 0) == 0 && s.Alpha(100, 200) == 0 && s.Alpha(102, 78) == 183 && s.Alpha(707, 531) == 183 && s.Alpha(708, 531) == 0);
+  CHECK(s.Alpha(101 + 303, 77 + 227) == 0);  // the hole is in the middle of the slide
+  for (int i = 0; i < 40; ++i) {
+    s.x += 7.3, s.y -= 3.1;
+    s.Frame();
+    CHECK_QUIET(s.Same());
+  }
+  c.at.translate(200, 30);  // its window was moved
+  s.c.SetCopy(c);
+  s.Frame();
+  CHECK(s.Same() && s.Alpha(102, 78) == 0 && s.Alpha(302, 108) == 183);
+  s.c.SetEffect(Effect::Draw);
+  for (int i = 0; i < 60; ++i) {
+    s.x = 1600 + 500 + i * 13, s.y = 300 + i * 5;
+    s.Frame();
+    if (i % 10 == 0) CHECK_QUIET(s.Same());
+  }
+  s.c.SetEffect(Effect::None);
+  s.Frame(60);
+  CHECK(!s.more && s.c.HasInk() && s.c.Shown(0) && s.Same());
+  int inked = 0;
+  for (int y = c.at.top(); y <= c.at.bottom(); ++y)
+    for (int x = c.at.left(); x <= c.at.right(); ++x) inked += s.Alpha(x, y) > 0;
+  CHECK(inked > 500);
+  s.c.ShowClock({}, 0);
+  s.Frame();
+  CHECK(s.Same());
+  s.c.HideClock();
+  s.c.SetCopy({});  // something was laid on it
+  s.Frame();
+  CHECK(!s.c.Shown(0) && s.c.Shown(1) && s.Same());
+  s.c.SetCopy(c);
+  s.c.ClearInk();
+  s.Frame(60);
+  CHECK(!s.more && s.Empty() && !s.c.Shown(0));
+  c.at = QRect(1300, 0, 607, 455);  // not on the screen
+  s.c.SetCopy(c);
+  s.c.SetEffect(Effect::Laser);
+  s.Frame(40);
+  CHECK(s.c.Shown(1) && !s.c.Shown(0) && s.Same());
+}
+
 void TestSigns() {
   printf("message and clock\n");
   Screen s({Place(0, 1280, 800, 1)});
@@ -463,6 +522,7 @@ int main(int argc, char** argv) {
   TestLens();
   TestInk();
   TestSteady();
+  TestCopy();
   TestSigns();
   TestAnything();
   TestSpeed();

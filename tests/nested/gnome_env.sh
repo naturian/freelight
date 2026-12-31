@@ -52,9 +52,9 @@ say() {
   for i in $(seq 60); do tail -n +$((n + 1)) "$N/log/drive.log" | grep -q '^done' && break; sleep 0.05; done
   tail -n +$((n + 1)) "$N/log/drive.log" | grep -v '^done'
 }
-# play NAME APP SCREEN TITLE: another program, see there. Qt 6.4 leaves it to GNOME on which screen it is full.
+# play NAME APP SCREEN TITLE [PICTURE]: another program, see there. Qt 6.4 leaves it to GNOME on which screen it is full.
 play() {
-  bg "$1" "$T" window "$2" "$3" "$4"; sleep 1
+  bg "$1" "$T" window "$2" "$3" "$4" ${5:-}; sleep 1
   [ "$3" = - ] || js "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === '$4');
     if (w.get_monitor() !== $3) { w.unmake_fullscreen(); await wait(300); w.move_to_monitor($3); await wait(300); w.make_fullscreen(); } await wait(300)" >/dev/null
 }

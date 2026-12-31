@@ -48,6 +48,7 @@ class DimLayers {
   void SetShape(bool rect);           // spotlight or squarelight
   void MoveTo(double x, double y);    // the middle of the hole, in points from the lower left
   void SetOpacity(float a) { root_.opacity = a; }
+  void Shrunk();  // it is shown smaller than it is, in the presenter view
 
  private:
   void Build();
@@ -68,6 +69,7 @@ class DotLayer {
   void Set(bool pen, const ScreenBox& screen, const OverlayParams& look);  // does nothing if it is that already
   void MoveTo(double x, double y);
   void SetOpacity(float a) { layer_.opacity = a; }
+  void Shrunk() { layer_.minificationFilter = kCAFilterTrilinear; }
 
  private:
   CALayer* layer_;
@@ -88,6 +90,7 @@ class LensLayer {
   void SetPicture(id surface);  // IOSurface or CGImage of the whole screen; nil lets go of it
   void MoveTo(double x, double y);
   void SetOpacity(float a) { root_.opacity = a; }
+  void Shrunk() { root_.minificationFilter = kCAFilterTrilinear; }
 
  private:
   CALayer* root_;
@@ -114,6 +117,7 @@ class InkLayers {
   void Set(const ScreenBox& screen);  // an empty one
   void Line(double x0, double y0, double x1, double y1, double width, uint32_t rgb);  // points from the lower left
   void Show();  // what is new, once per frame
+  void Same(const InkLayers& as);  // shows what those show, for the presenter view
   void Clear();
   bool Empty() const { return tiles_.empty(); }
   std::vector<InkPiece> Pieces() const;  // as shown

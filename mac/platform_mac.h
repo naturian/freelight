@@ -47,6 +47,7 @@ class MacPlatform : public Platform {
   // timer goes by PresentationRunning.
   virtual bool ScreenFilled();
   void Recenter() override;
+  void IntoShow() override;
   void HideCursor(bool hide) override { overlay_.HideCursor(hide); }
   void HoldPointerSpeed(int level) override { macspeed::Hold(level); }
   void ReleasePointerSpeed() override { macspeed::Release(); }

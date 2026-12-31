@@ -4,6 +4,7 @@
 #pragma once
 #include "../src/common.h"
 #include "../src/settings.h"
+#include "../src/slide_watch.h"
 
 class MacOverlay {
  public:
@@ -30,6 +31,13 @@ class MacOverlay {
   // more whether we may record the screen: only do it if the magnifier is used, and never during a show.
   static bool LensPrepared();
   static void PrepareLens();
+
+  // The windows and screens there are, for the presenter view: the effects are also shown on the slide there. Finding it takes
+  // the permission "Screen Recording", too; without it, or without this, there is just no such copy.
+  std::function<void(std::vector<WindowBox>*, std::vector<DisplayBox>*)> lookAround;
+  // The place in the show for this point of the slide in the presenter view, both as the list of windows has them. False: it is
+  // not on that slide, or nobody knows where that is.
+  bool InShow(double* x, double* y) const;
 
   // Called once, when the magnifier is wanted and the permission is missing: not during SetEffect but
   // right after it. A show may be running, so this is not the moment for a window.

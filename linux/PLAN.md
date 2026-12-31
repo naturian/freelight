@@ -127,6 +127,9 @@ If nobody can see windows, `CanPan` is false: a mouse button pressed on a runnin
   same in `effects.js`). The very first magnifier may take a second where there is no graphics card: its shader has to be made.
 - **The tremble of the hand:** `src/steady.h` takes it out, `src/hand.h` adds what macOS and Linux need for it, and `steady.js` is the same once more
   for GNOME. `test_qt_gnome port` compares the two number for number. An effect is still on its way after the last event of the pointer.
+- **The presenter view:** no program says where its slide is, so `src/find_slide.h` looks for a smaller copy of the show in it. X11 and KDE
+  take pictures of both windows (`qt/slide_copy.*`), and `Canvas` draws what is on the show once more, smaller. In GNOME the extension does both by
+  itself (`slide.js`): a picture never goes over the bus, or any program could ask for one. It looks when an effect begins, not in the middle.
 - **GNOME, versions:** after an update GNOME runs the old code until the next login. So `Hello` answers with a sum of the files it was loaded from, and
   the app has been built with that of its own. If they differ, it says what to do, and has to get along with the version before until then.
 - **GNOME, another program is faster:** the extension serves one at a time. If it does not answer us, the settings say so, and we go on asking every ten seconds.
