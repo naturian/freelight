@@ -85,9 +85,10 @@ trembles() {
 is "strong: it rests, gets there by itself, and then there are no more frames" 'trembles 3' '\[false,0,0,true,0,0,0\]'
 is "off: as the pointer" 'trembles 0' '\[true,0,0,false,0,0,0\]'
 say look steady 3
+# The line may trail by up to 4, and half a pixel more, because a stroke leaves out points that close to the one before.
 is "the line of the pen ends where the hand was" 'js "const e = ours()._effects; move(400, 420); await wait(300); e.setEffect(\"draw\"); await wait(100);
   for (let i = 1; i <= 8; ++i) { move(400 + i * 14, 420); await wait(16); } const behind = 512 - e._hand.at.x; e.setEffect(\"none\"); move(900, 420); await wait(400);
-  const end = Math.max(...[...e._places[0].tiles.values()].flatMap(t => t.lines).map(l => l[2])); return [behind > 0, behind > 4 ? end === 512 : Math.abs(end - 512) <= 4, behind, end]"' '\[true,true,*\]'
+  const end = Math.max(...[...e._places[0].tiles.values()].flatMap(t => t.lines).map(l => l[2])); return [behind > 0, behind > 4 ? end === 512 : Math.abs(end - 512) <= 4.5, behind, end]"' '\[true,true,*\]'
 say wipe; wait_ 400
 is "an app from before, which says nothing of it: off" 'js "const e = ours()._effects, {steady, ...look} = e._look; e.setLook(look, ours()._screens); e.setEffect(\"laser\");
   move(500, 420); await wait(100); move(506, 421); await wait(60); const {x, y} = e._hand.at; e.setEffect(\"none\"); await wait(300); return [steady, x, y]"' '\[3,506,421\]'

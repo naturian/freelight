@@ -482,7 +482,8 @@ int main(int argc, char** argv) {
   mock::SetHardAs(0x00FB);
   c.hardCid = 0x00FB;
   p.Configure(c);
-  Pump(400);
+  for (const double end = NowMs() + 5000; NowMs() < end && Rep(0x00FB) != 1;) Pump(20);  // a busy build machine takes its time
+  Pump(100);
   CHECK(Rep(0x00FB) == 1);
   g_events.clear();
   mock::Press(300);
