@@ -282,9 +282,10 @@ void Engine::UpdateEffect() {
   if (e == shown_) return;
   const bool previewing = previewEffect_ != Effect::None && e == previewEffect_ && !AnyHeld();
   const bool fromRemote = !previewing && (latched_ == Effect::None || AnyHeld());
-  if (shown_ == Effect::None && e != Effect::None && fromRemote && s_.recenter &&
-      NowMs() - lastEffectEnd_ > 3000 && e != Effect::Draw)
-    os_.Recenter();
+  if (shown_ == Effect::None && e != Effect::None && fromRemote) {
+    if (s_.recenter && NowMs() - lastEffectEnd_ > 3000 && e != Effect::Draw) os_.Recenter();
+    else os_.IntoShow();
+  }
   shown_ = e;
   ArmLens();  // switched on in the middle of a slide transition?
   shownFromRemote_ = fromRemote;

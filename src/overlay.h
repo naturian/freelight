@@ -6,6 +6,7 @@
 #pragma once
 #include "common.h"
 #include "look.h"
+#include "presenter_view.h"
 #include "settings.h"
 
 class Overlay {
@@ -19,10 +20,12 @@ class Overlay {
   void Toast(const std::wstring& text);
   void DisplayChanged();
   bool HasInk() const { return hasInk_.load(); }
+  const PresenterView& View() const { return view_; }
 
   struct Impl;
 
  private:
   Impl* impl_ = nullptr;
+  PresenterView view_;
   std::atomic<bool> hasInk_{false};
 };

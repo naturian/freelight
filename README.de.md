@@ -31,6 +31,9 @@ Siehe [Danksagung](#danksagung).
 - **Sehen, was passiert**: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, sobald
   du darauf zeigst, und zeigen beim Drücken einer Taste, was darauf liegt.
 - **Lupe mit Livebild**, wenn du magst (Einstellungen → Effekte → Lupe): Videos laufen in ihr weiter.
+- **Referentenansicht** (Windows, PowerPoint): Die Effekte erscheinen auch auf der aktuellen Folie in deiner
+  Referentenansicht. So kannst du zeigen, ohne die Präsentation selbst zu sehen. Teile in Videokonferenzen den
+  ganzen Bildschirm, nicht nur ein Fenster.
 - **Stabilisator**: nimmt das Zittern der Hand aus den Effekten, vor allem aus der Lupe.
 - **Halten und bewegen**: „Weiter“ oder „Zurück“ halten und den Spotlight bewegen, um zu scrollen, die
   Lautstärke zu ändern oder zu schwenken (in PowerPoint bei vergrößerter Folie). Oder beim Halten schnell

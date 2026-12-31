@@ -20,7 +20,10 @@ cl %FLAGS% /Fobuild\nav\ tests\test_nav.cpp src\cursor.cpp src\log.cpp /Fe:build
 if not exist build\engine mkdir build\engine
 cl %FLAGS% /Fobuild\engine\ tests\test_engine.cpp src\engine.cpp src\demo.cpp src\settings.cpp src\log.cpp /Fe:build\test_engine.exe /link /SUBSYSTEM:CONSOLE %LIBS% || exit /b 1
 if not exist build\steady mkdir build\steady
-cl %FLAGS% /Fobuild\steady\ tests\test_steady.cpp /Fe:build\test_steady.exe /link /SUBSYSTEM:CONSOLE %LIBS%
+cl %FLAGS% /Fobuild\steady\ tests\test_steady.cpp /Fe:build\test_steady.exe /link /SUBSYSTEM:CONSOLE %LIBS% || exit /b 1
+if not exist build\view mkdir build\view
+cl %FLAGS% /Fobuild\view\ tests\test_find_slide.cpp /Fe:build\test_find_slide.exe /link /SUBSYSTEM:CONSOLE %LIBS% || exit /b 1
+cl %FLAGS% /DFREELIGHT_ONE_SCREEN_TEST /Fobuild\view\ tests\test_presenter_view.cpp src\overlay.cpp src\presenter_view.cpp src\live_lens.cpp src\raster.cpp src\settings.cpp src\log.cpp /Fe:build\test_presenter_view.exe /link /SUBSYSTEM:CONSOLE %LIBS%
 exit /b %errorlevel%
 :bilder
 if not exist build\bilder mkdir build\bilder

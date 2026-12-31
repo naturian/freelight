@@ -262,6 +262,28 @@ struct Overlay::Impl {
   int curMon = 0;
   double lastBusy = 0;
 
+  // The same once more, small, on the slide in PowerPoint's presenter view.
+  struct Copy {
+    bool on = false;   // there is such a slide, and the pointer is on the show
+    RECT to{}, from{};  // the slide there, and in the show
+    float k = 1.f;     // how much smaller it is
+    Mon m;             // `to` as if it were a screen
+    DimLayer dim;
+    InkLayer ink;
+    Layer lens, dot;
+    Image laser, pen;
+    int kind = -1;
+    float dotScale = 0.f;
+    LensCache cache;
+    LiveLens live;
+    double nextLive = 0;  // each picture may take a while, and the show comes first
+    Image snap;
+    bool snapValid = false, snapFailed = false;
+    bool lensDirty = true;
+    POINT at{INT_MIN, INT_MIN}, lastLens{INT_MIN, INT_MIN};
+    std::vector<Layer*> All() { return {&dim, &ink, &lens, &dot}; }
+  } copy;
+
   // ------------------------------------------------------------ plumbing
   void Pump() {
     MSG msg;
@@ -284,6 +306,8 @@ struct Overlay::Impl {
         lensDirty = true;
         for (auto& d : dims)
           if (d) d->holeValid = false, d->tileKey = 0;
+        copy.dim.holeValid = false, copy.dim.tileKey = 0;
+        copy.kind = -1, copy.dotScale = 0.f, copy.lensDirty = true;
       }
     }
     if (sRefreshLens) {
@@ -327,6 +351,7 @@ struct Overlay::Impl {
       if (k) DestroyLayer(*k);
     dims.clear();
     inks.clear();
+    DropCopy();
     mons = nm;
     dims.resize(mons.size());
     inks.resize(mons.size());
@@ -426,6 +451,12 @@ struct Overlay::Impl {
       SetWindowPos(live.Window(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     top(lens);
     top(dot);
+    top(copy.dim);
+    top(copy.ink);
+    if (copy.live.Visible())
+      SetWindowPos(copy.live.Window(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    top(copy.lens);
+    top(copy.dot);
     top(toast);
     restackNeeded = false;
     lastRestack = NowMs();
@@ -473,9 +504,7 @@ struct Overlay::Impl {
     return *dims[i];
   }
 
-  void UpdateDim(size_t i, bool cursorHere) {
-    DimLayer& D = Dim(i);
-    const Mon& M = mons[i];
+  void UpdateDim(DimLayer& D, const Mon& M, POINT at, bool cursorHere) {
     const int w = M.rc.right - M.rc.left, h = M.rc.bottom - M.rc.top;
     const uint32_t dp = DimPx();
     if (!D.img.Valid() || D.img.w != w || D.img.h != h) {
@@ -496,7 +525,7 @@ struct Overlay::Impl {
     uint64_t key = 0;
     Image& t = Tile(dimRect, M.scale, key);
     if (!t.Valid()) return;
-    const int cx = cur.x - M.rc.left, cy = cur.y - M.rc.top;
+    const int cx = at.x - M.rc.left, cy = at.y - M.rc.top;
     const RECT nb{cx - t.w / 2, cy - t.h / 2, cx - t.w / 2 + t.w, cy - t.h / 2 + t.h};
     if (D.holeValid && D.tileKey == key && EqualRect(&nb, &D.hole)) return;
     RECT dirty{};
@@ -539,6 +568,13 @@ struct Overlay::Impl {
       Hide(lens);
       hid = true;
     }
+    for (Layer* l : {static_cast<Layer*>(&copy.dim), &copy.lens, &copy.dot})
+      if (l->visible) {
+        l->alpha = l->target = 0;
+        Commit(*l);
+        Hide(*l);
+        hid = true;
+      }
     if (hid) DwmFlush();  // make sure the frame we copy no longer contains them
     snapRc = mons[mi].rc;
     snapMon = mons[mi].h;
@@ -546,6 +582,9 @@ struct Overlay::Impl {
     if (!snapValid) Log("magnifier: screen capture failed (%lu)", GetLastError());
     lastLensCur = POINT{INT_MIN, INT_MIN};
     lensDirty = true;
+    copy.snapValid = copy.on && CaptureScreen(copy.snap, copy.to);
+    copy.snapFailed = copy.on && !copy.snapValid;
+    copy.lensDirty = true;
   }
 
   void UpdateLens(bool want) {
@@ -583,16 +622,22 @@ struct Overlay::Impl {
     }
   }
 
+  std::vector<HWND> NotInLens() {
+    std::vector<HWND> ours;
+    for (auto& d : dims)
+      if (d && d->hwnd) ours.push_back(d->hwnd);
+    for (Layer* l : {&lens, &dot, &toast, static_cast<Layer*>(&copy.dim), &copy.lens, &copy.dot})
+      if (l->hwnd) ours.push_back(l->hwnd);
+    for (LiveLens* l : {&live, &copy.live})
+      if (l->Running()) ours.push_back(l->Window());
+    return ours;
+  }
+
   // After Step(lens): both windows show the same moment. The ink stays in the picture, it belongs to the slide.
   void ShowLive() {
     if (!live.Running()) return;
     if (lens.alpha <= 0.f || !lens.visible) return live.Hide();
-    std::vector<HWND> ours{lens.hwnd};
-    for (auto& d : dims)
-      if (d && d->hwnd) ours.push_back(d->hwnd);
-    for (Layer* l : {&dot, &toast})
-      if (l->hwnd) ours.push_back(l->hwnd);
-    live.LeaveOut(ours);
+    live.LeaveOut(NotInLens());
     const bool first = !live.Visible();
     // One pixel more than the disc: its edge has no soft steps, and is covered by the ring.
     const POINT at{lens.pos.x + lensCache.L / 2, lens.pos.y + lensCache.L / 2};
@@ -667,6 +712,7 @@ struct Overlay::Impl {
       K.hasInk = true;
       K.alpha = K.target = 1.f;  // ink appears instantly, no fade-in
       owner->hasInk_ = true;
+      if (int(i) == curMon) CopyInkLine(a, b, halfW);
     }
   }
 
@@ -780,8 +826,135 @@ struct Overlay::Impl {
       k->hasInk = false;
       k->needFull = true;
     }
+    DropCopyInk();
     inkClearing = false;
     owner->hasInk_ = false;
+  }
+
+  // ------------------------------------------------------------ the copy in the presenter view
+  void DropCopyInk() {
+    InkLayer& K = copy.ink;
+    K.alpha = K.target = 0;
+    Hide(K);
+    K.img.Destroy();
+    K.hasInk = false;
+    K.needFull = true;
+  }
+
+  void DropCopy() {
+    for (Layer* l : copy.All()) DestroyLayer(*l);
+    copy.ink.hasInk = false;
+    copy.dim.holeValid = false;
+    copy.live.Hide();
+    copy.kind = -1;
+    copy.on = copy.snapValid = false;
+    copy.to = copy.from = RECT{};
+  }
+
+  POINT ToCopy(float x, float y) const {
+    return POINT{LONG(std::lround(copy.to.left + (x - copy.from.left) * copy.k)), LONG(std::lround(copy.to.top + (y - copy.from.top) * copy.k))};
+  }
+
+  // Before a frame, and now and then while ink is on the screen. The presenter view may have moved, or something lies on it.
+  void PlaceCopy() {
+    RECT to, from;
+    const bool there = !mons.empty() && owner->view_.At(to, from);
+    copy.on = false;
+    if (!there) return;
+    if (!EqualRect(&to, &copy.to) || !EqualRect(&from, &copy.from)) {
+      const bool resized = to.right - to.left != copy.to.right - copy.to.left || to.bottom - to.top != copy.to.bottom - copy.to.top || !EqualRect(&from, &copy.from);
+      copy.to = to, copy.from = from;
+      copy.k = float(to.right - to.left) / float(from.right - from.left);
+      if (resized) copy.snapValid = false, DropCopyInk();  // only moved: the slide looks as before
+      for (Layer* l : {static_cast<Layer*>(&copy.dim), static_cast<Layer*>(&copy.ink)}) l->pos = POINT{to.left, to.top}, l->posDirty = true;
+    }
+    // Only for effects on the show: with the pointer in the presenter view itself they are there already.
+    const POINT middle{(from.left + from.right) / 2, (from.top + from.bottom) / 2};
+    const int show = MonitorIndexAt(middle);
+    copy.m = Mon{nullptr, to, mons[size_t(show)].scale * copy.k, mons[size_t(show)].hz};
+    copy.on = show == curMon;
+  }
+
+  void CopyInkLine(std::pair<float, float> a, std::pair<float, float> b, float halfW) {
+    if (!copy.on) return;
+    InkLayer& K = copy.ink;
+    const int w = copy.to.right - copy.to.left, h = copy.to.bottom - copy.to.top;
+    if (!K.img.Valid() || K.img.w != w || K.img.h != h) {
+      if (!K.img.Create(w, h)) return;
+      K.img.Clear(0);
+      K.pos = POINT{copy.to.left, copy.to.top};
+      K.size = SIZE{w, h};
+      K.needFull = true;
+    }
+    RECT dirty{};
+    const float x = float(copy.from.left), y = float(copy.from.top), k = copy.k;
+    InkSegment(K.img, (a.first - x) * k, (a.second - y) * k, (b.first - x) * k, (b.second - y) * k, std::max(1.f, halfW * k), P.penColor, dirty);
+    if (!K.needFull) UnionRectInPlace(K.dirty, dirty);
+    K.hasInk = true;
+    K.alpha = K.target = 1.f;
+  }
+
+  void UpdateCopy(bool wantDim, bool wantLens, bool wantDot) {
+    // Not `on`: what is still there fades out where it was, and nothing new begins.
+    const bool on = copy.on;
+    if (on) copy.at = ToCopy(float(cur.x), float(cur.y));
+    copy.dim.target = on && wantDim ? 1.f : 0.f;
+    copy.lens.target = on && wantLens && (live.Running() || copy.snapValid) ? 1.f : 0.f;
+    copy.dot.target = on && wantDot ? 1.f : 0.f;
+    copy.ink.target = on && copy.ink.hasInk && !inkClearing ? 1.f : 0.f;
+    if (!on) return;
+    const auto put = [&](Layer& L) {
+      const POINT np{copy.at.x - L.size.cx / 2, copy.at.y - L.size.cy / 2};
+      if (!SamePt(np, L.pos)) L.pos = np, L.posDirty = true;
+    };
+    const float sc = copy.m.scale;
+    if (wantDim) UpdateDim(copy.dim, copy.m, copy.at, true);
+    if (wantDot) {
+      if (copy.dotScale != sc) {
+        MakeDotSprite(copy.laser, std::max(3.f, P.laserSize * sc), P.laserColor, true, false);
+        MakeDotSprite(copy.pen, std::max(2.f, P.penWidth * sc * 0.5f + 1.f), P.penColor, false, true);
+        copy.dotScale = sc, copy.kind = -1;
+      }
+      if (copy.kind != dotKind) {
+        const Image& s = dotKind ? copy.pen : copy.laser;
+        if (copy.dot.img.Create(s.w, s.h)) {
+          copy.dot.img.Blit(s, 0, 0);
+          copy.dot.size = SIZE{s.w, s.h};
+          copy.dot.needFull = true;
+          copy.kind = dotKind;
+        }
+      }
+      put(copy.dot);
+    }
+    if (wantLens && copy.lens.target > 0.f) {
+      LensCache& c = copy.cache;
+      PrepareLens(c, Clamp(int(P.lensRadius * sc + 0.5f), 20, 900), std::max(2, int(2.5f * sc + 0.5f)), int(16 * sc + 0.5f), 0xFFFFFF);
+      if (live.Running()) {
+        if (copy.lensDirty || copy.lens.img.w != c.L) RenderLensFrame(copy.lens.img, c), copy.lens.needFull = true;
+      } else if (copy.lensDirty || copy.lens.img.w != c.L || !SamePt(copy.at, copy.lastLens)) {
+        RenderLens(copy.lens.img, c, copy.snap, copy.to.left, copy.to.top, copy.at.x, copy.at.y, P.zoomTenths / 10.f);
+        copy.lens.needFull = true;
+      }
+      copy.lensDirty = false;
+      copy.lastLens = copy.at;
+      copy.lens.size = SIZE{c.L, c.L};
+      if (LiveCopyDue()) put(copy.lens);  // the ring stays with what is in it
+    }
+  }
+
+  bool LiveCopyDue() const { return !live.Running() || !copy.live.Visible() || NowMs() >= copy.nextLive; }
+
+  // It enlarges the slide of the presenter view, which is there anyway.
+  void ShowLiveCopy() {
+    if (!live.Running() || copy.lens.alpha <= 0.f || !copy.lens.visible) return copy.live.Hide();
+    if (!copy.live.Running() && !copy.live.Start()) return;
+    if (!LiveCopyDue()) return;
+    const double begin = NowMs();
+    copy.live.LeaveOut(NotInLens());
+    const bool first = !copy.live.Visible();
+    const POINT at{copy.lens.pos.x + copy.cache.L / 2, copy.lens.pos.y + copy.cache.L / 2};
+    if (copy.live.Show(at, copy.cache.R + 1, P.zoomTenths / 10.f, AlphaByte(copy.lens.alpha)) && first) restackNeeded = true;
+    if (const double took = NowMs() - begin; took > 3) copy.nextLive = NowMs() + 4 * took;
   }
 
   // ------------------------------------------------------------ toast
@@ -846,6 +1019,8 @@ struct Overlay::Impl {
       if (d && moving(*d)) return true;
     for (auto& k : inks)
       if (k && moving(*k)) return true;
+    for (const Layer* l : {static_cast<const Layer*>(&copy.dim), static_cast<const Layer*>(&copy.ink), &copy.lens, &copy.dot})
+      if (moving(*l)) return true;
     return moving(lens) || moving(dot) || moving(toast);
   }
 
@@ -889,6 +1064,7 @@ struct Overlay::Impl {
     wasOn = on;
     cur = POINT{steady.PixelX(), steady.PixelY()};
     curMon = MonitorIndexAt(cur);
+    PlaceCopy();
 
     const bool wantDim = effect == Effect::Spotlight || effect == Effect::Squarelight;
     const bool wantLens = effect == Effect::Magnifier;
@@ -903,16 +1079,17 @@ struct Overlay::Impl {
     }
 
     // The magnifier is live if the user wants it. Else, or where that does not work, it needs a clean screenshot before it shows.
-    if (!P.live && live.Running()) live.Stop(), lensDirty = true;
-    if (P.live && wantLens && !live.Running() && !RunningOnWine() && live.Start()) lensDirty = true;
-    if (wantLens && !live.Running() && (!snapValid || snapMon != mons[curMon].h)) CaptureForLens(curMon);
+    if (!P.live && live.Running()) live.Stop(), copy.live.Stop(), lensDirty = copy.lensDirty = true;
+    if (P.live && wantLens && !live.Running() && !RunningOnWine() && live.Start()) lensDirty = copy.lensDirty = true;
+    if (wantLens && !live.Running() && (!snapValid || snapMon != mons[curMon].h || (copy.on && !copy.snapValid && !copy.snapFailed)))
+      CaptureForLens(curMon);
 
     // Spotlight / squarelight: only the monitor under the pointer is dimmed.
     for (size_t i = 0; i < mons.size(); ++i) {
       const bool here = int(i) == curMon;
       const float target = (wantDim && here) ? 1.f : 0.f;
       if (target > 0.f || (dims[i] && dims[i]->alpha > 0.f)) {
-        UpdateDim(i, here);
+        UpdateDim(Dim(i), mons[i], cur, here);
         dims[i]->target = target;
       }
     }
@@ -942,6 +1119,7 @@ struct Overlay::Impl {
     for (auto& k : inks)
       if (k) k->target = (k->hasInk && !inkClearing) ? 1.f : 0.f;
 
+    UpdateCopy(wantDim, wantLens, wantDot);
     toast.target = (toastUntil > now) ? 1.f : 0.f;
 
     // Fade + present, bottom to top.
@@ -952,6 +1130,11 @@ struct Overlay::Impl {
     Step(lens, dt);
     ShowLive();
     Step(dot, dt);
+    Step(copy.dim, dt);
+    Step(copy.ink, dt);
+    Step(copy.lens, dt);
+    ShowLiveCopy();
+    Step(copy.dot, dt);
     Step(toast, dt);
 
     if (inkClearing) {
@@ -962,7 +1145,8 @@ struct Overlay::Impl {
     }
     if (!wantLens && lens.alpha <= 0.f && snapValid) {
       snap.Destroy();
-      snapValid = false;
+      copy.snap.Destroy();
+      snapValid = copy.snapValid = copy.snapFailed = false;
       snapMon = nullptr;
     }
     if (restackNeeded || now - lastRestack > 750) Restack();
@@ -1001,6 +1185,13 @@ struct Overlay::Impl {
     bool inkVisible = false;
     for (auto& k : inks)
       if (k && k->visible) inkVisible = true;
+    if (inkVisible) {
+      PlaceCopy();
+      if (copy.ink.hasInk) {
+        copy.ink.alpha = copy.ink.target = copy.on ? 1.f : 0.f;
+        Step(copy.ink, 0.f);
+      }
+    }
     if (inkVisible && now - lastRestack > 750) Restack();
   }
 
@@ -1018,15 +1209,17 @@ struct Overlay::Impl {
         Pump();
         Consume();
         if (quit) break;
+        owner->view_.Rest(true);
         Frame();
         wasBusy = true;
         lastBusy = NowMs();
       } else {
         if (wasBusy) LogStats();
         wasBusy = false;
+        owner->view_.Rest(owner->hasInk_);
         // Ahead of time: Windows takes a while for it, which would delay the first lens.
         if (P.live && !live.Running() && !RunningOnWine() && live.Start()) lensDirty = true;
-        if (!P.live) live.Stop();
+        if (!P.live) live.Stop(), copy.live.Stop();
         bool inkVisible = false;
         for (auto& k : inks)
           if (k && k->visible) inkVisible = true;
@@ -1041,6 +1234,8 @@ struct Overlay::Impl {
     for (auto& k : inks)
       if (k) DestroyLayer(*k);
     live.Stop();
+    copy.live.Stop();
+    DropCopy();
     DestroyLayer(lens);
     DestroyLayer(dot);
     DestroyLayer(toast);
@@ -1054,11 +1249,13 @@ bool Overlay::Start() {
   impl_->owner = this;
   impl_->wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   impl_->th = std::thread([this] { impl_->Run(); });
+  view_.Start();
   return true;
 }
 
 void Overlay::Stop() {
   if (!impl_) return;
+  view_.Stop();
   {
     std::lock_guard<std::mutex> lk(impl_->m);
     impl_->sQuit = true;

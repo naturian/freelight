@@ -37,6 +37,8 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - **See what it does**: Settings plays every action on a small screen as soon as you point at it, and
   shows what a button does when you press it.
 - **Live magnifier**, if you want it (Settings → Effects → Magnifier): videos go on in the lens.
+- **Presenter view** (Windows, PowerPoint): the effects also show on the current slide in your presenter
+  view, so you can point without seeing the show. In a video call share the whole screen, not a window.
 - **Stabilizer**: takes the tremble of the hand out of the effects, most of all the magnifier.
 - **Hold and move**: hold *Next* or *Back* and move the remote to scroll, change the volume or
   pan (in PowerPoint: while zoomed in). Or keep paging while you hold.
