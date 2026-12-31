@@ -276,6 +276,7 @@ struct Overlay::Impl {
     float dotScale = 0.f;
     LensCache cache;
     LiveLens live;
+    double nextLive = 0;  // each picture may take a while, and the show comes first
     Image snap;
     bool snapValid = false, snapFailed = false;
     bool lensDirty = true;
@@ -937,18 +938,23 @@ struct Overlay::Impl {
       copy.lensDirty = false;
       copy.lastLens = copy.at;
       copy.lens.size = SIZE{c.L, c.L};
-      put(copy.lens);
+      if (LiveCopyDue()) put(copy.lens);  // the ring stays with what is in it
     }
   }
+
+  bool LiveCopyDue() const { return !live.Running() || !copy.live.Visible() || NowMs() >= copy.nextLive; }
 
   // It enlarges the slide of the presenter view, which is there anyway.
   void ShowLiveCopy() {
     if (!live.Running() || copy.lens.alpha <= 0.f || !copy.lens.visible) return copy.live.Hide();
     if (!copy.live.Running() && !copy.live.Start()) return;
+    if (!LiveCopyDue()) return;
+    const double begin = NowMs();
     copy.live.LeaveOut(NotInLens());
     const bool first = !copy.live.Visible();
     const POINT at{copy.lens.pos.x + copy.cache.L / 2, copy.lens.pos.y + copy.cache.L / 2};
     if (copy.live.Show(at, copy.cache.R + 1, P.zoomTenths / 10.f, AlphaByte(copy.lens.alpha)) && first) restackNeeded = true;
+    if (const double took = NowMs() - begin; took > 3) copy.nextLive = NowMs() + 4 * took;
   }
 
   // ------------------------------------------------------------ toast
