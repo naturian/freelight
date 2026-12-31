@@ -40,6 +40,7 @@ class GnomeDesktop : public QObject, public Desktop {
   void ShowClock(const ClockView& v, int screen) override;
   void HideClock() override;
   void PointerTo(int screen) override;
+  bool IntoShow() override;
   void TakeEsc(bool take, std::function<void()> done) override;
 
   // One screen, as the extension lists them. GNOME itself knows of mirrored ones; they are only one for it.
@@ -93,6 +94,7 @@ class GnomeDesktop : public QObject, public Desktop {
   void TellAll();
   void TellLook();
   void TellClock();
+  void TellPresenter();
 
   DesktopHost* host_ = nullptr;
   QDBusConnection bus_;
@@ -115,4 +117,5 @@ class GnomeDesktop : public QObject, public Desktop {
   ClockView clock_;
   int clockOn_ = -1;
   QString toldLook_, toldClock_;  // so as not to say it twice
+  QVariantList toldPresenter_;
 };

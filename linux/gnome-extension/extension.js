@@ -20,7 +20,7 @@ const IFACE = 'io.github.naturian.Freelight.Shell1';
 const VERSION = 1;  // of what follows. GNOME runs the old code until the next login, so the app may be newer than we are
 // The code that runs here, in the numbers with which CMake writes it into the app (FREELIGHT_EXTENSION): after an update they differ until the
 // next login, also if VERSION is the same. Read now, for later there may be other files in this place.
-const CODE = ['compat', 'effects', 'extension', 'shapes', 'steady'].map(name => {
+const CODE = ['compat', 'effects', 'extension', 'shapes', 'slide', 'steady'].map(name => {
   try {
     const file = Gio.File.new_for_uri(import.meta.url).get_parent().get_child(`${name}.js`);
     return GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, file.load_bytes(null)[0]).slice(0, 8);
@@ -40,6 +40,8 @@ const XML = `<node><interface name="${IFACE}">
   <method name="ShowClock"><arg name="clock" type="s" direction="in"/></method>
   <method name="HideClock"/>
   <method name="MovePointer"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
+  <method name="SetPresenter"><arg name="show" type="i" direction="in"/><arg name="screen" type="i" direction="in"/><arg name="pid" type="i" direction="in"/></method>
+  <method name="IntoShow"><arg name="done" type="b" direction="out"/></method>
   <method name="GetPointer"><arg name="x" type="d" direction="out"/><arg name="y" type="d" direction="out"/></method>
   <method name="TakeEsc"><arg name="take" type="b" direction="in"/><arg name="done" type="b" direction="out"/></method>
   <method name="Bye"/>
@@ -97,7 +99,7 @@ export default class FreelightExtension extends Extension {
 
     const service = {Version: VERSION};
     for (const name of ['SetLook', 'SetEffect', 'HidePointer', 'ClearInk', 'ShowMessage', 'ShowClock', 'HideClock', 'MovePointer',
-      'GetPointer', 'TakeEsc', 'Bye'])
+      'GetPointer', 'SetPresenter', 'IntoShow', 'TakeEsc', 'Bye'])
       service[`${name}Async`] = (args, call) => this._answer(call, () => this[name](...args));
     service.HelloAsync = (_args, call) => this._answer(call, () => this._hello(call.get_sender()), true);
     this._service = Gio.DBusExportedObject.wrapJSObject(XML, service);
@@ -231,6 +233,17 @@ export default class FreelightExtension extends Extension {
     return ['(dd)', [x, y]];
   }
 
+  // Both are numbers of screens. show: -1 if there is no presenter view.
+  SetPresenter(show, screen, pid) {
+    this._show(() => this._effects.setPresenter(show < 0 || pid <= 0 ? null : {show, screen, pid}));
+  }
+
+  IntoShow() {
+    let done = false;
+    this._show(() => (done = this._effects.intoShow()));
+    return ['(b)', [done]];
+  }
+
   Bye() {
     this._forgetApp();
   }
@@ -341,6 +354,7 @@ export default class FreelightExtension extends Extension {
     this._soon = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
       this._soon = 0;
       this._show(() => {
+        this._effects.windowsChanged();
         this._watchWindows(this._windowsThatCount());
         const windows = JSON.stringify(this._listWindows());
         if (windows !== this._toldWindows)

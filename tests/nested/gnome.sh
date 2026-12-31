@@ -151,6 +151,41 @@ say latch laser >/dev/null; wait_ 400; js 'await key(Clutter.KEY_Escape)' >/dev/
 is "... and have it" 'say state | grep "^show"; left' '*effect none*"hidden":false,"esc":false*'
 is "dragging is not for a show" 'say pan' 'pan no'
 
+echo "--- the presenter view"  # the slide is at 96,90 in it, half as large
+kill "$(pid slides)" "$(pid notes)"; sleep 0.5
+play show libreoffice-impress 1 'Folien' slide
+play desk libreoffice-impress 0 'Vortragender' presenter
+px() { convert "$SHOTS/$1.png" -crop "1x1+$2+$3" -depth 8 txt:- | grep -oi '#[0-9a-f]\{6\}' | head -1 | tr A-F a-f; }
+big() { px "$1" $((1920 + 1920 * $2 / 1000)) $((1080 * $3 / 1000)); }  # in thousandths of the slide
+small() { px "$1" $((96 + 960 * $2 / 1000)) $((90 + 540 * $3 / 1000)); }
+to() { js "move($((1920 + 1920 * $1 / 1000)), $((1080 * $2 / 1000))); await wait(${3:-300})" >/dev/null; }
+to 500 230; say show spotlight
+soon "the slide is found" 'js "const f = ours()._effects._slide?.found?.slide; return f ? [f.x * 1920, f.y * 1080, f.w * 1920].map(Math.round) : 0"' '\[9[5-7],[89][0-9],9[56][0-9]\]'
+to 500 230; shot p-spot false >/dev/null
+yes "it is dimmed as well, but around the same place" '[ "$(small p-spot 500 230)" = "#f0f0f0" ] && [ "$(small p-spot 950 950)" = "$(big p-spot 950 950)" ] && [ "$(small p-spot 950 950)" != "#f0f0f0" ]'
+yes "... and nothing beside it" '[ "$(px p-spot 60 80)" = "#1a1a1a" ] && [ "$(px p-spot 1500 900)" = "#1a1a1a" ]'
+say show magnifier; to 760 520 600; shot p-lens false >/dev/null
+yes "the magnifier" '[ "$(small p-lens 825 520)" = "#e6b428" ] && [ "$(big p-lens 825 520)" = "#e6b428" ]'
+say show none; wait_ 400
+say light laser; say hold 200; wait_ 700  # soon after another one, else it begins in the middle
+js 'move(96 + 192, 90 + 124); await wait(100)' >/dev/null; say hold 1500; wait_ 600
+is "begins in the presenter view: the same place of the show" 'js "const {x, y} = tracker.get_pointer()[0]; return [Math.abs(x - 2304) < 8, Math.abs(y - 248) < 8]"' '\[true,true\]'
+wait_ 1700; say light spotlight
+to 200 230; say show draw; js 'for (let i = 0; i <= 20; ++i) { move(1920 + 384 + 29 * i, 248); await wait(20); } await wait(200)' >/dev/null
+say show none; wait_ 400; shot p-ink false >/dev/null
+yes "a drawing, too" '[ "$(big p-ink 350 230)" = "#ff3b30" ] && [ "$(small p-ink 350 230)" = "#ff3b30" ]'
+bg note "$T" window other - 'Notiz'; sleep 1
+js "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_title() === 'Notiz'); w.move_frame(true, 200, 100); w.make_above(); await wait(500)" >/dev/null
+is "but not on a window that lies on it" 'js "return !!ours()._effects._copy"' false
+kill "$(pid note)"
+soon "... until it is gone" 'js "return !!ours()._effects._copy"' true
+say wipe; wait_ 600; shot p-after false >/dev/null
+yes "wiped" '[ "$(small p-after 350 230)" = "#f0f0f0" ] && [ "$(big p-after 350 230)" = "#f0f0f0" ]'
+is "nothing is left" left "$NOTHING"
+kill "$(pid show)" "$(pid desk)"; sleep 0.5
+play notes libreoffice-impress 1 'Folien'
+play slides libreoffice-impress 0 'Vortragender'
+
 echo "--- the clock"
 kill "$(pid slides)"; sleep 0.5
 is "the slides alone, on the other screen" 'say state | grep "^show"' 'show running open infront screen 1*'

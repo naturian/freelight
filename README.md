@@ -37,7 +37,7 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - **See what it does**: Settings plays every action on a small screen as soon as you point at it, and
   shows what a button does when you press it.
 - **Live magnifier**, if you want it (Settings → Effects → Magnifier): videos go on in the lens.
-- **Presenter view** (Windows, PowerPoint): the effects also show on the current slide in your presenter
+- **Presenter view** (PowerPoint on Windows and Mac, Keynote, LibreOffice Impress on Linux): the effects also show on the current slide in your presenter
   view, so you can point without seeing the show. In a video call share the whole screen, not a window.
 - **Stabilizer**: takes the tremble of the hand out of the effects, most of all the magnifier.
 - **Hold and move**: hold *Next* or *Back* and move the remote to scroll, change the volume or
@@ -86,7 +86,7 @@ Freelight lives in the menu bar. macOS asks for up to three permissions, and
 |---|---|
 | Input Monitoring | Sees the remote move, which is how a light hold is noticed |
 | Accessibility | Presses the keys and clicks you have put on a button |
-| Screen Recording | Only for the magnifier. No picture is stored |
+| Screen Recording | Only for the magnifier and the effects in the presenter view. No picture is stored |
 
 - Quit **Logi Options+**, it would also try to control the remote.
 - The trackpad stops while the receiver is plugged in? macOS takes the receiver for a mouse. Turn off

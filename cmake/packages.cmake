@@ -10,7 +10,7 @@ install(FILES res/freelight-512.png DESTINATION share/icons/hicolor/512x512/apps
 file(GLOB EXTENSION CONFIGURE_DEPENDS linux/gnome-extension/*.js linux/gnome-extension/metadata.json)
 # The app has to know whether GNOME already runs this code or still that of before an update, see CODE in extension.js.
 set(code)
-foreach(part compat effects extension shapes steady)
+foreach(part compat effects extension shapes slide steady)
   set(file ${CMAKE_SOURCE_DIR}/linux/gnome-extension/${part}.js)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
   file(SHA256 ${file} hash)

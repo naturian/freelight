@@ -31,7 +31,7 @@ Siehe [Danksagung](#danksagung).
 - **Sehen, was passiert**: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, sobald
   du darauf zeigst, und zeigen beim Drücken einer Taste, was darauf liegt.
 - **Lupe mit Livebild**, wenn du magst (Einstellungen → Effekte → Lupe): Videos laufen in ihr weiter.
-- **Referentenansicht** (Windows, PowerPoint): Die Effekte erscheinen auch auf der aktuellen Folie in deiner
+- **Referentenansicht** (PowerPoint auf Windows und Mac, Keynote, LibreOffice Impress auf Linux): Die Effekte erscheinen auch auf der aktuellen Folie in deiner
   Referentenansicht. So kannst du zeigen, ohne die Präsentation selbst zu sehen. Teile in Videokonferenzen den
   ganzen Bildschirm, nicht nur ein Fenster.
 - **Stabilisator**: nimmt das Zittern der Hand aus den Effekten, vor allem aus der Lupe.
@@ -88,7 +88,7 @@ fehlt, steht unter **Einstellungen → Allgemein**:
 |---|---|
 | Eingabeüberwachung | Sieht die Bewegung des Spotlights. Daran erkennt Freelight das leichte Halten |
 | Bedienungshilfen (ab macOS 27 „Gerätesteuerung und Datenzugriff“) | Drückt die Tasten und klickt, wie du es eingestellt hast |
-| Bildschirmaufnahme | Nur für die Lupe. Gespeichert wird nichts |
+| Bildschirmaufnahme | Nur für die Lupe und die Effekte in der Referentenansicht. Gespeichert wird nichts |
 
 - **Logi Options+** beenden, sonst steuert es den Spotlight ebenfalls.
 - Das Trackpad reagiert nicht, solange der Empfänger steckt? macOS hält ihn für eine Maus. Schalte unter

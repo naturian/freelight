@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "../src/overlay_look.h"
+#include "../src/slide_watch.h"
 #include "notes_qt.h"
 #include "signs.h"
 
@@ -244,7 +245,9 @@ void GnomeDesktop::Set(State s) {
 void GnomeDesktop::TellAll() {
   toldLook_.clear();
   toldClock_.clear();
+  toldPresenter_.clear();
   TellLook();
+  TellPresenter();
   Tell("HidePointer", {hide_});
   Tell("SetEffect", {EffectKey(effect_)});
   if (esc_) TakeEsc(true, [] {});
@@ -375,13 +378,36 @@ void GnomeDesktop::TakeScreens(const QDBusMessage& m) {
   if (changed) host_->ScreensChanged();
   if (state_ == State::Works) {  // it has drawn nothing since, for want of the right sizes
     toldLook_.clear();
+    TellPresenter();
     return TellLook();
   }
   Set(State::Works);
   TellAll();
 }
 
-void GnomeDesktop::ExtensionWindows(const QString& json) { windows_ = WindowsFrom(json); }
+void GnomeDesktop::ExtensionWindows(const QString& json) {
+  windows_ = WindowsFrom(json);
+  if (host_) TellPresenter();
+}
+
+// Where the audience looks, and where the presenter view of that program is. The extension finds the slide in it by itself.
+void GnomeDesktop::TellPresenter() {
+  if (state_ != State::Works || old_) return;  // the code from before would not know what that is
+  const std::vector<WindowBox> boxes = Boxes(windows_, boxes_);
+  const int show = FindShow(windows_, boxes_).screen, view = PresenterWindow(boxes, boxes_, show);
+  QVariantList now{-1, -1, 0};
+  if (view >= 0) {
+    const WindowBox& w = boxes[size_t(view)];
+    now = {show, DisplayAt(boxes_, w.x + w.w / 2, w.y + w.h / 2), windows_[size_t(view)].pid};
+  }
+  if (now != std::exchange(toldPresenter_, now)) Tell("SetPresenter", now);
+}
+
+bool GnomeDesktop::IntoShow() {
+  if (state_ != State::Works || old_ || toldPresenter_.value(0).toInt() < 0) return false;
+  const QDBusMessage m = bus_.call(To(kName, kPath, kIface, "IntoShow"), QDBus::Block, kPointer);
+  return m.type() == QDBusMessage::ReplyMessage && m.arguments().value(0).toBool();
+}
 
 void GnomeDesktop::ExtensionAnimations(bool on) { animations_ = on; }
 
