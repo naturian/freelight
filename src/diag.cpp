@@ -977,6 +977,94 @@ void LaserFinder() {
   Report();
 }
 
+// Can the remote be kept from switching its laser on while Action is held, and does it tell us
+// about the hold? Tries every harmless way of taking the control over or giving it another job.
+void ActionHoldTest() {
+  Out("%s", Tr("\n=== Action hold test ===\n"
+         "Looks for a way to give holding the Action button another job than the laser.\n"
+         "In every step: hold Action for about 3 seconds, let go, then answer the question.\n"
+         "Point the remote at a wall (never at eyes). Everything is undone after each step.\n",
+         "\n=== Action halten: Test ===\n"
+         "Hier wird probiert, ob langes Drücken der Action-Taste etwas anderes tun kann als\n"
+         "den Laser einzuschalten.\n"
+         "In jedem Schritt: Action etwa 3 Sekunden halten, loslassen, dann die Frage beantworten.\n"
+         "Nur auf eine Wand zielen, nie auf Augen. Nach jedem Schritt wird alles zurückgestellt.\n"));
+  Undo();
+  Report();  // its buttons and features, for whoever reads the report
+  struct Step {
+    const char* name;
+    std::vector<uint16_t> divert;
+    uint8_t flags, flags2;
+    uint16_t remap;  // Action held -> this control (0 = no remap)
+  };
+  const uint16_t hold = CID_LASER_LONG, tap = CID_LASER_SHORT, two = CID_ACTION;
+  std::vector<uint16_t> all = {hold, tap, two};
+  for (auto& k : g_controls)
+    if ((k.flags & KF_DIVERTABLE) && std::find(all.begin(), all.end(), k.cid) == all.end() &&
+        k.cid != CID_HIGHLIGHT_SOFT)
+      all.push_back(k.cid);
+  const std::vector<Step> steps = {
+      {Tr("nothing changed", "ohne Änderung"), {}, 0, 0, 0},
+      {Tr("hold taken over", "Halten übernommen"), {hold}, 0x03, 0, 0},
+      {Tr("hold and short taken over", "Halten und Kurz übernommen"), {hold, tap}, 0x03, 0, 0},
+      {Tr("hold, short and double taken over", "Halten, Kurz und Doppelt übernommen"), {hold, tap, two}, 0x03, 0, 0},
+      {Tr("all buttons taken over", "alle Tasten übernommen"), all, 0x03, 0, 0},
+      {Tr("hold taken over with motion", "Halten mit Bewegung übernommen"), {hold}, 0x33, 0, 0},
+      {Tr("hold taken over with usage reports", "Halten mit Nutzungsmeldung übernommen"), {hold}, 0x03, 0x03, 0},
+      {Tr("hold -> Action short", "Halten -> Action kurz"), {}, 0, 0, tap},
+      {Tr("hold -> Action double", "Halten -> Action doppelt"), {}, 0, 0, two},
+      {Tr("hold -> Next", "Halten -> Weiter"), {}, 0, 0, CID_NEXT},
+      {Tr("hold -> highlight", "Halten -> Highlight"), {}, 0, 0, CID_HIGHLIGHT_SOFT},
+  };
+  Ask(Tr("\nPress Enter to start... ", "\nEnter zum Starten ... "));
+  std::vector<std::string> results;
+  for (size_t i = 0; i < steps.size(); ++i) {
+    const Step& st = steps[i];
+    Out(Tr("\nStep %zu of %zu: %s\n", "\nSchritt %zu von %zu: %s\n"), i + 1, steps.size(), st.name);
+    g_t0 = NowMs();
+    std::string note;
+    bool set = st.divert.empty() && !st.remap;
+    for (uint16_t cid : st.divert)
+      if (finder::Divert(cid, st.flags, note, st.flags2)) set = set || cid == hold;
+    if (st.remap) {
+      const Reply r = g_dev->SetCidReporting(hold, 0x00, st.remap);
+      if (r.ok || r.timeout) g_remapped.push_back(hold);
+      set = r.ok;
+      if (!r.ok) note = r.Describe();
+    }
+    if (!note.empty()) Out("  (%s)\n", note.c_str());
+    if (!set) {
+      results.push_back(Tr("refused by the remote", "vom Gerät abgelehnt"));
+      Out("  -> %s\n", results.back().c_str());
+      Undo();
+      continue;
+    }
+    const Reply now = g_dev->GetCidReporting(hold);
+    Out("  %04X: %s\n", hold, now.ok ? Hex(now.d, 6).c_str() : now.Describe().c_str());
+    {
+      std::lock_guard<std::mutex> lk(g_recM);
+      g_rec = Rec{};
+    }
+    g_recording = true;
+    const bool lit = Yes(Tr("  Hold Action for 3 seconds. Did the laser light up? [y/n] ",
+                            "  Action 3 Sekunden halten. Leuchtet der Laser? [j/n] "));
+    g_recording = false;
+    std::string seen;
+    {
+      std::lock_guard<std::mutex> lk(g_recM);
+      seen = finder::Cids(g_rec.all);
+    }
+    results.push_back(std::string(lit ? Tr("laser ON", "Laser AN") : Tr("laser OFF", "Laser AUS")) +
+                      Tr(", reported: ", ", gemeldet: ") + (seen.empty() ? "-" : seen));
+    Out("  -> %s\n", results.back().c_str());
+    Undo();
+  }
+  Out("%s", Tr("\n=== Action hold test: results ===\n", "\n=== Action halten: Ergebnis ===\n"));
+  for (size_t i = 0; i < steps.size(); ++i) Out(" %2zu %-42s %s\n", i + 1, steps[i].name, results[i].c_str());
+  Out("%s", Tr("\nThe report is on the Desktop: \"Freelight report.txt\".\n",
+               "\nDer Bericht liegt auf dem Desktop: \"Freelight report.txt\".\n"));
+}
+
 }  // namespace
 
 int RunDiagnostics() {
@@ -1033,20 +1121,23 @@ int RunDiagnostics() {
            "  3  Hard press finder (when the hard press does nothing)\n"
            "  4  Test vibration\n"
            "  5  Laser finder (put the real laser on another button)\n"
-           "  6  Quit\n",
+           "  6  Quit\n"
+           "  7  Action hold test (can holding Action do something else than the laser?)\n",
            "\nWas möchtest du tun?\n"
            "  1  Gerätebericht (liest nur)\n"
            "  2  Tasten beobachten (zeigt, was jeder Druck sendet)\n"
            "  3  Festen Druck suchen (wenn festes Drücken nichts bewirkt)\n"
            "  4  Vibration testen\n"
            "  5  Laser-Test (echten Laser auf eine andere Taste legen)\n"
-           "  6  Beenden\n"));
+           "  6  Beenden\n"
+           "  7  Action halten: Test (geht statt des Lasers etwas anderes?)\n"));
     const std::string a = Ask("> ");
     if (a == "1") Report();
     else if (a == "2") Watch();
     else if (a == "3") HardPressFinder();
     else if (a == "4") Vibration();
     else if (a == "5") LaserFinder();
+    else if (a == "7") ActionHoldTest();
     else if (a == "6" || a == "q" || a == "quit") break;
   }
 
