@@ -215,7 +215,7 @@ gets the files for all three systems attached once every test has passed.
 | `test_engine.exe` | What the buttons, effects, timer and alarm do, on a made-up desktop with made-up time |
 | `test_steady.exe` | The stabilizer, with a made-up trembling hand |
 | `ui_preview.exe <folder>` | Drives the settings window and saves pictures of it |
-| `test_diag.exe` | The hard press finder. Writes the real settings file. |
+| `test_diag.exe` | The hard press finder and the laser finder. Writes the real settings file. |
 | `tests/test_mac*.mm` | The Mac version: reports of the remotes, effects, clock, settings window, and what is left after sleep or a crash |
 
 ## How it works
@@ -248,7 +248,7 @@ What we learned about the remotes (Logitech documents none of it):
   (strength) and 4 (play). Most of its waveforms are
   clicks; 6, 14 and 15 to 19 are real vibrations.
 - The real laser is control `0x00FC`, Action held. Taking that control over does not switch the
-  laser off.
+  laser off, and neither does remapping it. It does report when it is held and let go.
 - Pointer speed is feature `0x2205` on both: function 0 reads, 1 sets, `0x10` to `0x19`, delivered
   with `0x14`.
 - *Next held* (`0x00DA`) and *Back held* (`0x00DC`) can report the remote's motion: taken over with

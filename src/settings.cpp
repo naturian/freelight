@@ -297,6 +297,12 @@ void Settings::Sanitize() {
   clockY = Clamp(clockY, 0, 1000);
   pointerSpeed = Clamp(pointerSpeed, 0, 9);
   steady = Clamp(steady, 0, 3);
+  // The laser finder up to 1.0.0 could save the action button (0x01B0) by mistake: holding it
+  // lights the laser anyway. That took its double press away.
+  if (laserSrcCid == 0x01B0) {
+    laserKnown = false;
+    laserSrcCid = laserDstCid = 0;
+  }
   if (!laserKnown) physicalLaser = false;
 }
 

@@ -938,9 +938,10 @@ void LaserFinder() {
              "  Kleine ACTION-Taste halten. Leuchtet der Laser? [j/n] ")))
     Out(Tr("  That is what the remote always does by itself.\n", "  Das macht der Spotlight 2 immer von selbst.\n"));
 
-  // 2) Remap a button to one of the laser functions.
+  // 2) Remap a button to one of the laser functions. Not the action button: holding it lights
+  //    the laser whatever we do, so the answer would always be yes.
   std::vector<std::pair<uint16_t, uint16_t>> tries;
-  const uint16_t srcs[] = {CID_HIGHLIGHT_SOFT, CID_HIGHLIGHT_HARD, CID_ACTION};
+  const uint16_t srcs[] = {CID_HIGHLIGHT_SOFT, CID_HIGHLIGHT_HARD};
   const uint16_t dsts[] = {CID_LASER_LONG, CID_LASER_SHORT};
   for (uint16_t s : srcs)
     for (uint16_t d : dsts)
@@ -948,7 +949,8 @@ void LaserFinder() {
   // plus anything the device itself says is remappable to a laser function
   for (auto& src : g_controls)
     for (auto& dst : g_controls)
-      if ((dst.cid == CID_LASER_LONG || dst.cid == CID_LASER_SHORT) && dst.group &&
+      if (src.cid != CID_ACTION && src.cid != CID_LASER_LONG && src.cid != CID_LASER_SHORT &&
+          (dst.cid == CID_LASER_LONG || dst.cid == CID_LASER_SHORT) && dst.group &&
           (src.gmask & (1 << (dst.group - 1)))) {
         bool dup = false;
         for (auto& t : tries)

@@ -2,6 +2,8 @@
 // Runs the diagnostics' hard press finder against the simulated remote, with a simulated
 // user pressing the highlight button over and over. Feed it the menu choices on stdin:
 //   printf '3\n\n6\n' | wine build/test_diag.exe [alt]
+// or the laser finder, answering as a real remote does (only holding Action lights the laser):
+//   printf '5\nn\nn\ny\nn\nn\nn\nn\n6\n' | wine build/test_diag.exe laser
 #include <cstdio>
 #include <thread>
 
@@ -9,7 +11,28 @@
 #include "../src/settings.h"
 #include "mock_hid.h"
 
+// Nothing may be saved, and what an earlier version saved by mistake is dropped.
+int LaserTest() {
+  Settings s;
+  s.laserKnown = s.physicalLaser = true;
+  s.laserSrcCid = 0x01B0;
+  s.laserDstCid = 0x00FC;
+  s.Save();
+  Settings old;
+  old.Load();
+  const bool dropped = !old.laserKnown && !old.physicalLaser && !old.laserSrcCid && !old.laserDstCid;
+  Settings().Save();
+  RunDiagnostics();
+  Settings now;
+  now.Load();
+  const bool ok = dropped && !now.laserKnown && !now.physicalLaser && !mock::remaps.count(0x01B0);
+  printf("\nRESULT dropped=%d laserKnown=%d source=%04X\n%s\n", dropped, now.laserKnown, now.laserSrcCid,
+         ok ? "PASSED" : "FAILED");
+  return ok ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+  if (argc > 1 && strcmp(argv[1], "laser") == 0) return LaserTest();
   const bool alt = argc > 1 && strcmp(argv[1], "alt") == 0;
   {  // start from default settings
     Settings s;
