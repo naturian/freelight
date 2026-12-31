@@ -60,14 +60,24 @@ Siehe [Danksagung](#danksagung).
 
 ## Unter Windows installieren
 
+Mit winget, in einem Terminal:
+
+```
+winget install naturian.Freelight
+```
+
+Danach Freelight über das Startmenü öffnen.
+
+Oder von Hand:
+
 1. **`Freelight-Setup.exe`** unter [Releases](../../releases) herunterladen, oder `Freelight.exe`,
-   wenn du lieber eine einzelne Datei ohne Installation nutzt. (Noch gibt es keine Veröffentlichung,
-   bis dahin selbst bauen.)
+   wenn du lieber eine einzelne Datei ohne Installation nutzt.
 2. Starten. Das Setup installiert nur für dein Benutzerkonto und braucht keine Administratorrechte.
 3. Windows SmartScreen meldet eventuell „Der Computer wurde durch Windows geschützt“, weil die App
    nicht signiert ist. Dann **Weitere Informationen → Trotzdem ausführen**.
-4. **Logi Options+** und **Logitech Presentation** beenden oder deinstallieren. Sonst steuern mehrere
-   Programme gleichzeitig den Spotlight.
+
+In beiden Fällen **Logi Options+** und **Logitech Presentation** beenden oder deinstallieren. Sonst steuern mehrere
+Programme gleichzeitig den Spotlight.
 
 Freelight sitzt neben der Uhr: Klick öffnet die Einstellungen, Rechtsklick das Menü. Einstellungen
 aus Limelight werden beim ersten Start übernommen.
