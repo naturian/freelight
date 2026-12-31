@@ -196,12 +196,11 @@ int main() {
       o.SetParams(OverlayParams::From(s));
       Run(600);
       o.SetEffect(Effect::Magnifier);
-      Run(900);
-      CHECK(Near(At(edge), RGB(230, 180, 40)));
-      CHECK(Near(At(inShow(832, 520)), RGB(230, 180, 40)));
+      CHECK(Turns([&] { return edge; }, RGB(230, 180, 40)));
+      CHECK(Turns([&] { return inShow(832, 520); }, RGB(230, 180, 40)));
       o.SetEffect(Effect::None);
+      CHECK(Turns([&] { return edge; }, RGB(60, 150, 90)));
       Gone();
-      CHECK(Near(At(edge), RGB(60, 150, 90)));
     } else {
       printf("no live magnifier here\n");
     }
