@@ -5,6 +5,7 @@
 
 #ifndef _WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <cstdlib>
 #include <ctime>
@@ -59,7 +60,7 @@ bool German() {
   return g_german == 1;
 }
 
-std::wstring AppDataDir(bool roaming) {
+static std::string DirName(bool roaming) {
   const char* home = getenv("HOME");
 #ifdef __APPLE__
   std::string dir = std::string(home ? home : "/tmp") + (roaming ? "/Library/Application Support" : "/Library/Logs");
@@ -69,6 +70,11 @@ std::wstring AppDataDir(bool roaming) {
   std::string dir = xdg && *xdg == '/' ? xdg : std::string(home ? home : "/tmp") + (roaming ? "/.config" : "/.local/state");
   dir += "/freelight";
 #endif
+  return dir;
+}
+
+std::wstring AppDataDir(bool roaming) {
+  const std::string dir = DirName(roaming);
   for (size_t at = 1; at != std::string::npos;) {  // and the folders above it
     at = dir.find('/', at + 1);
     mkdir(dir.substr(0, at).c_str(), 0700);
@@ -117,6 +123,9 @@ std::string Narrow(const std::wstring& w) {
 }
 #endif
 
+#ifdef FREELIGHT_LOG
+void RemoveOldLog() {}
+
 static std::mutex g_logMutex;
 static FILE* g_logFile = nullptr;
 
@@ -164,3 +173,14 @@ void Log(const char* fmt, ...) {
     fflush(g_logFile);
   }
 }
+#else
+void RemoveOldLog() {
+#ifdef _WIN32
+  DeleteFileW((AppDataDir(false) + L"\\freelight.log").c_str());
+#else
+  const std::string dir = DirName(false);
+  unlink((dir + "/freelight.log").c_str());
+  rmdir(dir.c_str());  // does nothing if something else is in there
+#endif
+}
+#endif

@@ -1,6 +1,7 @@
 #!/bin/bash
 # The app on a bare X server without a screen: tray, notifications, one instance, sleep, another user, a crash. Says what happens.
 #   tests/nested/app.sh <folder with the program freelight> [folder for pictures]
+# Built with -DFREELIGHT_LOG=ON. NOLOG=1: for one without, as in the packages. Then it leaves out what only the log says.
 set -u
 NEST=${NEST:-grund} . "$(dirname "$0")/env.sh"
 F=$1/freelight; SHOTS=${2:-$N/shots}; D=${D:-21}
@@ -16,11 +17,13 @@ sleep 0.5
 bad=0
 yes() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; fi; }
 heard() { grep -q -- "$1" "$N/log/desk.log"; }
-logged() { grep -q -- "$1" "$XDG_STATE_HOME/freelight/freelight.log"; }
+logged() { [ -n "${NOLOG:-}" ] || grep -q -- "$1" "$XDG_STATE_HOME/freelight/freelight.log"; }
 app() { pgrep -P "$(pid app)"; }  # the one behind the guard
 shot() { import -window root "$SHOTS/$1.png"; }
 
 export LANG=de_DE.UTF-8
+# As an earlier version has left it.
+[ -n "${NOLOG:-}" ] && mkdir -p "$XDG_STATE_HOME/freelight" && echo old >"$XDG_STATE_HOME/freelight/freelight.log"
 bg app "$F"
 sleep 2.5
 shot app-first
@@ -43,7 +46,7 @@ yes "another effect from the menu" 'grep -q "^LightPress=laser" "$XDG_CONFIG_HOM
 desk sleep 1; WAIT=2 desk sleep 0
 yes "awake again" 'logged "awake again"'
 desk active 0; yes "another user: everything is let go of" 'logged "another user has the screen"'
-desk active 1; yes "... and back" 'logged "the screen is ours again" && [ "$(grep -c "presenter: resumed" "$XDG_STATE_HOME/freelight/freelight.log")" = 2 ]'
+desk active 1; yes "... and back" 'logged "the screen is ours again" && { [ -n "${NOLOG:-}" ] || [ "$(grep -c "presenter: resumed" "$XDG_STATE_HOME/freelight/freelight.log")" = 2 ]; }'
 p=$(pid app); kill -SEGV "$(app)"; gone "$p"
 yes "a crash in the first minute: cleaned up, and not started again" 'logged "ended in the middle" && ! kill -0 "$(pid app)" 2>/dev/null'
 yes "nothing of it is left on the bus" '! "$F" --quit'
@@ -55,7 +58,7 @@ yes "at login no window" '! xdotool search --onlyvisible --name Freelight >/dev/
 yes "started again: the settings" 'xdotool search --onlyvisible --name Freelight >/dev/null'
 shot app-settings
 p=$(pid app); kill -TERM "$p"
-yes "told to go, it goes" 'gone "$p" && [ "$(tail -1 "$XDG_STATE_HOME/freelight/freelight.log" | cut -d" " -f2-)" = "Freelight exiting" ]'
+yes "told to go, it goes" 'gone "$p" && { [ -n "${NOLOG:-}" ] || [ "$(tail -1 "$XDG_STATE_HOME/freelight/freelight.log" | cut -d" " -f2-)" = "Freelight exiting" ]; }'
 bg app "$F" --background
 sleep 1.5
 p=$(pid app); "$F" --quit
@@ -73,6 +76,7 @@ bg app "$F" --background
 sleep 1.5
 kill "$(pid x)"; p=$(pid app)
 yes "the X server goes: so do we" 'gone "$p"'
-[ -n "${VERBOSE:-}" ] && { cat "$N/log/desk.log" "$N/log/app.log"; cat "$XDG_STATE_HOME/freelight/freelight.log"; }
+[ -n "${NOLOG:-}" ] && yes "it keeps no log, and the one of an earlier version is gone" '[ ! -e "$XDG_STATE_HOME/freelight" ]'
+[ -n "${VERBOSE:-}" ] && { cat "$N/log/desk.log" "$N/log/app.log"; [ -n "${NOLOG:-}" ] || cat "$XDG_STATE_HOME/freelight/freelight.log"; }
 [ $bad = 0 ] && echo "all good"
 exit $bad

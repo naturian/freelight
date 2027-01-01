@@ -1,4 +1,5 @@
 # Installs a package for the test, starts it, tries the startup task and removes it again.
+# $Exe is the one with a log (build.sh log), to look into. The one for the Store keeps none.
 # For GitHub Actions: it trusts a certificate of its own for the whole computer, which needs an administrator.
 param([string]$Exe = 'Freelight.exe', [string]$TaskTest = 'test_startup_task.exe', [string]$Report = 'store-test')
 $ErrorActionPreference = 'Stop'

@@ -67,10 +67,7 @@ es nicht doppelt so dunkel. Dann dasselbe mit dem Spotlight 1.
 
 **Falls etwas hängen bleibt:** Drück Esc. Sonst tippe im Terminal `freelight --quit`, oder schalte den Rechner aus. Kaputtgehen kann nichts.
 
-## 5. Das Protokoll mitnehmen
+## 5. Aufschreiben, was war
 
-**Vor dem Ausschalten**, danach ist es weg: In Freelight unter „Hilfe“ auf „Protokoll zeigen“ klicken („Help“, „Show the log“). Zieh `freelight.log`
-auf den zweiten Stick, gib der Datei dort einen neuen Namen, etwa `ubuntu.log`, und wirf den Stick aus. Was du tippst, steht nicht darin.
-
-Schreib dir dazu auf, welcher Rechner und welche Grafik es war, was geruckelt hat und was anders war als in der Tabelle. Dann herunterfahren
+Schreib dir auf, welcher Rechner und welche Grafik es war, was geruckelt hat und was anders war als in der Tabelle. Dann herunterfahren
 und beide Sticks abziehen. Windows startet wieder wie immer.

@@ -17,7 +17,6 @@ struct UiHost {
   virtual int StatusLevel() = 0;            // 0 = searching, 1 = ok, 2 = warning
   virtual void TryEffect(Effect e) = 0;     // toggle an effect on/off (like the hotkeys)
   virtual void Preview(Effect e) = 0;       // live preview while a slider is dragged (None = stop)
-  virtual void OpenLogFolder() = 0;
   virtual bool HasActionButton(Model m) = 0;
   virtual bool HasPointerSpeed() = 0;             // a connected remote lets us set its speed
   virtual bool HasPressure(Model m) = 0;          // the remote lets us set how hard the hard press is

@@ -34,7 +34,6 @@ struct QtUiHost {
   virtual void ResetSettings() = 0;               // the window has asked already
   virtual bool Autostart() = 0;
   virtual void SetAutostartPref(bool on) = 0;
-  virtual void OpenLogFolder() = 0;
   virtual bool HasTray() { return true; }         // false: there is no icon, so the window has to offer what is only there
 
   // What does not work here, or not yet, and what to do about it: a missing udev rule, a missing extension. The most important

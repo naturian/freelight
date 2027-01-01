@@ -403,13 +403,23 @@ class Page {
     gy_ += Place(l, kPad, gy_ + (line_ ? 0 : 6), w - 2 * kPad) + 10;
     [group_ addSubview:l];
   }
-  void Info(const std::wstring& label, const std::wstring& text, CGFloat at) {
+  // link: the end of the text, an address without https://. A click opens it.
+  void Info(const std::wstring& label, const std::wstring& text, CGFloat at, const std::wstring& link = L"") {
     Note(label);
     Note(text);
     if (dry) return;
     Line();
     NSTextField* l = Label(label, Body(), NSColor.labelColor);
     NSTextField* t = Label(text, Body(), NSColor.secondaryLabelColor);
+    if (!link.empty()) {
+      NSMutableAttributedString* s = [t.attributedStringValue mutableCopy];
+      NSString* address = Ns(link);
+      [s addAttribute:NSLinkAttributeName value:[NSURL URLWithString:[@"https://" stringByAppendingString:address]]
+                range:[s.string rangeOfString:address options:NSBackwardsSearch]];
+      t.allowsEditingTextAttributes = YES;  // both: else a click does nothing
+      t.selectable = YES;
+      t.attributedStringValue = s;
+    }
     const CGFloat h = std::max(Place(l, kPad, gy_ + 7, at - 10), Place(t, kPad + at, gy_ + 7, w - 2 * kPad - at));
     [group_ addSubview:l];
     [group_ addSubview:t];
@@ -1128,17 +1138,12 @@ void HelpPage(Page& p) {
   p.Begin();
   for (const auto& line : ButtonList(g_ui->host->Prefs().keys[g_ui->model], one, MacActionText)) p.Info(line.first, line.second, 250);
   p.End();
-  p.Begin();
-  p.Row(Tr(L"A button does not react?", L"Eine Taste reagiert nicht?"),
-        Tr(L"The log says what Freelight hears of the remote. Nothing you type is in it.",
-           L"Im Protokoll steht, was Freelight vom Spotlight hört. Was du tippst, steht nicht darin."),
-        p.Button(Tr(L"Show the log", L"Protokoll zeigen"), [] { g_ui->host->OpenLogFolder(); }), L"log");
-  p.End();
   p.Section(Tr(L"About Freelight", L"Über Freelight"));
   p.Begin();
-  p.Info(Tr(L"Author", L"Autor"), L"naturian", 250);
-  p.Info(Tr(L"Project", L"Projekt"), L"github.com/naturian/freelight", 250);
-  p.Info(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa", L"Limelight von raganapa"), 250);
+  p.Info(Tr(L"Author", L"Autor"), L"Feierabend Software (naturian)", 250);
+  p.Info(Tr(L"Project", L"Projekt"), L"github.com/naturian/freelight", 250, L"github.com/naturian/freelight");
+  const std::wstring limelight = L"github.com/raganapa/limelight";
+  p.Info(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa, ", L"Limelight von raganapa, ") + limelight, 250, limelight);
   p.End();
 }
 

@@ -62,7 +62,8 @@ build/freelight
 
 `freelight` stays in the
 tray; started again it shows its settings, `freelight --quit` ends it. Without the second line of packages only the parts below
-the app are built. The log is `~/.local/state/freelight/freelight.log`.
+the app are built. There is no log, unless you build
+with `cmake -DFREELIGHT_LOG=ON`, as most of `tests/nested` needs it: then it is `~/.local/state/freelight/freelight.log`.
 
 Without a package two desktops need something more:
 

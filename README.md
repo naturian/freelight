@@ -163,16 +163,15 @@ and **Settings → General → Factory settings** brings the defaults back.
 ## Troubleshooting
 
 - **A button does not react:** *Settings → Buttons* shows every button that arrives, and what it does. If one is
-  missing, *Settings → Help → Show the log* has what Freelight hears of the remote.
+  missing, Freelight does not hear it: wake the remote, or take its receiver out and plug it in again.
 - **"Looking for your Spotlight…":** press any button to wake the remote. Make sure its receiver
   is plugged in, or that it is paired in the Bluetooth settings of your system.
 - **Effects flicker or appear twice:** Logi Options+, Logitech Presentation or Limelight is still running.
 - **The pointer has disappeared:** start Freelight again, it restores the pointer.
-- **Log file and settings:** on Windows `%LOCALAPPDATA%\Freelight\freelight.log` and
-  `%APPDATA%\Freelight\settings.ini` (from the Microsoft Store: in
-  `%LOCALAPPDATA%\Packages`, in the folder of Freelight, under `LocalCache`), on a Mac `~/Library/Logs/Freelight/freelight.log` and
-  `~/Library/Application Support/Freelight/settings.ini`, on Linux `~/.local/state/freelight/freelight.log`
-  and `~/.config/freelight/settings.ini`.
+- **Settings:** on Windows `%APPDATA%\Freelight\settings.ini` (from the Microsoft Store: in
+  `%LOCALAPPDATA%\Packages`, in the folder of Freelight, under `LocalCache`), on a Mac
+  `~/Library/Application Support/Freelight/settings.ini`, on Linux `~/.config/freelight/settings.ini`.
+  Freelight keeps no log.
 
 ## State of testing
 

@@ -3,7 +3,8 @@
 # then builds the installer with NSIS.
 #   sudo apt install g++-mingw-w64-x86-64-posix nsis
 #   ./build.sh            -> dist/Freelight.exe and dist/Freelight-Setup.exe
-#   ./build.sh test       -> also builds build/test_presenter.exe (run it on Windows or with wine)
+#   ./build.sh log        -> also builds build/Freelight-log.exe, the app with a log for the automatic tests
+#   ./build.sh test       -> also builds that one, and build/test_presenter.exe (run it on Windows or with wine)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -25,6 +26,12 @@ LIBS="-lgdiplus -ldwmapi -lshcore -lhid -lsetupapi -ldxgi -lcomctl32 -lole32 -lu
 
 echo "built dist/Freelight.exe ($(du -h dist/Freelight.exe | cut -f1))"
 
+if [ "${1:-}" = "test" ] || [ "${1:-}" = "log" ]; then
+  "$CXX" $CXXFLAGS -DFREELIGHT_LOG src/*.cpp build/res.o -o build/Freelight-log.exe \
+    -static -static-libgcc -static-libstdc++ -s $LIBS
+  echo "built build/Freelight-log.exe"
+fi
+
 if [ "${1:-}" = "test" ]; then
   "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE tests/test_presenter.cpp tests/mock_hid.cpp \
     src/presenter.cpp src/hidpp.cpp src/hid_key.cpp src/log.cpp -o build/test_presenter.exe \
@@ -40,7 +47,7 @@ if [ "${1:-}" = "test" ]; then
   "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE tests/test_live_lens.cpp src/overlay.cpp src/presenter_view.cpp src/live_lens.cpp src/raster.cpp src/settings.cpp src/log.cpp \
     -o build/test_live_lens.exe -static $LIBS
   "$CXX" -std=c++17 -O2 tests/test_find_slide.cpp -o build/test_find_slide.exe -static
-  "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE -DFREELIGHT_ONE_SCREEN_TEST tests/test_presenter_view.cpp src/overlay.cpp src/presenter_view.cpp src/live_lens.cpp src/raster.cpp \
+  "$CXX" -std=c++17 -O1 -DUNICODE -D_UNICODE -DFREELIGHT_ONE_SCREEN_TEST -DFREELIGHT_LOG tests/test_presenter_view.cpp src/overlay.cpp src/presenter_view.cpp src/live_lens.cpp src/raster.cpp \
     src/settings.cpp src/log.cpp -o build/test_presenter_view.exe -static $LIBS
   echo "built build/test_nav.exe, build/test_engine.exe and build/ui_preview.exe"
 fi

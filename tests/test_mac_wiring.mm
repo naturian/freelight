@@ -329,7 +329,7 @@ void TestPressed() {
   CHECK(k.os.pressed.empty());
 }
 
-// A quick firm press never was a light one. How long it lasted is only in the log.
+// A quick firm press never was a light one. How long it lasted is only in the log, which only some builds have.
 void TestHardAtOnce() {
   printf("pressed all the way at once\n");
   Setup s;
@@ -338,6 +338,7 @@ void TestHardAtOnce() {
   s.engine.OnRemoteEvent(PE_BUTTONS | SPOTLIGHT_2 << 8, 0);
   s.Wait(700);
   CHECK(s.Until(" centre laser hidden none visible"));
+#ifdef FREELIGHT_LOG
   std::ifstream f(Narrow(AppDataDir(false)) + "/freelight.log");
   std::string line, last;
   while (std::getline(f, line))
@@ -347,6 +348,7 @@ void TestHardAtOnce() {
   const size_t at = last.find("pointer by ");
   CHECK(at != std::string::npos && sscanf(last.c_str() + at, "pointer by %d in %lf ms", &by, &ms) == 2);
   CHECK(by == 160 && ms > 700 && ms < 900);
+#endif
 }
 
 // Every effect, whichever way the engine comes to it, reaches the screen and hides the pointer.

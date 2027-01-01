@@ -40,7 +40,6 @@ struct FakeHost : UiHost {
   int StatusLevel() override { return connected ? 1 : 0; }
   void TryEffect(Effect e) override { tried = int(e); }
   void Preview(Effect) override {}
-  void OpenLogFolder() override {}
   bool HasActionButton(Model m) override { return connected && m == SPOTLIGHT_2; }
   bool HasPointerSpeed() override { return connected; }
   bool HasPressure(Model m) override { return connected && m == SPOTLIGHT_2; }
@@ -740,6 +739,7 @@ int wmain(int argc, wchar_t** argv) {
   host.breath = -1;
   shot(L"6-allgemein-hell", 4, Effect::Spotlight, 144, false, true);
   shot(L"7-hilfe-dunkel", 5, Effect::Spotlight, 144, true, true);
+  shot(L"22-hilfe-adressen", 5, Effect::Spotlight, 144, false, true, true);
   shot(L"8-fokus-100-prozent", 0, Effect::Spotlight, 96, false, true, true);
   UiPreviewKey(1);
   host.now = BTN_BACK;

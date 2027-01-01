@@ -54,7 +54,6 @@ struct Host : QtUiHost {
   void ResetSettings() override {}
   bool Autostart() override { return login; }
   void SetAutostartPref(bool on) override { login = on; }
-  void OpenLogFolder() override {}
   std::vector<Note> Notes() override { return notes; }
   std::wstring Message() override { return L"Title\nA longer text that does not fit into a single line of a menu"; }
   bool HasInk() override { return ink; }

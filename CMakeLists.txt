@@ -14,6 +14,15 @@ find_package(Threads REQUIRED)
 file(STRINGS src/common.h version REGEX "^#define APP_VERSION L")
 string(REGEX REPLACE ".*L\"(.*)\".*" "\\1" FREELIGHT_VERSION "${version}")
 
+# For tests/nested, which look into the log. Never for what is given to others: that keeps none.
+option(FREELIGHT_LOG "Write a log" OFF)
+if(FREELIGHT_LOG)
+  if(FREELIGHT_PACKAGE)
+    message(FATAL_ERROR "A package keeps no log")
+  endif()
+  add_compile_definitions(FREELIGHT_LOG)
+endif()
+
 # Everything without a window: talking to the remotes, settings, press and timer logic.
 set(CORE src/hidpp.cpp src/presenter.cpp src/hid_key.cpp src/log.cpp src/settings.cpp src/ini_posix.cpp src/engine.cpp src/demo.cpp)
 if(APPLE)

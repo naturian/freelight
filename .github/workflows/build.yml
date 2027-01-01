@@ -39,7 +39,7 @@ jobs:
       - name: Collect the files
         run: |
           mkdir -p out
-          cp dist/Freelight.exe dist/Freelight-Setup.exe build/test_*.exe build/ui_preview.exe out/
+          cp dist/Freelight.exe dist/Freelight-Setup.exe build/Freelight-log.exe build/test_*.exe build/ui_preview.exe out/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -92,7 +92,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build
-        run: cmake -B build && cmake --build build -j4 --target freelight && cmake --build build -j4 -- -k
+        run: cmake -B build -DFREELIGHT_LOG=ON && cmake --build build -j4 --target freelight && cmake --build build -j4 -- -k
 
       - name: Tests without a desktop
         run: ctest --test-dir build --output-on-failure -j4 -R "qt|rules|engine"
@@ -271,11 +271,26 @@ jobs:
           name: pictures
           path: pictures/
 
+      - name: Keeps no log, and deletes the one of an earlier version
+        run: |
+          $log = "$env:LOCALAPPDATA\Freelight\freelight.log"
+          New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+          Set-Content $log 'old'
+          $p = Start-Process -FilePath .\Freelight.exe -ArgumentList '--background' -PassThru
+          Start-Sleep -Seconds 5
+          $there = Test-Path $log
+          $ran = !$p.HasExited
+          Start-Process -FilePath .\Freelight.exe -ArgumentList '--quit' -Wait
+          Start-Sleep -Seconds 1
+          if (!$p.HasExited) { Stop-Process -Id $p.Id -Force }
+          if (!$ran) { Write-Error 'it did not run'; exit 1 }
+          if ($there -or (Test-Path $log)) { Write-Error 'there is a log'; exit 1 }
+
       # Informational: a runner without a real desktop must not block a release.
       - name: Smoke test (shows the spotlight for 5 seconds, then quits)
         continue-on-error: true
         run: |
-          $p = Start-Process -FilePath .\Freelight.exe -ArgumentList '--background','--demo=spotlight' -PassThru
+          $p = Start-Process -FilePath .\Freelight-log.exe -ArgumentList '--background','--demo=spotlight' -PassThru
           Start-Sleep -Seconds 9
           Start-Process -FilePath .\Freelight.exe -ArgumentList '--quit' -Wait
           Start-Sleep -Seconds 1

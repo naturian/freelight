@@ -50,7 +50,7 @@ struct FakeHost : QtUiHost {
   bool there[MODEL_COUNT] = {true, true};
   bool speed = true, pressure = true, timer = false, start = false, esc = true, tray = true, shows = true, lens = true, typing = false, moving = true;
   double breath = -1;
-  int escapes = 0, changes = 0, resets = 0, logs = 0, quits = 0;
+  int escapes = 0, changes = 0, resets = 0, quits = 0;
   std::vector<Note> notes;
   Effect tried = Effect::None, shown = Effect::None;
   Settings& Prefs() override { return s; }
@@ -93,7 +93,6 @@ struct FakeHost : QtUiHost {
   }
   bool Autostart() override { return start; }
   void SetAutostartPref(bool on) override { start = on; }
-  void OpenLogFolder() override { ++logs; }
   bool HasTray() override { return tray; }
   std::vector<Note> Notes() override { return notes; }
   std::wstring Message() override { return L""; }
@@ -402,7 +401,8 @@ static void AllOptions() {
     CHECK(!Has(L"Esc auf der Tastatur") && Has(L"Highlight"));
     host.esc = true;
     Pane(PANE_GENERAL), Pane(PANE_HELP);
-    CHECK(Get("log") && Has(L"naturian") && Has(L"github.com/naturian/freelight") && Has(L"Limelight von raganapa"));
+    CHECK(Has(L"Feierabend Software (naturian)") && Has(L"github.com/naturian/freelight") && Has(L"Limelight von raganapa, ") &&
+          Has(L"https://github.com/raganapa/limelight"));
   }
   Spin();
   printf("%d options are there\n", n);
@@ -442,8 +442,7 @@ static void Buttons() {
   Click(Get("battery"), {5, 5});
   CHECK(host.s.batteryAlarm == was);
   Pane(PANE_HELP);
-  Use(Get("log"));
-  CHECK(host.logs == 1);
+  CHECK(!Get("log"));
   // The factory reset asks first, Return does not do it, Esc cancels.
   Pane(PANE_GENERAL);
   Use(Get("reset"));
