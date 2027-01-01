@@ -4,6 +4,9 @@
 #include "options.h"
 #include "talk.h"
 
+#include <commctrl.h>
+#include <uxtheme.h>
+
 #include <map>
 #include <memory>
 
@@ -148,6 +151,8 @@ struct Widget {
   std::function<void(int)> click;     // buttons
   Effect preview = Effect::None;      // slider live preview
   int press = -1;                     // the press this sets, for the demo (Gesture, demo::kLight ...)
+  std::wstring tip;                   // tooltip of the whole row
+  std::vector<std::wstring> tips;     // tooltips of the parts
   // layout (DIP, content coordinates)
   float x = 0, y = 0, w = 0, h = 0;
   RectF ctrl;
@@ -199,6 +204,9 @@ struct Ui {
   int menuPress = -1, menuEntry = -1;
   Model menuModel = SPOTLIGHT_2;
   std::vector<KeyAction> menuActions;
+  HWND tip = nullptr;  // the tooltip, with one tool at most: what the pointer is on
+  std::wstring tipText;
+  RECT tipOn{};
   bool stale = false;  // something changed while the widgets had to stay: rebuild when done
   HBITMAP back = nullptr;
   HDC backDc = nullptr;
@@ -343,6 +351,7 @@ void Build() {
     w.get = [field] { return *field; };
     w.set = [field, h](int v) { *field = v; h->PrefsChanged(); };
     w.fmt = o.text;
+    w.tip = TipOf(o.field);
     w.preview = o.preview;
     w.enabled = std::move(enabled);
     add(w);
@@ -353,6 +362,7 @@ void Build() {
     w.type = W::Swatches;
     w.label = o.label;
     w.colors = o.colors;
+    for (uint32_t c : o.colors) w.tips.push_back(ColorName(c));
     w.get = [field] { return int(*field); };
     w.set = [field, h](int v) { *field = uint32_t(v); h->PrefsChanged(); };
     add(w);
@@ -363,6 +373,7 @@ void Build() {
     w.type = W::Toggle;
     w.label = o.label;
     w.sub = o.sub;
+    w.tip = TipOf(o.field);
     w.get = [field] { return *field ? 1 : 0; };
     w.set = [field, h](int v) { *field = v != 0; h->PrefsChanged(); };
     add(w);
@@ -448,6 +459,7 @@ void Build() {
       Widget w;
       w.type = W::Popup;
       w.options = {L"Spotlight 1", L"Spotlight 2"};
+      w.tip = ModelTip();
       w.get = [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; };
       w.set = [&s, h](int i) {
         s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
@@ -458,6 +470,7 @@ void Build() {
       add(w);
     }
     plain(W::Remote);
+    ws.back().tip = RemoteTip();
     col = 2;
     plain(W::CardBegin);
     auto tiles = [&](const wchar_t* label, Effect* field, int press) {
@@ -487,7 +500,7 @@ void Build() {
                 PressureNames(),
                 false, [&s] { return Clamp(s.pressure, 0, 3); }, [&s](int i) { s.pressure = i; },
                 [h] { return h->HasPressure(SPOTLIGHT_2); });
-      if (!one) ws.back().press = demo::kHard;
+      if (!one) ws.back().press = demo::kHard, ws.back().tip = TipOf(&Settings::pressure);
       const auto on = [h, model] { return h->RemoteConnected(model); };
       action(press, G_TAP, on);
       action(twice, G_TAP2, on);
@@ -519,6 +532,7 @@ void Build() {
       Widget w;
       w.type = W::Tiles;
       w.effects = EffectChoices(false);
+      for (Effect e : w.effects) w.tips.push_back(TipOf(e));
       w.get = [] { return int(g_ui->fx); };
       w.set = [](int e) { g_ui->fx = Effect(e); };
       add(w);
@@ -544,11 +558,13 @@ void Build() {
                 h->PrefsChanged();
               }
             });
+    ws.back().tips = {TryTip(), ResetEffectTip()};
   } else if (u.pane == PANE_POINTER) {
     plain(W::Section, Tr(L"Movement", L"Bewegung"));
     plain(W::CardBegin);
     slider(SpeedSlider(), [h] { return h->HasPointerSpeed(); });
     segmented(SteadyName(), SteadySub(), SteadyNames(), false, [&s] { return s.steady; }, [&s](int i) { s.steady = i; });
+    ws.back().tip = TipOf(&Settings::steady);
     for (const ToggleOption& o : MovementToggles()) toggle(o);
     plain(W::CardEnd);
     plain(W::Section, Tr(L"While an effect is on", L"Während ein Effekt läuft"));
@@ -565,6 +581,7 @@ void Build() {
             {h->TimerRunning() ? Tr(L"Stop", L"Stoppen") : Tr(L"Start now", L"Jetzt starten")},
             [h](int) { h->ToggleTimer(); });
     ws.back().live = [h] { return h->TimerLine(); };
+    ws.back().tips = {TimerTip(h->TimerRunning())};
     segmented(Tr(L"Show on your own screen", L"Auf deinem Bildschirm zeigen"),
               Tr(L"With two screens, never to the audience", L"Bei zwei Bildschirmen, nie auf der Leinwand"),
               OwnScreenNames(), false,
@@ -585,6 +602,7 @@ void Build() {
     segmented(Tr(L"Vibrate", L"Vibrieren"), L"",
               VibrateNames(),
               false, [&s] { return int(s.haptics); }, [&s](int i) { s.haptics = HapticMode(i); });
+    ws.back().tip = VibrateTip();
     if (!single || one) {
       slider(StrengthSlider());
       if (!single) ws.back().sub = Tr(L"Spotlight 1 only", L"Nur Spotlight 1");
@@ -612,9 +630,11 @@ void Build() {
     }
     buttons(FileName(), FileSub(), {FileSave(), FileLoad()},
             [h](int i) { i == 0 ? h->SaveSettingsFile(g_ui->hwnd) : h->LoadSettingsFile(g_ui->hwnd); });
+    ws.back().tips = {FileSaveTip(), FileLoadTip()};
     buttons(Tr(L"Factory settings", L"Werkseinstellungen"),
             Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"),
             {Tr(L"Reset…", L"Zurücksetzen …")}, [h](int) { h->ResetSettings(g_ui->hwnd); });
+    ws.back().tips = {FactoryTip()};
     plain(W::CardEnd);
   } else {
     plain(W::Section, one ? Tr(L"With the Spotlight 1", L"Mit dem Spotlight 1")
@@ -1590,6 +1610,58 @@ Hit HitTest(float x, float yView) {
   return Hit{};
 }
 
+// The tooltip for what the pointer is on. Anything else is a new tool for Windows, so that it waits again before it shows it.
+void PointTip(const Hit& h) {
+  Ui& u = *g_ui;
+  std::wstring text;
+  RectF on;
+  if (h.idx >= 0) {
+    const Widget& w = u.ws[size_t(h.idx)];
+    text = size_t(h.part) < w.tips.size() ? w.tips[size_t(h.part)] : w.type == W::Remote ? w.tip : L"";
+    on = w.parts[size_t(h.part)];
+  }
+  if (text.empty() && u.mouseIn && !u.keysLead && u.mouseY >= kTop - 6 && h.idx != kScrollbar)
+    for (const Widget& w : u.ws)
+      if (!w.tip.empty() && w.type != W::Remote && In(RectF(w.x, w.y, w.w, w.h), u.mouseX, u.mouseY + u.scroll)) {
+        text = w.tip;
+        on = RectF(w.x, w.y, w.w, w.h);
+      }
+  RECT rc{};
+  if (!text.empty()) {
+    const RectF r = Px(on);
+    rc = {LONG(r.X), LONG(std::max(r.Y, (kTop - 6) * K())), LONG(std::ceil(r.X + r.Width)), LONG(std::ceil(r.Y + r.Height))};
+  }
+  if (text == u.tipText && EqualRect(&rc, &u.tipOn)) return;
+  TTTOOLINFOW t{};
+  t.cbSize = sizeof t;
+  t.hwnd = u.hwnd;
+  if (!u.tipText.empty()) SendMessageW(u.tip, TTM_DELTOOLW, 0, LPARAM(&t));
+  u.tipText = text;
+  u.tipOn = rc;
+  if (text.empty()) return;
+  t.rect = rc;
+  t.lpszText = u.tipText.data();
+  SendMessageW(u.tip, TTM_ADDTOOLW, 0, LPARAM(&t));
+}
+
+// It has to hear what the mouse does: to show itself after a while, and to go on a click.
+void TellTip(UINT msg, WPARAM wp, LPARAM lp) {
+  MSG m{};
+  m.hwnd = g_ui->hwnd;
+  m.message = msg;
+  m.wParam = wp;
+  m.lParam = lp;
+  SendMessageW(g_ui->tip, TTM_RELAYEVENT, 0, LPARAM(&m));
+}
+
+void MakeTip() {
+  Ui& u = *g_ui;
+  const INITCOMMONCONTROLSEX all{sizeof all, ICC_BAR_CLASSES};
+  InitCommonControlsEx(&all);
+  u.tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT,
+                          CW_USEDEFAULT, CW_USEDEFAULT, u.hwnd, nullptr, u.inst, nullptr);
+}
+
 // What the pointer is on. Again after anything moved under it: Windows only tells when the pointer moves.
 void PointAgain() {
   Ui& u = *g_ui;
@@ -1606,6 +1678,7 @@ void PointAgain() {
   u.hover = h.idx;
   u.hoverPart = h.part;
   u.row = row;
+  PointTip(h);
   DemoTick();
 }
 
@@ -2109,6 +2182,7 @@ void ApplyTheme() {
   DwmSetWindowAttribute(g_ui->hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
   COLORREF cap = RGB(g_ui->th.bg.GetR(), g_ui->th.bg.GetG(), g_ui->th.bg.GetB());
   DwmSetWindowAttribute(g_ui->hwnd, DWMWA_CAPTION_COLOR, &cap, sizeof cap);
+  SetWindowTheme(g_ui->tip, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
 }
 
 // Windows' "text size" setting (100-225%) scales the whole window, as far as it fits.
@@ -2193,6 +2267,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       [[fallthrough]];
     case WM_KEYDOWN: {
       if (FromRemote(wp)) return 0;
+      SendMessageW(u->tip, TTM_POP, 0, 0);
       if (wp != VK_TAB && HeldOn(wp, lp)) return 0;
       if (lp & (1 << 30)) {  // held on
         if (wp == u->captured || u->capture >= 0) return 0;
@@ -2272,6 +2347,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       u->mouseY = yv;
       u->mouseIn = true;
       PointAgain();
+      TellTip(msg, wp, lp);
       const bool hand = h.idx == kTabs || (h.idx >= 0 && Enabled(u->ws[size_t(h.idx)]) &&
                                            (u->ws[size_t(h.idx)].type != W::Info || u->ws[size_t(h.idx)].click));
       SetCursor(LoadCursorW(nullptr, hand ? IDC_HAND : IDC_ARROW));
@@ -2318,6 +2394,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       u->mouseY = yv;
       u->mouseIn = true;
       PointAgain();
+      TellTip(msg, wp, lp);
       const Hit h = HitTest(xd, yv);
       InvalidateRect(hwnd, nullptr, FALSE);
       if (h.idx == kScrollbar) {
@@ -2483,6 +2560,7 @@ void ShowSettingsWindow(HINSTANCE inst, UiHost* host) {
   }
   g_ui->hwnd = h;
   const UINT real = GetDpiForWindow(h);
+  MakeTip();
   g_ui->dpi = float(real) * TextScale(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), real);
   ApplyTheme();
   Relayout();
@@ -2506,6 +2584,7 @@ void UiPreviewDemo(const demo::What& w, double ms) {
   g_previewMs = ms;
 }
 demo::What UiPreviewShown() { return g_ui->demo; }
+std::wstring UiPreviewTip() { return g_ui->tipText; }
 float UiPreviewScroll() { return g_ui->scroll; }
 HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark) {
   g_previewDark = dark;

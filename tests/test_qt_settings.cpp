@@ -613,6 +613,47 @@ static void Notes() {
   CHECK(host.quits == 1);
 }
 
+// What is said where the pointer rests: of the widget there, or of what it stands in.
+static QString TipAt(const char* id) {
+  QWidget* w = Get(id);
+  while (w && w->toolTip().isEmpty()) w = w->parentWidget();
+  return w ? w->toolTip() : QString();
+}
+static void Tooltips() {
+  const bool german = g_german;
+  for (int l = 0; l < 2; ++l) {
+    g_german = l;
+    std::vector<std::wstring> all = {VibrateTip(), ModelTip(), RemoteTip(), TryTip(), TryTip(false), ResetEffectTip(), TimerTip(false), FileSaveTip(),
+                                     FileLoadTip(), FactoryTip(), TipOf(&Settings::spotRatio), TipOf(&Settings::lensRatio), TipOf(&Settings::pointerSpeed),
+                                     TipOf(&Settings::steady), TipOf(&Settings::remind1), TipOf(&Settings::remind2), TipOf(&Settings::pressure),
+                                     TipOf(&Settings::clearInkOnSlide)};
+    for (Effect e : EffectChoices(false)) all.push_back(TipOf(e));
+    for (Effect e : EffectChoices(false))
+      for (uint32_t c : EffectColors(e).colors) all.push_back(ColorName(c));
+    for (const std::wstring& t : all) CHECK(!t.empty() && t.size() <= 75 && t.back() != L'.');
+  }
+  g_german = german;
+  Pane(PANE_BUTTONS);
+  CHECK(TipAt("light.spotlight").isEmpty() && TipAt("second.none").isEmpty());  // their demos say it
+  CHECK(TipAt("pressure") == Qs(TipOf(&Settings::pressure)) && TipAt("remote") == Qs(RemoteTip()) && TipAt("act.0").isEmpty());
+  Pane(PANE_EFFECTS);
+  Use(Get("fx.laser"));
+  CHECK(TipAt("fx.laser") == Qs(TipOf(Effect::Laser)));
+  CHECK(TipAt("color.FF2E2E") == Qs(ColorName(0xFF2E2E)) && TipAt("reseteffect") == Qs(ResetEffectTip()) && TipAt("slider.0").isEmpty());
+  Use(Get("fx.draw"));
+  CHECK(TipAt("toggle") == Qs(TipOf(&Settings::clearInkOnSlide)));
+  Pane(PANE_POINTER);
+  CHECK(TipAt("speed") == Qs(TipOf(&Settings::pointerSpeed)) && TipAt("steady") == Qs(TipOf(&Settings::steady)) && TipAt("movement.0").isEmpty());
+  Pane(PANE_TALK);
+  CHECK(TipAt("timer.0").isEmpty() && TipAt("timer.1") == Qs(TipOf(&Settings::remind1)) && TipAt("timer") == Qs(TimerTip(false)));
+  Use(Get("timer"));
+  CHECK(TipAt("timer").isEmpty());
+  Use(Get("timer"));
+  Pane(PANE_GENERAL);
+  CHECK(TipAt("haptics") == Qs(VibrateTip()) && TipAt("savefile") == Qs(FileSaveTip()) && TipAt("loadfile") == Qs(FileLoadTip()) &&
+        TipAt("reset") == Qs(FactoryTip()));
+}
+
 static void Dragging() {
   host = FakeHost();
   host.there[1] = false;
@@ -1612,6 +1653,7 @@ int main(int argc, char** argv) {
     SettingsFile();
     Rows();
     Notes();
+    Tooltips();
     Dragging();
     OpenList();
     Demos();

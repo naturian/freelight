@@ -417,6 +417,26 @@ static void Rows() {
   Use(Get("fx.spotlight"));
 }
 
+static bool Tip(const char* id, const wchar_t* text) { return [Get(id).toolTip ?: @"" isEqual:Ns(text)]; }
+static void Tooltips() {
+  host = FakeHost();
+  Pane(PANE_BUTTONS);
+  CHECK(Tip("light.spotlight", L"") && Tip("second.none", L"") && Tip("remote", RemoteTip()));
+  CHECK(Tip("pressure", TipOf(&Settings::pressure)) && Tip("act.0", L""));
+  Pane(PANE_EFFECTS);
+  Use(Get("fx.laser"));
+  CHECK(Tip("fx.laser", TipOf(Effect::Laser)));
+  CHECK(Tip("color.FF2E2E", ColorName(0xFF2E2E)) && Tip("try", TryTip()) && Tip("reseteffect", ResetEffectTip()) && Tip("slider.0", L""));
+  Use(Get("fx.draw"));
+  CHECK(Tip("toggle", TipOf(&Settings::clearInkOnSlide)));
+  Pane(PANE_POINTER);
+  CHECK(Tip("speed", TipOf(&Settings::pointerSpeed)) && Tip("steady", TipOf(&Settings::steady)) && Tip("movement.0", L""));
+  Pane(PANE_TALK);
+  CHECK(Tip("timer.0", L"") && Tip("timer.1", TipOf(&Settings::remind1)) && Tip("timer", TimerTip(false)));
+  Pane(PANE_GENERAL);
+  CHECK(Tip("haptics", VibrateTip()) && Tip("savefile", FileSaveTip()) && Tip("loadfile", FileLoadTip()) && Tip("reset", FactoryTip()));
+}
+
 static void Dragging() {
   host = FakeHost();
   host.there[1] = false;
@@ -1437,6 +1457,7 @@ int main(int argc, char** argv) {
     Buttons();
     SettingsFile();
     Rows();
+    Tooltips();
     Dragging();
     OpenMenu();
     Hover();
