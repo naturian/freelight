@@ -79,13 +79,11 @@ void DrawEffect(QPainter& p, Effect e, bool dark, uint32_t laser, uint32_t pen, 
     Frame(p, r.adjusted(0.75, 0.75, -0.75, -0.75), 4, ink, 1.5);
     return Stroke(p, Lines({{15, high - 7}, {33, 7}}), ink, 1.5);
   }
-  Fill(p, r, 4, e == Effect::Spotlight || e == Effect::Squarelight ? night : paper);
+  Fill(p, r, 4, e == Effect::Spotlight ? night : paper);
   if (e == Effect::Magnifier || e == Effect::Laser)
     for (int i = 0; i < 3; ++i) Fill(p, {6., 6. + 7 * i, i == 2 ? 20. : 32., 3}, 1.5, ink);
   if (e == Effect::Spotlight) {
     Dot(p, {cx, cy}, 10, Qt::white);
-  } else if (e == Effect::Squarelight) {
-    Fill(p, {cx - 14, cy - 8, 28, 16}, 2, Qt::white);
   } else if (e == Effect::Magnifier) {
     Dot(p, {cx + 6, cy}, 11, Rgb(dark ? 0x20262D : 0xFFFFFF));
     Fill(p, {cx, cy - 5, 12, 4}, 2, ink);

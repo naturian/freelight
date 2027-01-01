@@ -28,14 +28,13 @@ is "nothing is shown yet" left "$NOTHING"
 echo "--- one after the other"
 scale=1 wide=1920; before
 near spotlight spotlight 700 420
-near squarelight squarelight 700 420 60
 drawn() {  # NAME, and where it ends
   js "move($2 - 400, $3 - 200); await wait(100)" >/dev/null
-  say area drag; say show squarelight
+  say area drag; say show spotlight
   js "await wait(300); for (let i = 19; i >= 0; --i) { move($2 - i * 20, $3 - i * 10); await wait(20); } await wait(500)" >/dev/null
   say area stay; js 'move(30, 30); await wait(300)' >/dev/null
   shot "$1" false >/dev/null
-  is "an area that is drawn, and stays ($1)" '"$T" compare "$SHOTS/before.png" "$SHOTS/'$1'.png" $scale '"$2 $3"' squarelight area=1 stroke=20 wide=$wide' '*more than 24: 0*'
+  is "an area that is drawn, and stays ($1)" '"$T" compare "$SHOTS/before.png" "$SHOTS/'$1'.png" $scale '"$2 $3"' spotlight area=1 stroke=20 wide=$wide' '*more than 24: 0*'
   say show none; say area none; wait_ 350
 }
 drawn area 900 700
@@ -238,7 +237,6 @@ play slides libreoffice-impress 0 'Folien'
 kill "$(pid notes)"; sleep 0.5
 js 'move(1000, 600); await wait(300)' >/dev/null; shot before false >/dev/null; scale=1.5
 near spotlight-mirrored-150 spotlight 400 300
-near squarelight-150 squarelight 401 301 100
 drawn area-150 701 501
 near magnifier-150 magnifier 401 300 30000 4000  # GNOME has a sharper picture of the window than the screen shows
 near laser-150 laser 401 301 300

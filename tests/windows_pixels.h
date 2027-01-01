@@ -7,20 +7,16 @@
 // Alpha from the middle to the right, from where it stops being 0. Written by the Windows code of
 // version 1.2.0 (raster.cpp and overlay.cpp before look.h) with the default look.
 struct Profile {
-  bool rect;
   double scale;
   int from;
   std::vector<int> a;
 };
 static const Profile kWindows[] = {
-    {false, 1, 166, {2,   5,   10,  15,  22,  30,  39,  49,  59,  70,  80,  91,  102,
+    {1, 166, {2,   5,   10,  15,  22,  30,  39,  49,  59,  70,  80,  91,  102,
                      112, 123, 133, 143, 152, 160, 167, 172, 177, 180, 183, 183, 183}},
-    {false, 2, 331, {1,   2,   4,   5,   7,   10,  13,  16,  20,  23,  27,  31,  35,  40,  45,  50,  55,
+    {2, 331, {1,   2,   4,   5,   7,   10,  13,  16,  20,  23,  27,  31,  35,  40,  45,  50,  55,
                      60,  65,  70,  75,  80,  85,  91,  97,  102, 107, 112, 117, 122, 127, 132, 137, 142,
                      147, 151, 155, 159, 162, 166, 169, 172, 175, 177, 178, 180, 181, 182, 183, 183, 183}},
-    {true, 1, 265, {4, 12, 22, 35, 50, 65, 82, 100, 117, 132, 147, 160, 170, 178, 182, 183, 183}},
-    {true, 2, 528, {1,   2,   5,   9,   13,  18,  24,  30,  36,  43,  51,  58,  66,  75,  82,  91,  100,
-                    107, 116, 124, 131, 139, 146, 152, 158, 164, 169, 173, 177, 180, 181, 183, 183, 183}},
 };
 
 // From the middle to the right, and the place on a 1280 x 800 screen with the pointer at (700, 420).

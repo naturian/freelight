@@ -141,7 +141,7 @@ class Canvas {
   OverlayParams look_;
   Effect effect_ = Effect::None;
   bool live_ = false, inkOnly_ = false, hide_ = false, hidden_ = false;
-  bool rect_ = false, pen_ = false;  // remembered shapes while they fade out
+  bool pen_ = false;  // remembered while it fades out
   Fades fades_;
   Hand hand_;
   AreaCorners area_;

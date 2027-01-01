@@ -362,7 +362,7 @@ static void AllOptions() {
     for (const SliderOption& o : EffectSliders(e)) slider(o);
     for (const ToggleOption& o : EffectToggles(e)) toggle(o);
     for (uint32_t c : EffectColors(e).colors) CHECK(Get(QString::asprintf("color.%06X", c)) && ++n);
-    CHECK(Has(EffectNote(e)) && Has(EffectUse(host.s, e, -1).c_str()) && Get("try") && Get("reseteffect"));
+    CHECK(Has(EffectNote(host.s, e)) && Has(EffectUse(host.s, e, -1).c_str()) && Get("try") && Get("reseteffect"));
   }
   Use(Get("fx.magnifier"));
   CHECK(Has(Tr(L"Live picture", L"Livebild")));
@@ -557,7 +557,7 @@ static void Dragging() {
   host = FakeHost();
   host.there[1] = false;
   Pane(PANE_EFFECTS);
-  Use(Get("fx.squarelight"));
+  Use(Get("fx.laser"));
   CHECK(!Get("form"));
   Use(Get("fx.magnifier"));
   CHECK(!Get("ratio"));
@@ -667,12 +667,12 @@ static void Demos() {
   Away();
   Spin(400);
   CHECK(ShowsNothing());
-  Move(Get("second.squarelight"));
+  Move(Get("second.draw"));
   Spin(20);
   CHECK(ShowsNothing());  // not at once
   Spin(200);
-  CHECK(Shows(demo::kHard, KeyAction::Default, Effect::Squarelight) && Remote()->accessibleDescription().contains("Highlight fest drücken"));
-  Move(Get("second.squarelight")->parentWidget()->parentWidget(), {2, 2});  // beside the tiles: what is set now
+  CHECK(Shows(demo::kHard, KeyAction::Default, Effect::Draw) && Remote()->accessibleDescription().contains("Highlight fest drücken"));
+  Move(Get("second.draw")->parentWidget()->parentWidget(), {2, 2});  // beside the tiles: what is set now
   Spin(200);
   CHECK(Shows(demo::kHard, KeyAction::Default, host.s.keys[0].second));
   Click(Get("light.magnifier"), {4, 4});  // chosen: it goes on, also if the page is another one now
@@ -883,7 +883,7 @@ static void OpenListDemos() {
     CHECK(!now.isNull() && std::find(all.begin(), all.end(), now) == all.end());
     all.push_back(now);
   }
-  CHECK(all.size() > 25);
+  CHECK(all.size() > 24);
   // Over the entries, with the mouse and with the keyboard.
   const auto over = [&](KeyAction a) {
     const QModelIndex i = c->model()->index(c->findData(int(a)), 0);
@@ -1145,7 +1145,7 @@ static void Keyboard() {
   Use(Get("key"), 0);
   Get("light.spotlight")->setFocus();
   Type(Qt::Key_Right, KEY_RIGHT);
-  CHECK(host.s.keys[0].light == Effect::Squarelight && win->focusWidget() == Get("light.squarelight"));
+  CHECK(host.s.keys[0].light == Effect::Magnifier && win->focusWidget() == Get("light.magnifier"));
   // Every control can be reached with Tab.
   std::set<QWidget*> reached;
   Get("pane.0")->setFocus();
@@ -1358,7 +1358,7 @@ static void Shot(const char* dir, const QString& name) {
 // Some demos at their most telling moment, in one picture.
 static void DemoSheet(const QString& file) {
   const Model one = SPOTLIGHT_1, two = SPOTLIGHT_2;
-  const demo::What all[] = {{two, demo::kLight, KeyAction::Default, Effect::Squarelight}, {one, demo::kLight, KeyAction::Default, Effect::Laser},
+  const demo::What all[] = {{two, demo::kLight, KeyAction::Default, Effect::Spotlight}, {one, demo::kLight, KeyAction::Default, Effect::Laser},
                             {two, demo::kHard, KeyAction::Default, Effect::Draw}, {two, demo::kLaserHold}, {two, G_BACK_HOLD, KeyAction::MoveScroll},
                             {one, G_NEXT_HOLD, KeyAction::MovePan}, {two, G_NEXT_HOLD, KeyAction::MoveVolume}, {two, G_ACTION, KeyAction::RestartTimer},
                             {two, G_ACTION2, KeyAction::Breathe}, {one, G_TAP2, KeyAction::HoldMagnifier}, {two, G_ACTION}, {two, G_TAP, KeyAction::ClearDrawing},

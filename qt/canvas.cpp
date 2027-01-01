@@ -4,7 +4,7 @@
 #include "signs.h"
 
 namespace {
-bool Dims(Effect e) { return e == Effect::Spotlight || e == Effect::Squarelight; }
+bool Dims(Effect e) { return e == Effect::Spotlight; }
 
 QRect Around(QPoint c, int w, int h) { return QRect(c.x() - w / 2, c.y() - h / 2, w, h); }
 
@@ -92,13 +92,13 @@ void Canvas::SetLook(const OverlayParams& look) {
 // -------------------------------------------------------------------------- pictures, drawn once
 const Canvas::Img& Canvas::Hole(size_t place) const {
   const double unit = places_[place].unit;
-  if (hole_.kind != int(rect_) || hole_.unit != unit) {
-    const HoleShape h = HoleFor(look_, rect_, float(unit));
+  if (hole_.kind != 0 || hole_.unit != unit) {
+    const HoleShape h = HoleFor(look_, float(unit));
     Img& i = hole_.img;
     i.w = HoleTileW(h), i.h = HoleTileH(h);
     i.px.resize(size_t(i.w) * size_t(i.h));
     DrawHoleTile(i.px.data(), h, uint32_t(DimAlpha(look_)) << 24);
-    hole_.kind = rect_, hole_.unit = unit;
+    hole_.kind = 0, hole_.unit = unit;
   }
   return hole_.img;
 }
@@ -147,7 +147,7 @@ bool Canvas::Frame(double now, Point p, bool stalled) {
   if (places_.empty()) return hidden_ = false;
   const std::vector<Point> way = hand_.Frame(now, effect_, look_.steady, places_[size_t(PlaceAt(p))].h, std::exchange(trail_, {}), p);
   int at = PlaceAt(hand_.At());
-  const bool draws = effect_ == Effect::Squarelight && area_.On();
+  const bool draws = effect_ == Effect::Spotlight && area_.On();
   if (draws) {  // its place is the one where it began
     area_.Frame({hand_.At().x, hand_.At().y});
     at = PlaceAt({area_.From().x, area_.From().y});
@@ -159,7 +159,6 @@ bool Canvas::Frame(double now, Point p, bool stalled) {
   want.lens = effect_ == Effect::Magnifier && (live_ || wish_.Has(at));
   want.dot = effect_ == Effect::Laser || effect_ == Effect::Draw;
   if (inkOnly_) want = Fades::Want();
-  if (want.dim) rect_ = effect_ == Effect::Squarelight;
   if (want.dot) pen_ = effect_ == Effect::Draw;
   hidden_ = hide_ && effect_ != Effect::None && (effect_ != Effect::Magnifier || want.lens);
 

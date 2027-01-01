@@ -71,7 +71,7 @@ scales() {
   u=$(js 'return global.stage.width / 2880')  # units of the stage for each pixel
   at() { python3 -c "print(round($1 * $u))"; }  # near moves the pointer in units, compare counts in pixels
   js 'move(global.stage.width - 5, global.stage.height - 5); await wait(300)' >/dev/null; shot before false >/dev/null
-  for e in spotlight:20 squarelight:5000:20 laser:900:40 magnifier:200000:40000; do
+  for e in spotlight:20 laser:900:40 magnifier:200000:40000; do
     IFS=: read -r fx few much <<<"$e"
     say show "$fx"; js "move($(at 1200), $(at 750)); await wait(500)" >/dev/null; shot "$fx-$3" false >/dev/null
     is "$fx at $3" "'$T' compare '$SHOTS/before.png' '$SHOTS/$fx-$3.png' $scale $(at 1200) $(at 750) $fx few=$few much=${much:-1} units=$u" 'as wanted*'

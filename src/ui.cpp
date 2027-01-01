@@ -533,7 +533,7 @@ void Build() {
     if (HasRatio(s, fx)) slider(FormRatio(fx));
     for (const SliderOption& o : EffectSliders(fx)) slider(o);
     for (const ToggleOption& o : EffectToggles(fx)) toggle(o);
-    if (const wchar_t* note = EffectNote(fx); *note) plain(W::Note, note);
+    if (const wchar_t* note = EffectNote(s, fx); *note) plain(W::Note, note);
     plain(W::CardEnd);
     buttons(L"", L"", {Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"), Tr(L"Reset", L"Zurücksetzen")},
             [h, fx, &s](int i) {
@@ -937,7 +937,7 @@ void DrawEffect(Graphics& g, Effect e, RectF r, bool en) {
       FillRound(g, RectF(r.X + dx + 6 * k, r.Y + (6 + 7 * i * scale) * k,
                          (i == 2 ? 20 : 32) * scale * k, 3 * scale * k), 1.5f * k, ink);
   };
-  const bool dims = e == Effect::Spotlight || e == Effect::Squarelight;
+  const bool dims = e == Effect::Spotlight;
   if (e == Effect::None) {
     StrokeRound(g, Grow(r, -0.75f * k), 4 * k, ink, 1.5f * k);
     Pen p(ink, 1.5f * k);
@@ -949,8 +949,6 @@ void DrawEffect(Graphics& g, Effect e, RectF r, bool en) {
   SolidBrush light(Rgb(0xFFFFFF, a));
   if (e == Effect::Spotlight) {
     g.FillEllipse(&light, cx - 10 * k, cy - 10 * k, 20 * k, 20 * k);
-  } else if (e == Effect::Squarelight) {
-    FillRound(g, RectF(cx - 14 * k, cy - 8 * k, 28 * k, 16 * k), 2 * k, Rgb(0xFFFFFF, a));
   } else if (e == Effect::Magnifier) {
     lines(0, 1);
     SolidBrush lens(Rgb(t.dark ? 0x20262D : 0xFFFFFF, a));

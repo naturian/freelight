@@ -392,7 +392,7 @@ static void Dragging() {
   host = FakeHost();
   host.there[1] = false;
   Pane(PANE_EFFECTS);
-  Use(Get("fx.squarelight"));
+  Use(Get("fx.laser"));
   CHECK(!Get("form"));
   Use(Get("fx.magnifier"));
   CHECK(!Get("ratio"));
@@ -493,14 +493,14 @@ static void Hover() {
   Use(Get("model"), 1);
   Use(Get("key"), 0);
   CHECK(!Shown() && Has(kHint));
-  PointTo(Get("second.squarelight"));
+  PointTo(Get("second.magnifier"));
   CHECK(!Shown());  // not at once
   Wait(200);
-  CHECK(Shows(demo::kHard, Effect::Squarelight) && Has(L"Highlight fest drücken") && Has(L"Ein breiter Bereich bleibt hell") && !Has(kHint));
-  CHECK([Remote().accessibilityValue isEqual:@"Highlight fest drücken: Ein breiter Bereich bleibt hell, der Rest wird dunkel."]);
+  CHECK(Shows(demo::kHard, Effect::Magnifier) && Has(L"Highlight fest drücken") && Has(L"Vergrößert, worauf du zeigst") && !Has(kHint));
+  CHECK([Remote().accessibilityValue isEqual:@"Highlight fest drücken: Vergrößert, worauf du zeigst."]);
   const double then = NowMs();
   PointTo(Get("second.spotlight"), NSMakePoint(5, -10));  // its heading: what is set now
-  CHECK(Shows(demo::kHard, Effect::Squarelight) || NowMs() - then > 100);
+  CHECK(Shows(demo::kHard, Effect::Magnifier) || NowMs() - then > 100);
   Wait(200);
   CHECK(Shows(demo::kHard, host.s.keys[0].second));
   PointTo(Get("pressure"));

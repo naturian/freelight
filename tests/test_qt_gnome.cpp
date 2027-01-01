@@ -70,9 +70,8 @@ void TestWords() {
   for (int i = 0; i < 2; ++i) {
     const float unit = float(screens[size_t(i)].scale);
     const QJsonObject o = places[i].toObject();
-    const HoleShape spot = HoleFor(p, false, unit), square = HoleFor(p, true, unit);
+    const HoleShape spot = HoleFor(p, unit);
     CHECK(o["spot"].toArray() == QJsonArray({spot.halfW, spot.halfH, spot.corner, spot.feather}));
-    CHECK(o["square"].toArray() == QJsonArray({square.halfW, square.halfH, square.corner, square.feather}));
     CHECK(o["lens"].toArray()[0].toInt() == LensFor(p, unit).glass.halfW && o["laser"].toObject()["side"].toInt() == DotFor(p, false, unit).Side());
     CHECK(o["ink"].toObject()["half"].toDouble() == p.penWidth * unit / 2 && uint32_t(o["ink"].toObject()["rgb"].toDouble()) == p.penColor);
   }
@@ -181,7 +180,6 @@ int Compare(const QStringList& a) {
   for (const QString& o : a.mid(6)) {
     const QString name = o.section('=', 0, 0), value = o.section('=', 1);
     if (name == "spot") p.spotRadius = value.toInt();
-    if (name == "square") p.squareWidth = value.toInt();
     if (name == "soft") p.softness = value.toInt();
     if (name == "dim") p.dimPercent = value.toInt();
     if (name == "lens") p.lensRadius = value.toInt();
@@ -359,7 +357,7 @@ class Driven : Links, public QtSession {
       char name[32] = "";
       sscanf(with.c_str(), "%31s %d", name, &v);
       const std::string n = name;
-      (n == "spot" ? s.spotRadius : n == "soft" ? s.softness : n == "dim" ? s.dimPercent : n == "square" ? s.squareWidth : n == "lens" ? s.lensRadius
+      (n == "spot" ? s.spotRadius : n == "soft" ? s.softness : n == "dim" ? s.dimPercent : n == "lens" ? s.lensRadius
        : n == "spotform" ? s.spotForm : n == "lensform" ? s.lensForm : n == "spotratio" ? s.spotRatio : n == "lensratio" ? s.lensRatio : n == "zoom" ? s.zoomTenths : n == "pen" ? s.penWidth : n == "steady" ? s.steady : s.laserSize) = v;
       engine_.PrefsChanged();
     }

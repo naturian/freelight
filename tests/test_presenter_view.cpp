@@ -192,7 +192,7 @@ int main() {
   to(inShow(200, 200));
   Run(50);
   o.SetArea(Area::Drag);
-  o.SetEffect(Effect::Squarelight);
+  o.SetEffect(Effect::Spotlight);
   Run(400);
   to(inShow(560, 420));
   Run(500);

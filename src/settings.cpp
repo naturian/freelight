@@ -12,17 +12,20 @@
 #endif
 #endif
 
-static const char* kEffectKeys[] = {"none", "spotlight", "squarelight", "magnifier", "laser", "draw"};
-static const wchar_t* kEffectNames[] = {L"Nothing", L"Spotlight", L"Squarelight", L"Magnifier",
+static const char* kEffectKeys[] = {"none", "spotlight", "magnifier", "laser", "draw"};
+static const wchar_t* kEffectNames[] = {L"Nothing", L"Spotlight", L"Magnifier",
                                         L"Laser dot", L"Draw"};
-static const wchar_t* kEffectNamesDe[] = {L"Nichts", L"Spotlight", L"Rechteck", L"Lupe",
+static const wchar_t* kEffectNamesDe[] = {L"Nichts", L"Spotlight", L"Lupe",
                                           L"Laserpunkt", L"Stift"};
+
+// Up to 1.1 the rectangle was an effect of its own. Now it is a shape of the spotlight.
+static const char* kSquarelight = "squarelight";
 
 const wchar_t* EffectName(Effect e) {
   int i = int(e);
   return (i >= 0 && i < int(Effect::Count)) ? Tr(kEffectNames[i], kEffectNamesDe[i]) : L"?";
 }
-static const char* kActionKeys[] = {"default", "nothing", "click", "spotlight", "squarelight", "magnifier",
+static const char* kActionKeys[] = {"default", "nothing", "click", "spotlight", "magnifier",
                                     "laser", "draw", "previousslide", "nextslide", "firstslide",
                                     "lastslide", "startshow", "continueshow", "endshow", "black",
                                     "white", "nexteffect", "cleardrawing", "restarttimer", "breathe", "volumeup", "volumedown",
@@ -46,7 +49,6 @@ const wchar_t* ActionLabel(Gesture g, KeyAction a) {
     case KeyAction::Nothing: return Tr(L"Nothing", L"Nichts");
     case KeyAction::MouseClick: return Tr(L"Mouse click", L"Mausklick");
     case KeyAction::HoldSpotlight: return Tr(L"Hold effect: Spotlight", L"Halte-Effekt: Spotlight");
-    case KeyAction::HoldSquarelight: return Tr(L"Hold effect: Squarelight", L"Halte-Effekt: Rechteck");
     case KeyAction::HoldMagnifier: return Tr(L"Hold effect: Magnifier", L"Halte-Effekt: Lupe");
     case KeyAction::HoldLaser: return Tr(L"Hold effect: Laser dot", L"Halte-Effekt: Laserpunkt");
     case KeyAction::HoldDraw: return Tr(L"Hold effect: Draw", L"Halte-Effekt: Stift");
@@ -146,7 +148,7 @@ const char* EffectKey(Effect e) {
 Effect EffectFromKey(const std::string& s, Effect fallback) {
   for (int i = 0; i < int(Effect::Count); ++i)
     if (_stricmp(s.c_str(), kEffectKeys[i]) == 0) return Effect(i);
-  return fallback;
+  return _stricmp(s.c_str(), kSquarelight) == 0 ? Effect::Spotlight : fallback;
 }
 
 #ifdef _WIN32
@@ -191,28 +193,47 @@ void Settings::Load() {
   const std::wstring p = Path();
   Settings d;  // defaults
   static const wchar_t* sections[] = {L"Buttons", L"Spotlight1"};
+  bool square = false, both = false;  // a remote had the squarelight, or that and the spotlight
   for (int m = 0; m < MODEL_COUNT; ++m) {
     const wchar_t* sec = sections[m];
     KeyPrefs& k = keys[m];
+    bool had = false;
+    const auto old = [&had](const std::string& v) {
+      const bool is = _stricmp(v.c_str(), kSquarelight) == 0;
+      had |= is;
+      return is;
+    };
+    bool spot = false;
     const KeyPrefs& dk = d.keys[m];
     auto action = [&](const wchar_t* key, KeyAction fallback) {
       const std::string v = GetStr(sec, key, "", p);
       for (int i = 0; i < int(KeyAction::Count); ++i)
-        if (_stricmp(v.c_str(), kActionKeys[i]) == 0) return KeyAction(i);
-      return fallback;
+        if (_stricmp(v.c_str(), kActionKeys[i]) == 0) {
+          spot |= KeyAction(i) == KeyAction::HoldSpotlight;
+          return KeyAction(i);
+        }
+      return old(v) ? KeyAction::HoldSpotlight : fallback;
     };
-    k.light = EffectFromKey(GetStr(sec, L"LightPress", EffectKey(dk.light), p), dk.light);
-    k.second = EffectFromKey(GetStr(sec, L"HardPress", EffectKey(dk.second), p), dk.second);
+    const auto effect = [&](const wchar_t* key, Effect fallback) {
+      const std::string v = GetStr(sec, key, EffectKey(fallback), p);
+      const Effect e = EffectFromKey(v, fallback);
+      spot |= !old(v) && e == Effect::Spotlight;
+      return e;
+    };
+    k.light = effect(L"LightPress", dk.light);
+    k.second = effect(L"HardPress", dk.second);
     // Older versions stored the action button as a number.
-    static const KeyAction old[] = {KeyAction::Default, KeyAction::NextEffect, KeyAction::BlackScreen,
+    static const KeyAction numbered[] = {KeyAction::Default, KeyAction::NextEffect, KeyAction::BlackScreen,
                                     KeyAction::ClearDrawing};
     const int number = GetInt(sec, L"ActionButton", -1, p);
     for (int g = 0; g < G_COUNT; ++g) {
       const KeyAction fallback =
-          g == G_ACTION2 && number >= 0 ? old[Clamp(number, 0, 3)] : dk.act[g];
+          g == G_ACTION2 && number >= 0 ? numbered[Clamp(number, 0, 3)] : dk.act[g];
       k.act[g] = action(kGestureKeys[g], fallback);
       k.chord[g] = uint16_t(GetInt(sec, (std::wstring(kGestureKeys[g]) + L"Key").c_str(), 0, p));
     }
+    square |= had;
+    both |= had && spot;
   }
   model = Clamp(GetInt(L"Behaviour", L"SettingsRemote", 0, p), 0, MODEL_COUNT - 1);
   pressure = GetInt(L"Buttons", L"HardPressLevel", d.pressure, p);
@@ -224,8 +245,15 @@ void Settings::Load() {
   softness = GetInt(L"Look", L"SoftEdge", d.softness, p);
   spotForm = GetInt(L"Look", L"SpotlightShape", d.spotForm, p);
   spotRatio = GetInt(L"Look", L"SpotlightRatio", d.spotRatio, p);
-  squareWidth = GetInt(L"Look", L"SquareWidth", d.squareWidth, p);
-  squareDraw = GetInt(L"Look", L"SquareDraw", d.squareDraw, p) != 0;
+  spotDraw = GetInt(L"Look", L"SpotlightDraw", d.spotDraw, p) != 0;
+  if (square) {
+    spotDraw = GetInt(L"Look", L"SquareDraw", 0, p) != 0;
+    if (!both) {  // it was 16:9, and as wide as this. (With both on the remote the spotlight stays as it was.)
+      spotForm = int(Form::Angular);
+      spotRatio = 18;
+      spotRadius = int(GetInt(L"Look", L"SquareWidth", 560, p) * 0.375f + 0.5f);
+    }
+  }
   zoomTenths = GetInt(L"Look", L"ZoomTenths", d.zoomTenths, p);
   lensRadius = GetInt(L"Look", L"LensSize", d.lensRadius, p);
   lensForm = GetInt(L"Look", L"LensShape", d.lensForm, p);
@@ -284,7 +312,6 @@ void Settings::Sanitize() {
   spotRadius = Clamp(spotRadius, 80, 500);
   dimPercent = Clamp(dimPercent, 20, 95);
   softness = Clamp(softness, 0, 100);
-  squareWidth = Clamp(squareWidth, 200, 1200);
   zoomTenths = Clamp(zoomTenths, 15, 50);
   lensRadius = Clamp(lensRadius, 80, 400);
   for (int* form : {&spotForm, &lensForm})
@@ -326,10 +353,9 @@ void Settings::Save() const {
   PutInt(L"Look", L"SpotlightSize", spotRadius, p);
   PutInt(L"Look", L"SpotlightShape", spotForm, p);
   PutInt(L"Look", L"SpotlightRatio", spotRatio, p);
+  PutInt(L"Look", L"SpotlightDraw", spotDraw, p);
   PutInt(L"Look", L"Dim", dimPercent, p);
   PutInt(L"Look", L"SoftEdge", softness, p);
-  PutInt(L"Look", L"SquareWidth", squareWidth, p);
-  PutInt(L"Look", L"SquareDraw", squareDraw, p);
   PutInt(L"Look", L"ZoomTenths", zoomTenths, p);
   PutInt(L"Look", L"LensSize", lensRadius, p);
   PutInt(L"Look", L"LensShape", lensForm, p);

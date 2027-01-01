@@ -2,7 +2,7 @@
 #pragma once
 #include "common.h"
 
-enum class Effect : int { None = 0, Spotlight, Squarelight, Magnifier, Laser, Draw, Count };
+enum class Effect : int { None = 0, Spotlight, Magnifier, Laser, Draw, Count };
 enum class HapticMode : int { Off = 0, HardPress = 1, EveryPress = 2 };
 const wchar_t* EffectName(Effect e);       // "Spotlight", ...
 const char* EffectKey(Effect e);           // "spotlight", ... (ini)
@@ -11,13 +11,13 @@ Effect EffectFromKey(const std::string& s, Effect fallback);
 // The clear part of the spotlight, and the magnifier. Angular: a rectangle, as wide as its ratio says.
 enum class Form : int { Round = 0, Angular, Count };
 
-// The squarelight can also be an area that is drawn while the button is held, from one corner to the other, and stays.
-enum class Area : int { None = 0, Drag, Stay };  // None: it has its usual size and follows the pointer
+// The spotlight can also be an area that is drawn while the button is held, from one corner to the other, and stays.
+enum class Area : int { None = 0, Drag, Stay };  // None: it has its usual shape and follows the pointer
 
 // What a press does. Default = what the remote does by itself (see ActionLabel).
 enum class KeyAction : int {
   Default = 0, Nothing, MouseClick,
-  HoldSpotlight, HoldSquarelight, HoldMagnifier, HoldLaser, HoldDraw,
+  HoldSpotlight, HoldMagnifier, HoldLaser, HoldDraw,
   PreviousSlide, NextSlide, FirstSlide, LastSlide, StartShow, ContinueShow, EndShow,
   BlackScreen, WhiteScreen, NextEffect, ClearDrawing, RestartTimer, Breathe,
   VolumeUp, VolumeDown, Mute, PlayPause,
@@ -42,7 +42,7 @@ inline bool IsShortPress(int g) { return g == G_TAP || g == G_BACK || g == G_NEX
 // The effect an action chooses for holding the highlight button (None for every other action).
 inline Effect HoldEffect(KeyAction a) {
   const int i = int(a) - int(KeyAction::HoldSpotlight);
-  return i >= 0 && i < 5 ? Effect(i + 1) : Effect::None;
+  return i >= 0 && i < 4 ? Effect(i + 1) : Effect::None;
 }
 // Name of an action in the menu of this press.
 const wchar_t* ActionLabel(Gesture g, KeyAction a);
@@ -72,10 +72,9 @@ struct Settings {
   int spotRadius = 190;     // 80..500
   int spotForm = 0;         // Form
   int spotRatio = 20;       // 10..40, tenths: how much wider than high, if angular
+  bool spotDraw = false;    // or a rectangle as large as it is drawn while the button is held, see Area and Draws
   int dimPercent = 72;      // 20..95
   int softness = 30;        // 0..100
-  int squareWidth = 560;    // 200..1200 (height follows at 9:16 of width)
-  bool squareDraw = false;  // ... or as large as it is drawn while the button is held, see Area
   int zoomTenths = 25;      // 15..50  => 1.5x .. 5.0x
   int lensRadius = 170;     // 80..400
   int lensForm = 0;         // Form
@@ -118,6 +117,11 @@ struct Settings {
     keys[SPOTLIGHT_1].act[G_TAP2] = KeyAction::HoldMagnifier;  // it has no hard press
     keys[SPOTLIGHT_2].act[G_ACTION2] = KeyAction::Breathe;
     for (KeyPrefs& k : keys) k.act[G_BACK_HOLD] = KeyAction::FirstSlide;
+  }
+
+  // Whether the spotlight of this press is an area that is drawn. With the spotlight on both presses the light one points, as usual.
+  bool Draws(Model m, bool hard) const {
+    return spotDraw && (hard || m != SPOTLIGHT_2 || keys[m].second != Effect::Spotlight);
   }
 
   void Load();

@@ -976,7 +976,7 @@ void EffectsPage(Page& p, bool single) {
   int i = 0;
   for (const SliderOption& o : EffectSliders(fx)) p.Slider(o, true, L"slider." + std::to_wstring(i++));
   for (const ToggleOption& o : EffectToggles(fx)) p.Toggle(o, L"toggle");
-  p.Hint(EffectNote(fx));
+  p.Hint(EffectNote(s, fx));
   // If a button has the magnifier, it already stands at the top.
   const MacPermission screen = MacPermission::ScreenRecording;
   if (fx == Effect::Magnifier && !u.host->Allowed(screen) && !Missed(screen)) PermissionRow(p, screen, true);

@@ -90,7 +90,7 @@ class Platform {
   // The effects and the clock.
   virtual void SetLook(const Settings& s) = 0;
   virtual void SetEffect(Effect e) = 0;
-  // Only for the squarelight: said before SetEffect, and again while it is shown. Drag: a new area begins where the pointer
+  // Only for the spotlight: said before SetEffect, and again while it is shown. Drag: a new area begins where the pointer
   // is, and its other corner follows. Stay: it remains as it is now.
   virtual void SetArea(Area) {}
   virtual void Toast(const std::wstring& text) = 0;

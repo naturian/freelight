@@ -192,7 +192,7 @@ static void Dimming(const char* dir) {
     const int s = int(w.scale);
     DimLayers d;
     d.Set(b, look);
-    d.SetShape(w.rect);
+    d.SetShape();
     d.SetOpacity(1);
     d.MoveTo(700.2, 420.1);
     const Bitmap p = Render(b, {d.Root()});
@@ -203,15 +203,15 @@ static void Dimming(const char* dir) {
       const int want = at < 0 ? 0 : at < int(w.a.size()) ? w.a[size_t(at)] : 183;
       off = std::max(off, std::abs(p.A(cx + x, cy) - want));
       if (cx - 1 - x >= 0) off = std::max(off, std::abs(p.A(cx - 1 - x, cy) - want));  // and to the left
-      if (!w.rect) {  // a circle: the same up and down
+      {  // a circle: the same up and down
         if (cy + x < p.h) off = std::max(off, std::abs(p.A(cx, cy + x) - want));
         if (cy - 1 - x >= 0) off = std::max(off, std::abs(p.A(cx, cy - 1 - x) - want));
       }
     }
-    printf("%s at %dx: differs from Windows by at most %d of 255\n", w.rect ? "squarelight" : "spotlight", s, off);
+    printf("spotlight at %dx: differs from Windows by at most %d of 255\n", s, off);
     worst = std::max(worst, off);
     char name[64];
-    snprintf(name, sizeof name, "%s-%dx", w.rect ? "squarelight" : "spotlight", s);
+    snprintf(name, sizeof name, "spotlight-%dx", s);
     Save(dir, name, Render(b, {d.Root()}, true));
   }
   CHECK(worst <= 1);
@@ -224,9 +224,9 @@ static void Dimming(const char* dir) {
     small.spotRadius = 80;
     DimLayers d;
     d.Set(b, small);
-    d.SetShape(false);
+    d.SetShape();
     d.SetOpacity(1);
-    const HoleShape h = HoleFor(small, false, float(scale));
+    const HoleShape h = HoleFor(small, float(scale));
     int bad = 0;
     const double at[][2] = {{0, 0}, {640, 400}, {0, 400}, {640, 0}, {320.25, 200.75}, {17.5, 390.1}, {900, -50}};
     for (const auto& m : at) {
@@ -281,7 +281,7 @@ static void Dimming(const char* dir) {
              c[2], c[3], scale, drawn, once, often, anew);
       CHECK(drawn <= 2 && often <= 2 && anew <= 2);
     }
-    d.SetShape(true);  // and the usual one again
+    d.SetShape();  // and the usual one again
     d.MoveTo(320, 200);
     const Bitmap p = Render(b, {d.Root()});
     CHECK(p.A(p.w / 2, p.h / 2) == 0 && p.A(2, 2) == 183);
@@ -291,7 +291,7 @@ static void Dimming(const char* dir) {
   const ScreenBox b{0, 0, 640, 400, 2};
   DimLayers d;
   d.Set(b, look);
-  d.SetShape(false);
+  d.SetShape();
   d.MoveTo(0, 0);
   d.SetOpacity(0.5f);
   CHECK(std::abs(Render(b, {d.Root()}).A(1270, 10) - 92) <= 1);
@@ -299,7 +299,7 @@ static void Dimming(const char* dir) {
   OverlayParams dark = look;
   dark.dimPercent = 95;
   d.Set(b, dark);
-  d.SetShape(false);
+  d.SetShape();
   CHECK(Render(b, {d.Root()}).A(1270, 10) == 95 * 255 / 100);
 }
 
@@ -386,7 +386,7 @@ static void Forms(const char* dir) {
       const int cx = 700 * scale, cy = (800 - 420) * scale;
       DimLayers d;
       d.Set(b, look);
-      d.SetShape(false);
+      d.SetShape();
       d.SetOpacity(1);
       d.MoveTo(700, 420);
       const Bitmap dim = Render(b, {d.Root()});
@@ -640,7 +640,7 @@ static void Toasts(const char* dir) {
   const ScreenBox b{0, 0, 1280, 800, 2};
   DimLayers d;
   d.Set(b, OverlayParams());
-  d.SetShape(false);
+  d.SetShape();
   d.MoveTo(640, 420);
   d.SetOpacity(1);
   ToastLayer t;

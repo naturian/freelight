@@ -75,8 +75,6 @@ inline std::vector<SliderOption> EffectSliders(Effect fx) {
   switch (fx) {
     case Effect::Spotlight:
       return {{Tr(L"Size", L"Größe"), 80, 500, &Settings::spotRadius, Pxs, fx}, dim, soft};
-    case Effect::Squarelight:
-      return {{Tr(L"Width", L"Breite"), 200, 1200, &Settings::squareWidth, Pxs, fx}, dim, soft};
     case Effect::Magnifier:
       return {{Tr(L"Magnification", L"Vergrößerung"), 15, 50, &Settings::zoomTenths, ZoomText, fx},
               {Tr(L"Lens size", L"Größe der Lupe"), 80, 400, &Settings::lensRadius, Pxs, fx}};
@@ -116,18 +114,18 @@ inline std::vector<ToggleOption> EffectToggles(Effect fx) {
   if (fx == Effect::Magnifier)
     return {{Tr(L"Live picture", L"Livebild"), Tr(L"Videos go on in the lens. Takes more power", L"Videos laufen in der Lupe weiter. Braucht mehr Leistung"),
              &Settings::liveLens}};
-  if (fx == Effect::Squarelight)
+  if (fx == Effect::Spotlight)
     return {{Tr(L"Draw the area", L"Bereich aufziehen"),
              Tr(L"Hold the button and drag. It stays until you press again", L"Taste halten und ziehen. Bleibt bis zum nächsten Druck"),
-             &Settings::squareDraw}};
+             &Settings::spotDraw}};
   if (fx != Effect::Draw) return {};
   return {{Tr(L"Clear on slide change", L"Beim Folienwechsel löschen"), L"", &Settings::clearInkOnSlide}};
 }
 
-inline const wchar_t* EffectNote(Effect fx) {
-  return fx == Effect::Spotlight || fx == Effect::Squarelight
-             ? Tr(L"Spotlight and Squarelight share the dimming and the soft edge.",
-                  L"Abdunkeln und Rand gelten für Spotlight und Rechteck gemeinsam.")
+inline const wchar_t* EffectNote(const Settings& s, Effect fx) {
+  return fx == Effect::Spotlight && s.spotDraw
+             ? Tr(L"If a hard press shows the Spotlight, too, only that one draws the area.",
+                  L"Zeigt auch der feste Druck Spotlight, zieht nur er den Bereich auf.")
              : L"";
 }
 
@@ -210,8 +208,7 @@ inline std::vector<std::wstring> OwnScreenNames() {
 // ---------------------------------------------------------------- buttons
 // In the order in which they are offered. "Nothing" is only a choice for a button.
 inline const std::vector<Effect>& EffectChoices(bool withNone) {
-  static const std::vector<Effect> all = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
-                                          Effect::Laser,     Effect::Draw,        Effect::None};
+  static const std::vector<Effect> all = {Effect::Spotlight, Effect::Magnifier, Effect::Laser, Effect::Draw, Effect::None};
   static const std::vector<Effect> some(all.begin(), all.end() - 1);
   return withNone ? all : some;
 }

@@ -338,7 +338,7 @@ void TestNotes() {
 // Every effect, whichever way the engine comes to it, reaches the desktop and hides the pointer.
 void TestEveryEffect() {
   printf("each effect, held lightly, pressed hard and from the settings\n");
-  for (Effect e : {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser, Effect::Draw}) {
+  for (Effect e : {Effect::Spotlight, Effect::Magnifier, Effect::Laser, Effect::Draw}) {
     const std::string on = std::string(" ") + EffectKey(e) + " hidden", off = " none visible";
     const std::string centre = " centre1";  // the pointer is in the presenter view
     printf("  %s\n", EffectKey(e));
@@ -668,9 +668,9 @@ void TestSettings() {
   Setup s;
   Settings& p = s.engine.Prefs();
   CHECK(Has("HardPress=laser") && p.keys[SPOTLIGHT_2].second == Effect::Laser);
-  Edit("HardPress=laser", "HardPress=squarelight");
+  Edit("HardPress=laser", "HardPress=draw");
   s.os.LookAtSettings();
-  CHECK(p.keys[SPOTLIGHT_2].second == Effect::Squarelight);
+  CHECK(p.keys[SPOTLIGHT_2].second == Effect::Draw);
   // Pausing right after an edit keeps both.
   Edit("Dim=72", "Dim=50");
   s.os.TogglePause();

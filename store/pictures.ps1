@@ -24,12 +24,12 @@ Start-Sleep -Seconds 3
 Start-Process $Exe -ArgumentList '--quit' -Wait
 
 # Where the pointer is, as a part of the screen.
-$at = @{ spotlight = 0.43, 0.42; squarelight = 0.43, 0.42; magnifier = 0.695, 0.345; laser = 0.35, 0.545 }
+$at = @{ spotlight = 0.43, 0.42; magnifier = 0.695, 0.345; laser = 0.35, 0.545 }
 foreach ($lang in 'en', 'de') {
   $user = Join-Path ([IO.Path]::GetTempPath()) "slide-$lang"
   $browser = Start-Process $edge -PassThru -ArgumentList "--user-data-dir=`"$user`"", '--no-first-run', '--kiosk', "$slide#$lang", '--edge-kiosk-type=fullscreen'
   Start-Sleep -Seconds 6
-  foreach ($effect in 'spotlight', 'squarelight', 'magnifier', 'laser') {
+  foreach ($effect in 'spotlight', 'magnifier', 'laser') {
     [void][Win.Api]::SetCursorPos($screen.Width * $at[$effect][0], $screen.Height * $at[$effect][1])
     $app = Start-Process $Exe -PassThru -ArgumentList '--background', "--demo=$effect"
     Start-Sleep -Milliseconds 2500

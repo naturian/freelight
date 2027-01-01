@@ -236,7 +236,7 @@ struct Overlay::Impl {
   std::vector<std::unique_ptr<InkLayer>> inks;
   Layer lens, dot, toast;
   std::map<uint64_t, std::unique_ptr<Image>> tiles;
-  bool dimRect = false, dimArea = false;  // remembered shape while fading out
+  bool dimArea = false;  // remembered shape while fading out
   int dotKind = 0;       // 0 = laser dot, 1 = pen tip
   int dotSpriteKind = -1;
   Image laserSprite, penSprite;
@@ -486,15 +486,15 @@ struct Overlay::Impl {
     }
   }
 
-  // ------------------------------------------------------------ dim (spotlight / squarelight)
+  // ------------------------------------------------------------ dim (spotlight)
   uint32_t DimPx() const { return Premul(0x000000, DimAlpha(P)); }
 
-  Image& Tile(bool rect, const HoleShape& h, uint64_t& keyOut) {
+  Image& Tile(const HoleShape& h, uint64_t& keyOut) {
     if (tiles.size() > 64) tiles.clear();  // while an area is small, each size has its own
     // The cache is flushed whenever the look changes, so geometry is enough for the key.
-    keyOut = uint64_t(rect ? 1 : 0) | (uint64_t(h.halfW & 0xFFFF) << 1) |
-             (uint64_t(h.halfH & 0xFFFF) << 17) | (uint64_t(h.feather & 0xFFFF) << 33) |
-             (uint64_t(h.corner & 0xFFF) << 49);
+    keyOut = uint64_t(h.halfW & 0xFFFF) |
+             (uint64_t(h.halfH & 0xFFFF) << 16) | (uint64_t(h.feather & 0xFFFF) << 32) |
+             (uint64_t(h.corner & 0xFFFF) << 48);
     auto& slot = tiles[keyOut];
     if (!slot) {
       slot = std::make_unique<Image>();
@@ -536,9 +536,9 @@ struct Overlay::Impl {
     }
     if (!cursorHere && D.holeValid) return;
     uint64_t key = 0;
-    const HoleShape shape = drawn ? drawn->shape : HoleFor(P, dimRect, M.scale);
+    const HoleShape shape = drawn ? drawn->shape : HoleFor(P, M.scale);
     if (drawn) at = POINT{drawn->x, drawn->y};
-    Image& t = Tile(dimRect, drawn ? SmallHole(shape) : shape, key);
+    Image& t = Tile(drawn ? SmallHole(shape) : shape, key);
     if (!t.Valid()) return;
     const int cx = at.x - M.rc.left, cy = at.y - M.rc.top, tw = HoleTileW(shape), th = HoleTileH(shape);
     const RECT nb{cx - tw / 2, cy - th / 2, cx - tw / 2 + tw, cy - th / 2 + th};
@@ -1089,18 +1089,18 @@ struct Overlay::Impl {
     cur = POINT{steady.PixelX(), steady.PixelY()};
     curMon = MonitorIndexAt(cur);
     const auto pixel = [](AreaCorners::Point p) { return POINT{LONG(p.x), LONG(p.y)}; };
-    const bool drawsArea = effect == Effect::Squarelight && area.On();
+    const bool drawsArea = effect == Effect::Spotlight && area.On();
     if (drawsArea) {  // its screen is the one where it began
       area.Frame({double(cur.x), double(cur.y)});
       curMon = MonitorIndexAt(pixel(area.From()));
     }
     PlaceCopy();
 
-    const bool wantDim = effect == Effect::Spotlight || effect == Effect::Squarelight;
+    const bool wantDim = effect == Effect::Spotlight;
     const bool wantLens = effect == Effect::Magnifier;
     const bool wantDot = effect == Effect::Laser || effect == Effect::Draw;
     const bool penDown = effect == Effect::Draw;
-    if (wantDim) dimRect = effect == Effect::Squarelight, dimArea = drawsArea;
+    if (wantDim) dimArea = drawsArea;
     if (wantDot) dotKind = penDown ? 1 : 0;
 
     if (hasPendingToast) {
@@ -1114,7 +1114,7 @@ struct Overlay::Impl {
     if (wantLens && !live.Running() && (!snapValid || snapMon != mons[curMon].h || (copy.on && !copy.snapValid && !copy.snapFailed)))
       CaptureForLens(curMon);
 
-    // Spotlight / squarelight: only the monitor under the pointer is dimmed.
+    // Spotlight: only the monitor under the pointer is dimmed.
     const int dimOn = dimArea ? MonitorIndexAt(pixel(area.From())) : curMon;
     for (size_t i = 0; i < mons.size(); ++i) {
       const bool here = int(i) == dimOn;

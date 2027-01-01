@@ -70,9 +70,9 @@ class Place {
 // The dimmed screen: a picture with the hole, and four plain pieces around it that reach beyond the screen, wherever the hole is. So all of it
 // only has to be moved.
 class Dim {
-  constructor(place, rect, alpha) {
-    const shape = rect ? place.shape.square : place.shape.spot;
-    this.rect = rect;
+  constructor(place, alpha) {
+    const shape = place.shape.spot;
+    this.kind = 'spot';
     this._place = place;
     this.actor = new Clutter.Actor();
     const hole = new Picture(2 * shape[0] + 4, 2 * shape[1] + 4, place.perUnit, (cr, w, h) =>
@@ -94,7 +94,7 @@ class Dim {
 // can be drawn without a new picture for every frame. The arithmetic of HoleForArea and SmallHole in src/look.h.
 class DrawnDim {
   constructor(place, alpha) {
-    this.rect = 'area';
+    this.kind = 'area';
     this._place = place;
     this._alpha = alpha;
     this.actor = new Clutter.Actor();
@@ -290,7 +290,7 @@ export class Effects {
       this._places.forEach((p, i) => {
         p.shape = look.places[i];
         if (p.dimmed)
-          p.dimmed.rect = null;
+          p.dimmed.kind = null;
       });
       for (const thing of [this._lens, this._dot]) {
         if (thing)
@@ -424,7 +424,7 @@ export class Effects {
     const effect = this._effect, hand = this._hand;
     const way = hand.frame(now, effect, look.steady ?? 0, below.h, this._trail.splice(0), {x, y});
     let at = this._at(hand.at.x, hand.at.y);
-    const area = effect === 'squarelight' && this._area.is !== 'none' && look.places[0].area ? this._area : null;
+    const area = effect === 'spotlight' && this._area.is !== 'none' && look.places[0].area ? this._area : null;
     if (area) {  // its screen is the one where it began
       area.from ??= hand.at;
       if (!area.to || area.is === 'drag')
@@ -443,13 +443,13 @@ export class Effects {
     this._draw(at, way, {x, y}, effect === 'draw');
 
     // Only the screen with the pointer is dimmed. One that it has left fades out as it was.
-    const dims = effect === 'spotlight' || effect === 'squarelight', rect = area ? 'area' : effect === 'squarelight';
+    const dims = effect === 'spotlight', kind = area ? 'area' : 'spot';
     for (const p of this._places) {
       p.dim = fade(p.dim, dims && p === at);
       if (dims && p === at) {
-        if (p.dimmed?.rect !== rect) {
+        if (p.dimmed?.kind !== kind) {
           p.dimmed?.actor.destroy();
-          p.dimmed = area ? new DrawnDim(p, look.dim) : new Dim(p, rect, look.dim);
+          p.dimmed = area ? new DrawnDim(p, look.dim) : new Dim(p, look.dim);
         }
         if (area)
           p.dimmed.draw(p.pixel(area.from.x, area.from.y), p.pixel(area.to.x, area.to.y));

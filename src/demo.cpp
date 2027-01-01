@@ -421,12 +421,12 @@ Half HalfFor(int form, int ratio, float size) {
   return {size * wide, size / wide, 2.5f};
 }
 
-void ShowEffect(Scene& c, Effect e, const Settings& s, double held, Point p) {
-  if (e == Effect::Spotlight || e == Effect::Squarelight) {
-    const bool spot = e == Effect::Spotlight, round = spot && s.spotForm == int(Form::Round);
-    const float wide = Seen(s.squareWidth / 2, 1.4f);
-    const auto [w, h, r] = spot ? HalfFor(s.spotForm, s.spotRatio, Seen(s.spotRadius, 1.4f)) : Half{wide, wide * 0.5625f, 1.5f};
-    const float soft = std::min(w, h) * s.softness / 100.f * (spot ? 0.45f : 0.35f);
+// area: one that is drawn, always a rectangle.
+void ShowEffect(Scene& c, Effect e, const Settings& s, double held, Point p, bool area) {
+  if (e == Effect::Spotlight) {
+    const bool round = s.spotForm == int(Form::Round) && !area;
+    const auto [w, h, r] = HalfFor(int(round ? Form::Round : Form::Angular), s.spotRatio, Seen(s.spotRadius, 1.4f));
+    const float soft = std::min(w, h) * s.softness / 100.f * 0.45f;
     // The soft edge: several times a little darker.
     const int n = soft < 0.4f ? 1 : 6;
     const float a = 1 - std::pow(1 - s.dimPercent / 100.f, 1.f / n);
@@ -487,6 +487,7 @@ Frame Draw(const What& w, const Settings& s, double ms, bool still) {
   const Effect effect = Shown(w, s);
   const KeyAction a = w.press < G_COUNT ? Does(w, s) : KeyAction::Nothing;
   const bool laser = RealLaser(w);
+  const bool area = effect == Effect::Spotlight && s.Draws(w.model, w.press == kHard);
   auto buzz = [&](double at) {
     if (ms >= at && ms < at + 170) f.buzz = 1;
   };
@@ -503,8 +504,8 @@ Frame Draw(const What& w, const Settings& s, double ms, bool still) {
           c.Oval(at.x, at.y, 4, 0xFF2020, 0.3f);
           c.Oval(at.x, at.y, 1.8f, 0xFF2020);
         }
-      } else if (holding || effect == Effect::Draw || s.freeze || (effect == Effect::Squarelight && s.squareDraw)) {  // what is drawn stays
-        ShowEffect(c, effect, s, held, at);
+      } else if (holding || effect == Effect::Draw || s.freeze || area) {  // what is drawn stays
+        ShowEffect(c, effect, s, held, at, area);
       }
     }
     if (w.press < G_COUNT && hits) c.Toast(EffectName(effect), still ? 1 : 1 - Ramp(since, 1500, 250));
@@ -879,8 +880,7 @@ std::wstring Says(const What& w, const Settings& s) {
     return Tr(L"The remote's real laser. Never point it at eyes.", L"Der echte Laser im Spotlight. Nie auf Augen richten.");
   if (w.press >= G_COUNT) {
     switch (w.effect) {
-      case Effect::Spotlight: return Tr(L"Lights up a circle and dims the rest.", L"Ein Kreis bleibt hell, der Rest wird dunkel.");
-      case Effect::Squarelight: return Tr(L"Lights up a wide area and dims the rest.", L"Ein breiter Bereich bleibt hell, der Rest wird dunkel.");
+      case Effect::Spotlight: return Tr(L"Lights up where you point and dims the rest.", L"Worauf du zeigst, bleibt hell, der Rest wird dunkel.");
       case Effect::Magnifier: return Tr(L"Enlarges what you point at.", L"Vergrößert, worauf du zeigst.");
       case Effect::Laser: return Tr(L"A dot on the screen, everyone sees it.", L"Ein Punkt auf dem Bildschirm, für alle zu sehen.");
       case Effect::Draw: return Tr(L"Draws for as long as you hold it.", L"Zeichnet, solange du hältst.");

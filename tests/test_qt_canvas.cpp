@@ -91,7 +91,7 @@ void TestDim() {
   printf("the dimmed screen, as on Windows\n");
   for (const Profile& w : kWindows) {
     Screen s({Place(0, 1280, 800, w.scale)});
-    s.c.SetEffect(w.rect ? Effect::Squarelight : Effect::Spotlight);
+    s.c.SetEffect(Effect::Spotlight);
     s.x = 700.2, s.y = 420.1;
     s.Frame(12);
     const int k = int(w.scale), cx = 700 * k, cy = 420 * k, W = 1280 * k;
@@ -100,9 +100,9 @@ void TestDim() {
       const int at = x - w.from, want = at < 0 ? 0 : at < int(w.a.size()) ? w.a[size_t(at)] : 183;
       off = std::max({off, std::abs(s.Alpha(cx + x, cy) - want), std::abs(s.Alpha(std::max(cx - 1 - x, 0), cy) - (cx - 1 - x < 0 ? 183 : want))});
     }
-    printf("  %s at %dx: differs from Windows by at most %d of 255\n", w.rect ? "squarelight" : "spotlight", k, off);
+    printf("  spotlight at %dx: differs from Windows by at most %d of 255\n", k, off);
     CHECK(off <= 1 && s.Alpha(0, 0) == 183 && s.c.Shown(0));
-    s.Save(w.rect ? "squarelight" : "spotlight");
+    s.Save("spotlight");
   }
 }
 
@@ -126,7 +126,7 @@ void TestArea() {
     return true;
   };
   s.x = 100, s.y = 80;
-  s.c.SetArea(Area::Drag), s.c.SetEffect(Effect::Squarelight);
+  s.c.SetArea(Area::Drag), s.c.SetEffect(Effect::Spotlight);
   s.Frame(12);
   CHECK(is(150, 120, 150, 120) && s.Alpha(155, 125) < 183 && s.Alpha(140, 110) == 183);
   for (const auto& [x, y] : {std::pair{130, 95}, {400, 300}, {20, 200}, {500, 90}}) {
@@ -151,9 +151,16 @@ void TestArea() {
   CHECK(s.Same() && s.Alpha(300, 300) == 0);  // it fades out where it was
   s.Frame(20);
   CHECK(!s.more && s.Empty());
-  s.c.SetArea(Area::None), s.c.SetEffect(Effect::Squarelight);
+  s.c.SetArea(Area::None), s.c.SetEffect(Effect::Spotlight);
   s.x = 320, s.y = 200, s.Frame(12);
-  CHECK(s.Alpha(480, 300) == 0 && s.Alpha(480 + 425, 300) == 183);
+  CHECK(s.Alpha(480, 300) == 0 && s.Alpha(480 + 290, 300) == 183);
+  s.c.SetArea(Area::Drag);  // pressed harder: from here on it is drawn, and then it points again
+  s.Frame();
+  CHECK(is(480, 300, 480, 300) && s.Same());
+  s.x = 400, s.y = 260, s.Frame();
+  CHECK(is(480, 300, 600, 390) && s.Same());
+  s.c.SetArea(Area::None), s.Frame();
+  CHECK(s.Same() && s.Alpha(600, 390) == 0 && s.Alpha(600 + 290, 390) == 183 && s.Alpha(600 - 200, 390) == 0);
 }
 
 void TestDots() {
@@ -556,7 +563,7 @@ void TestAnything() {
   const auto any = [&](int n) { return int(r() % unsigned(n)); };
   Screen s({Place(0, 640, 400, 1), Place(640, 512, 320, 1.25, 1.25)});
   OverlayParams look;
-  look.spotRadius = 80, look.lensRadius = 80, look.squareWidth = 200;
+  look.spotRadius = 80, look.lensRadius = 80;
   s.c.SetLook(look);
   QImage slide(300, 200, QImage::Format_RGB32);
   int wrong = 0, place, number = 0;
@@ -599,18 +606,18 @@ void TestAnything() {
 
 void TestSpeed() {
   printf("how long a frame takes\n");
-  for (const Effect e : {Effect::Spotlight, Effect::Magnifier, Effect::Squarelight}) {
+  for (const auto& [e, area] : {std::pair{Effect::Spotlight, false}, {Effect::Magnifier, false}, {Effect::Spotlight, true}}) {
     Screen s({Place(0, 1920, 1080, 2)});
-    if (e == Effect::Squarelight) s.c.SetArea(Area::Drag);  // grows to half of the screen
+    if (area) s.c.SetArea(Area::Drag);  // grows to half of the screen
     s.c.SetEffect(e);
     s.Frame();
-    if (e == Effect::Squarelight) s.x = 1500, s.y = 900;
+    if (area) s.x = 1500, s.y = 900;
     int place, number;
     if (s.c.WantsPicture(&place, &number)) s.c.PictureCame(number, QImage(3840, 2160, QImage::Format_RGB32));
     s.Frame(12);
     const double t = NowMs();
     for (int i = 0; i < 50; ++i) s.x += 5, s.Frame();
-    printf("  %s on a screen of 3840 x 2160: %.2f ms\n", EffectKey(e), (NowMs() - t) / 50);
+    printf("  %s on a screen of 3840 x 2160: %.2f ms\n", area ? "area" : EffectKey(e), (NowMs() - t) / 50);
   }
 }
 

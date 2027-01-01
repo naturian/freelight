@@ -79,22 +79,19 @@ void DimLayers::Set(const ScreenBox& screen, const OverlayParams& look) {
   if (built_ && screen == screen_ && look == look_) return;
   screen_ = screen;
   look_ = look;
-  image_[0] = image_[1] = areaImage_ = nil;
+  image_ = areaImage_ = nil;
   built_ = false;
 }
 
-void DimLayers::SetShape(bool rect) {
-  if (built_ && rect == rect_) return;
-  rect_ = rect;
-  Build();
+void DimLayers::SetShape() {
+  if (!built_) Build();
 }
 
 void DimLayers::Build() {
-  id __strong& image = image_[rect_ ? 1 : 0];
-  const HoleShape h = HoleFor(look_, rect_, float(screen_.scale));
-  if (!image) image = HoleImage(look_, h);
+  const HoleShape h = HoleFor(look_, float(screen_.scale));
+  if (!image_) image_ = HoleImage(look_, h);
   tile_.contentsCenter = CGRectMake(0, 0, 1, 1);
-  tile_.contents = image;
+  tile_.contents = image_;
   Place(h);
   built_ = true;
 }
@@ -112,7 +109,7 @@ void DimLayers::SetArea(double x0, double y0, double x1, double y1) {
   tile_.contents = areaImage_;
   Place(a.shape);
   root_.position = CGPointMake(a.x / s, a.y / s);
-  built_ = false;  // the usual shapes begin anew
+  built_ = false;  // the usual shape begins anew
 }
 
 void DimLayers::Place(const HoleShape& h) {

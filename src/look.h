@@ -6,7 +6,7 @@
 #include "settings.h"
 
 struct OverlayParams {
-  int spotRadius = 190, dimPercent = 72, softness = 30, squareWidth = 560;
+  int spotRadius = 190, dimPercent = 72, softness = 30;
   int zoomTenths = 25, lensRadius = 170, laserSize = 14, penWidth = 6;
   uint32_t laserColor = 0xFF2E2E, penColor = 0xFF3B30;
   int steady = 2;
@@ -17,7 +17,6 @@ struct OverlayParams {
     p.spotRadius = s.spotRadius;
     p.dimPercent = s.dimPercent;
     p.softness = s.softness;
-    p.squareWidth = s.squareWidth;
     p.zoomTenths = s.zoomTenths;
     p.lensRadius = s.lensRadius;
     p.laserSize = s.laserSize;
@@ -91,20 +90,10 @@ struct HoleShape {
   int halfW = 0, halfH = 0, corner = 0, feather = 0;
 };
 
-// Spotlight, or squarelight (rect). scale: pixels per unit of the settings.
-inline HoleShape HoleFor(const OverlayParams& p, bool rect, float scale) {
-  HoleShape h;
-  if (!rect) {
-    const Outline o = OutlineFor(p.spotForm, p.spotRatio, Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100), scale);
-    h.halfW = o.halfW, h.halfH = o.halfH, h.corner = o.corner;
-    h.feather = int(std::min(h.halfW, h.halfH) * (p.softness / 100.f) * 0.45f);
-  } else {
-    h.halfW = Clamp(int(p.squareWidth * scale * 0.5f + 0.5f), 40, 1400);
-    h.halfH = Clamp(int(h.halfW * 0.5625f + 0.5f), 24, 1000);
-    h.corner = int(18 * scale + 0.5f);
-    h.feather = int(std::min(h.halfW, h.halfH) * (p.softness / 100.f) * 0.35f);
-  }
-  return h;
+// The spotlight. scale: pixels per unit of the settings.
+inline HoleShape HoleFor(const OverlayParams& p, float scale) {
+  const Outline o = OutlineFor(p.spotForm, p.spotRatio, Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100), scale);
+  return {o.halfW, o.halfH, o.corner, int(std::min(o.halfW, o.halfH) * (p.softness / 100.f) * 0.45f)};
 }
 
 // An area that is drawn, from one corner to the other, in pixels. The first corner stays exactly where it is, and it is never

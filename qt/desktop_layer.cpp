@@ -22,7 +22,7 @@ constexpr int kAgain = 500, kPatience = 60000;             // the compositor sta
 
 constexpr int kMouse = -1;        // drags the clock. Else the number of a finger
 
-bool Dims(Effect e) { return e == Effect::Spotlight || e == Effect::Squarelight; }
+bool Dims(Effect e) { return e == Effect::Spotlight; }
 
 // "AnimationDurationFactor=0" in the group [KDE]: the user wants none.
 std::optional<bool> Animations(const QString& file) {
