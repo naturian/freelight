@@ -530,6 +530,7 @@ void Build() {
     if (const ColorOption c = EffectColors(fx); c.field) swatches(c);
     if (const ChoiceOption c = EffectForms(fx); c.field)
       segmented(c.label, L"", c.names, false, [&s, f = c.field] { return s.*f; }, [&s, f = c.field](int i) { s.*f = i; });
+    if (HasRatio(s, fx)) slider(FormRatio(fx));
     for (const SliderOption& o : EffectSliders(fx)) slider(o);
     for (const ToggleOption& o : EffectToggles(fx)) toggle(o);
     if (const wchar_t* note = EffectNote(fx); *note) plain(W::Note, note);

@@ -377,12 +377,12 @@ static void AtOnce(F&& f) {
 
 // Not round: the slide fills the glass up to its edge, around it is the ring, and the corners are free.
 static void Forms(const char* dir) {
-  for (const Form form : {Form::Square, Form::Wide})
+  for (const int ratio : {10, 25})
     for (const int scale : {1, 2}) {
-      const bool wide = form == Form::Wide;
+      const bool wide = ratio > 10;
       const ScreenBox b{0, 0, 1280, 800, double(scale)};
       OverlayParams look;
-      look.spotForm = look.lensForm = int(form), look.softness = 0;
+      look.spotForm = look.lensForm = int(Form::Angular), look.spotRatio = look.lensRatio = ratio, look.softness = 0;
       const int cx = 700 * scale, cy = (800 - 420) * scale;
       DimLayers d;
       d.Set(b, look);
@@ -390,7 +390,8 @@ static void Forms(const char* dir) {
       d.SetOpacity(1);
       d.MoveTo(700, 420);
       const Bitmap dim = Render(b, {d.Root()});
-      int w = look.spotRadius * scale * (wide ? 6 : 4) / 4, h = look.spotRadius * scale * (wide ? 3 : 4) / 4;
+      Outline o = OutlineFor(1, ratio, look.spotRadius * scale, float(scale));
+      int w = o.halfW, h = o.halfH;
       CHECK(!dim.A(cx + w - 1, cy) && !dim.A(cx, cy - h) && dim.A(cx + w, cy) == 183 && dim.A(cx, cy - h - 1) == 183 && dim.A(cx + w - 1, cy + h - 1) == 183);
       LensLayer l;
       l.Set(b, look);
@@ -404,7 +405,8 @@ static void Forms(const char* dir) {
         printf("no GPU here: the picture in the lens is not checked\n");
         continue;
       }
-      w = look.lensRadius * scale * (wide ? 6 : 4) / 4, h = look.lensRadius * scale * (wide ? 3 : 4) / 4;
+      o = OutlineFor(1, ratio, look.lensRadius * scale, float(scale));
+      w = o.halfW, h = o.halfH;
       int off = 0;
       for (int y = -h + 2; y < h - 2; ++y)
         for (int x = -w + 2; x < w - 2; ++x)

@@ -86,8 +86,8 @@ yes "the lens is live" '[ "$(see differ "$N/a" | cut -d" " -f1)" -gt 3000 ]'
 kill $(pid moving); sleep 0.4
 xdotool mousemove 960 540; sleep 0.4
 yes "it enlarges: the squares are 100 pixels now" '[ "$(see px 965 545)" = "$(see px 1055 585)" ] && [ "$(see px 965 545)" != "$(see px 1065 545)" ] && [ "$(see px 965 545)" != "$(see px 955 545)" ]'
-say look f=2; sleep 0.4; shot magnifier-wide
-yes "as a flat rectangle it is wider and lower" '[ "$(see px 1210 560)" != "$(see px 1230 560)" ] && [ "$(see px 1216 540)" = "$(see px 960 669)" ] && [ "$(see px 1216 540)" != "$(see px 1210 560)" ]'
+say look f=20; sleep 0.4; shot magnifier-wide
+yes "as a flat rectangle it is wider and lower" '[ "$(see px 1190 560)" != "$(see px 1230 560)" ] && [ "$(see px 1201 540)" = "$(see px 960 661)" ] && [ "$(see px 1201 540)" != "$(see px 1190 560)" ]'
 say look f=0; sleep 0.2
 xdotool key Escape; sleep 0.4
 s=$(state); yes "Esc ends it, and the show gets it, too" '[[ "$s" == *latched=none* ]] && grep -q "got key 1000000" "$N/log/show.log" && [ $(heard "other key 1B down") = 1 ]'

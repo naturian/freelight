@@ -127,11 +127,11 @@ int main() {
   printf("the ring is %d pixels wide\n", white);
   CHECK(white >= 1 && white <= int(8 * scale));
   // As a flat rectangle it is wider and lower than the round one.
-  s.lensForm = int(Form::Wide);
+  s.lensForm = int(Form::Angular);
   o.SetParams(OverlayParams::From(s));
   Run(400);
-  CHECK(Near(At(cx - int(200 * scale), cy), g_left) && White(cx, cy, int(240 * scale)) >= 1 && White(cx + int(100 * scale), cy, int(100 * scale)) == 0);
-  CHECK(Near(At(cx, cy - int(114 * scale)), RGB(255, 255, 255)));
+  CHECK(Near(At(cx - int(190 * scale), cy), g_left) && White(cx, cy, int(240 * scale)) >= 1 && White(cx + int(100 * scale), cy, int(100 * scale)) == 0);
+  CHECK(Near(At(cx, cy - int(107 * scale)), RGB(255, 255, 255)));
   s.lensForm = int(Form::Round);
   // Switched off, it is a still picture.
   s.liveLens = false;

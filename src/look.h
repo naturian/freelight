@@ -11,7 +11,7 @@ struct OverlayParams {
   uint32_t laserColor = 0xFF2E2E, penColor = 0xFF3B30;
   int steady = 2;
   int live = 0;  // the magnifier
-  int spotForm = 0, lensForm = 0;
+  int spotForm = 0, lensForm = 0, spotRatio = 20, lensRatio = 20;
   static OverlayParams From(const Settings& s) {
     OverlayParams p;
     p.spotRadius = s.spotRadius;
@@ -28,6 +28,8 @@ struct OverlayParams {
     p.live = s.liveLens;
     p.spotForm = s.spotForm;
     p.lensForm = s.lensForm;
+    p.spotRatio = s.spotRatio;
+    p.lensRatio = s.lensRatio;
     return p;
   }
   bool operator==(const OverlayParams& o) const { return memcmp(this, &o, sizeof o) == 0; }
@@ -67,12 +69,13 @@ struct Outline {
 };
 constexpr float kFormCorner = 18;  // units of the settings
 
-// size: half the width of the round one, and of the square. The wide one has about the same area, twice as wide as high.
-inline Outline OutlineFor(int form, int size, float scale) {
-  const int corner = int(kFormCorner * scale + 0.5f);
-  if (form == int(Form::Square)) return {size, size, std::min(corner, size)};
-  if (form == int(Form::Wide)) return {size * 3 / 2, size * 3 / 4, std::min(corner, size * 3 / 4)};
-  return {size, size, size};
+// size: half the width of the round one, and of a square. A wider one has the same area. ratio: tenths.
+inline Outline OutlineFor(int form, int ratio, int size, float scale) {
+  if (form != int(Form::Angular)) return {size, size, size};
+  const float wide = std::sqrt(float(ratio) / 10.f);
+  Outline o{int(float(size) * wide + 0.5f), int(float(size) / wide + 0.5f), int(kFormCorner * scale + 0.5f)};
+  o.corner = std::min({o.corner, o.halfW, o.halfH});
+  return o;
 }
 
 // How far a point is outside of a rounded rectangle, < 0: inside. x, y: from its middle.
@@ -92,7 +95,7 @@ struct HoleShape {
 inline HoleShape HoleFor(const OverlayParams& p, bool rect, float scale) {
   HoleShape h;
   if (!rect) {
-    const Outline o = OutlineFor(p.spotForm, Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100), scale);
+    const Outline o = OutlineFor(p.spotForm, p.spotRatio, Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100), scale);
     h.halfW = o.halfW, h.halfH = o.halfH, h.corner = o.corner;
     h.feather = int(std::min(h.halfW, h.halfH) * (p.softness / 100.f) * 0.45f);
   } else {

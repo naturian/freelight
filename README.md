@@ -39,8 +39,8 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
   laser dot and Draw. On the Spotlight 2, a light and a hard press each have their own.
 - **Draw an area**, if you want it (Settings → Effects → Squarelight): hold the button and drag. The
   area stays lit until your next press.
-- **Round, square or a rectangle**: choose the shape of the spotlight and of the magnifier (Settings → Effects).
-  The rectangle suits lines of text and tables.
+- **Round or angular**: choose the shape of the spotlight and of the magnifier (Settings → Effects), from a
+  square to a wide strip for lines of text and tables.
 - **Every button is yours**: give each short, double and long press an action, such as first
   slide, black screen, volume, or another hold effect.
 - **See what it does**: Settings plays every action on a small screen as soon as you point at it, and

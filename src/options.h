@@ -26,6 +26,9 @@ inline std::wstring Pxs(int v) { return std::to_wstring(v) + L" px"; }
 inline std::wstring ZoomText(int v) {
   return std::to_wstring(v / 10) + Tr(L".", L",") + std::to_wstring(v % 10) + L"×";
 }
+inline std::wstring RatioText(int v) {
+  return std::to_wstring(v / 10) + (v % 10 ? Tr(L".", L",") + std::to_wstring(v % 10) : L"") + L":1";
+}
 inline std::wstring SpeedText(int v) { return std::to_wstring(v + 1) + Tr(L" of 10", L" von 10"); }
 inline std::wstring MinutesText(int v) { return std::to_wstring(v) + Tr(L" min", L" Min."); }
 inline std::wstring ReminderText(int v) { return v ? MinutesText(v) : std::wstring(Tr(L"Off", L"Aus")); }
@@ -96,8 +99,17 @@ inline ColorOption EffectColors(Effect fx) {
 
 inline ChoiceOption EffectForms(Effect fx) {
   if (fx != Effect::Spotlight && fx != Effect::Magnifier) return {};
-  return {Tr(L"Shape", L"Form"), {Tr(L"Round", L"Rund"), Tr(L"Square", L"Quadrat"), Tr(L"Rectangle", L"Rechteck")},
+  return {Tr(L"Shape", L"Form"), {Tr(L"Round", L"Rund"), Tr(L"Angular", L"Eckig")},
           fx == Effect::Spotlight ? &Settings::spotForm : &Settings::lensForm};
+}
+
+// Only for the angular shape: how wide it is, from a square on.
+inline SliderOption FormRatio(Effect fx) {
+  return {Tr(L"Width to height", L"Seitenverhältnis"), 10, 40, fx == Effect::Spotlight ? &Settings::spotRatio : &Settings::lensRatio, RatioText, fx, 1};
+}
+inline bool HasRatio(const Settings& s, Effect fx) {
+  const auto field = EffectForms(fx).field;
+  return field && s.*field == int(Form::Angular);
 }
 
 inline std::vector<ToggleOption> EffectToggles(Effect fx) {
@@ -123,7 +135,7 @@ inline void ResetEffect(Settings& s, Effect fx) {
   const Settings d;
   for (const SliderOption& o : EffectSliders(fx)) s.*o.field = d.*o.field;
   if (const auto field = EffectColors(fx).field) s.*field = d.*field;
-  if (const auto field = EffectForms(fx).field) s.*field = d.*field;
+  if (const auto field = EffectForms(fx).field) s.*field = d.*field, s.*FormRatio(fx).field = d.*FormRatio(fx).field;
   for (const ToggleOption& o : EffectToggles(fx)) s.*o.field = d.*o.field;
 }
 

@@ -275,6 +275,7 @@ static void AllControls() {
   for (Effect e : EffectChoices(false)) {
     Use(Get(QString("fx.") + EffectKey(e)));
     page();
+    if (HasRatio(host.s, e)) page();  // angular now: its slider has come
   }
   for (int p : {PANE_POINTER, PANE_TALK, PANE_GENERAL, PANE_HELP}) {
     const auto before = Ini();
@@ -559,10 +560,13 @@ static void Dragging() {
   Use(Get("fx.squarelight"));
   CHECK(!Get("form"));
   Use(Get("fx.magnifier"));
-  Use(Get("form"), 2);
-  CHECK(host.s.lensForm == int(Form::Wide) && host.s.spotForm == int(Form::Round));
+  CHECK(!Get("ratio"));
+  Use(Get("form"), 1);
+  Spin();
+  CHECK(host.s.lensForm == int(Form::Angular) && Get("ratio") && Has(L"2:1") && host.s.spotForm == int(Form::Round));
   Use(Get("reseteffect"));
-  CHECK(host.s.lensForm == int(Form::Round));
+  Spin();
+  CHECK(host.s.lensForm == int(Form::Round) && !Get("ratio"));
   Use(Get("fx.spotlight"));
   QPointer<QWidget> s = Get("slider.0");
   const int y = s->height() / 2;

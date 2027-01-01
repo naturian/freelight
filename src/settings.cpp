@@ -223,11 +223,13 @@ void Settings::Load() {
   dimPercent = GetInt(L"Look", L"Dim", d.dimPercent, p);
   softness = GetInt(L"Look", L"SoftEdge", d.softness, p);
   spotForm = GetInt(L"Look", L"SpotlightShape", d.spotForm, p);
+  spotRatio = GetInt(L"Look", L"SpotlightRatio", d.spotRatio, p);
   squareWidth = GetInt(L"Look", L"SquareWidth", d.squareWidth, p);
   squareDraw = GetInt(L"Look", L"SquareDraw", d.squareDraw, p) != 0;
   zoomTenths = GetInt(L"Look", L"ZoomTenths", d.zoomTenths, p);
   lensRadius = GetInt(L"Look", L"LensSize", d.lensRadius, p);
   lensForm = GetInt(L"Look", L"LensShape", d.lensForm, p);
+  lensRatio = GetInt(L"Look", L"LensRatio", d.lensRatio, p);
   laserColor = GetColor(L"Look", L"LaserColor", d.laserColor, p);
   laserSize = GetInt(L"Look", L"LaserSize", d.laserSize, p);
   penColor = GetColor(L"Look", L"PenColor", d.penColor, p);
@@ -287,6 +289,8 @@ void Settings::Sanitize() {
   lensRadius = Clamp(lensRadius, 80, 400);
   for (int* form : {&spotForm, &lensForm})
     if (*form < 0 || *form >= int(Form::Count)) *form = int(Form::Round);
+  spotRatio = Clamp(spotRatio, 10, 40);
+  lensRatio = Clamp(lensRatio, 10, 40);
   laserSize = Clamp(laserSize, 6, 30);
   penWidth = Clamp(penWidth, 2, 24);
   if (int(haptics) < 0 || int(haptics) > 2) haptics = HapticMode::HardPress;
@@ -321,6 +325,7 @@ void Settings::Save() const {
 
   PutInt(L"Look", L"SpotlightSize", spotRadius, p);
   PutInt(L"Look", L"SpotlightShape", spotForm, p);
+  PutInt(L"Look", L"SpotlightRatio", spotRatio, p);
   PutInt(L"Look", L"Dim", dimPercent, p);
   PutInt(L"Look", L"SoftEdge", softness, p);
   PutInt(L"Look", L"SquareWidth", squareWidth, p);
@@ -328,6 +333,7 @@ void Settings::Save() const {
   PutInt(L"Look", L"ZoomTenths", zoomTenths, p);
   PutInt(L"Look", L"LensSize", lensRadius, p);
   PutInt(L"Look", L"LensShape", lensForm, p);
+  PutInt(L"Look", L"LensRatio", lensRatio, p);
   PutColor(L"Look", L"LaserColor", laserColor, p);
   PutInt(L"Look", L"LaserSize", laserSize, p);
   PutColor(L"Look", L"PenColor", penColor, p);

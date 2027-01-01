@@ -248,7 +248,7 @@ struct Drive : Remotes, QtSession {
       if (arg[0] == 'd') s_.dimPercent = v;
       if (arg[0] == 'z') s_.zoomTenths = v;
       if (arg[0] == 's') s_.steady = v;
-      if (arg[0] == 'f') s_.lensForm = s_.spotForm = v;
+      if (arg[0] == 'f') s_.lensForm = s_.spotForm = v > 0, s_.lensRatio = s_.spotRatio = v;
       if (arg[0] == 'r') s_.lensRadius = s_.spotRadius = v;
       engine_.ApplySettings();
     } else if (what == "clock") {

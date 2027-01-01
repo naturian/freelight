@@ -415,15 +415,17 @@ float Seen(int pixels, float larger) { return std::min(pixels * kPixel * larger,
 struct Half {
   float w, h, r;
 };
-Half HalfFor(int form, float size) {
-  return form == int(Form::Square) ? Half{size, size, 2.5f} : form == int(Form::Wide) ? Half{size * 1.5f, size * 0.75f, 2.5f} : Half{size, size, size};
+Half HalfFor(int form, int ratio, float size) {
+  if (form != int(Form::Angular)) return {size, size, size};
+  const float wide = std::sqrt(float(ratio) / 10.f);
+  return {size * wide, size / wide, 2.5f};
 }
 
 void ShowEffect(Scene& c, Effect e, const Settings& s, double held, Point p) {
   if (e == Effect::Spotlight || e == Effect::Squarelight) {
     const bool spot = e == Effect::Spotlight, round = spot && s.spotForm == int(Form::Round);
     const float wide = Seen(s.squareWidth / 2, 1.4f);
-    const auto [w, h, r] = spot ? HalfFor(s.spotForm, Seen(s.spotRadius, 1.4f)) : Half{wide, wide * 0.5625f, 1.5f};
+    const auto [w, h, r] = spot ? HalfFor(s.spotForm, s.spotRatio, Seen(s.spotRadius, 1.4f)) : Half{wide, wide * 0.5625f, 1.5f};
     const float soft = std::min(w, h) * s.softness / 100.f * (spot ? 0.45f : 0.35f);
     // The soft edge: several times a little darker.
     const int n = soft < 0.4f ? 1 : 6;
@@ -433,7 +435,7 @@ void ShowEffect(Scene& c, Effect e, const Settings& s, double held, Point p) {
       c.Add(Shape::Dim, p.x - w - d, p.y - h - d, 2 * (w + d), 2 * (h + d), 0x000000, a).r = round ? w + d : r + soft / 2;
     }
   } else if (e == Effect::Magnifier) {
-    const auto [w, h, r] = HalfFor(s.lensForm, Seen(s.lensRadius, 1.7f));
+    const auto [w, h, r] = HalfFor(s.lensForm, s.lensRatio, Seen(s.lensRadius, 1.7f));
     const float z = s.zoomTenths / 10.f;
     c.Add(Shape::Clip, p.x - w, p.y - h, 2 * w, 2 * h, 0, 1).r = r;
     c.At(p.x - p.x * z, p.y - p.y * z, z);

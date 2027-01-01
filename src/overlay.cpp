@@ -609,7 +609,7 @@ struct Overlay::Impl {
 
   void UpdateLens(bool want) {
     const Mon& M = mons[curMon];
-    const Outline glass = OutlineFor(P.lensForm, Clamp(int(P.lensRadius * M.scale + 0.5f), 40, 900), M.scale);
+    const Outline glass = OutlineFor(P.lensForm, P.lensRatio, Clamp(int(P.lensRadius * M.scale + 0.5f), 40, 900), M.scale);
     const int ring = std::max(2, int(2.5f * M.scale + 0.5f));
     const int shadow = int(16 * M.scale + 0.5f);
     PrepareLens(lensCache, glass, ring, shadow, 0xFFFFFF);
@@ -952,7 +952,7 @@ struct Overlay::Impl {
     }
     if (wantLens && copy.lens.target > 0.f) {
       LensCache& c = copy.cache;
-      PrepareLens(c, OutlineFor(P.lensForm, Clamp(int(P.lensRadius * sc + 0.5f), 20, 900), sc), std::max(2, int(2.5f * sc + 0.5f)), int(16 * sc + 0.5f), 0xFFFFFF);
+      PrepareLens(c, OutlineFor(P.lensForm, P.lensRatio, Clamp(int(P.lensRadius * sc + 0.5f), 20, 900), sc), std::max(2, int(2.5f * sc + 0.5f)), int(16 * sc + 0.5f), 0xFFFFFF);
       if (live.Running()) {
         if (copy.lensDirty || !Fits(copy.lens.img, c)) RenderLensFrame(copy.lens.img, c), copy.lens.needFull = true;
       } else if (copy.lensDirty || !Fits(copy.lens.img, c) || !SamePt(copy.at, copy.lastLens)) {

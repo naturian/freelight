@@ -41,10 +41,10 @@ drawn() {  # NAME, and where it ends
 drawn area 900 700
 near magnifier magnifier 700 420 900
 near magnifier-corner magnifier 20 30 900
-say look spotform 2; say look lensform 2
-near spotlight-wide spotlight 700 420 60 0 form=2
-near magnifier-wide magnifier 700 420 900 0 form=2
-say look lensform 1; near magnifier-square magnifier 700 420 900 0 form=1
+say look spotform 1; say look lensform 1; say look spotratio 25; say look lensratio 25
+near spotlight-wide spotlight 700 420 60 0 ratio=25
+near magnifier-wide magnifier 700 420 900 0 ratio=25
+say look lensratio 10; near magnifier-square magnifier 700 420 900 0 ratio=10
 say look spotform 0; say look lensform 0
 near laser laser 700 420 150
 js 'move(500, 500); await wait(100)' >/dev/null

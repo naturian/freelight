@@ -61,7 +61,7 @@ static void TestSettings(const std::string& home) {
   s.alarmAt = 890;
   s.clockX = -120;
   s.freeze = true;
-  s.spotForm = int(Form::Square), s.lensForm = int(Form::Wide);
+  s.lensForm = int(Form::Angular), s.spotRatio = 13, s.lensRatio = 35;
   s.Save();
   {  // what somebody else wrote into it must survive
     std::ofstream f(home + kConfig + "/settings.ini", std::ios::app);
@@ -74,9 +74,9 @@ static void TestSettings(const std::string& home) {
   CHECK(r.keys[0].act[G_NEXT_HOLD] == KeyAction::MoveScroll && r.keys[1].act[G_TAP2] == KeyAction::Custom);
   CHECK(r.keys[1].chord[G_TAP2] == (CHORD_CTRL | (VK_F1 + 8)) && r.keys[1].light == Effect::Draw);
   CHECK(r.laserColor == 0x12AB9F && r.alarmAt == 890 && r.clockX == -120 && r.freeze && r.talkMinutes == 47);
-  CHECK(r.spotForm == int(Form::Square) && r.lensForm == int(Form::Wide));
-  r.spotForm = 7, r.lensForm = -1, r.Sanitize();
-  CHECK(r.spotForm == 0 && r.lensForm == 0);
+  CHECK(r.spotForm == int(Form::Round) && r.lensForm == int(Form::Angular) && r.spotRatio == 13 && r.lensRatio == 35);
+  r.spotForm = 7, r.lensForm = -1, r.spotRatio = 0, r.lensRatio = 99, r.Sanitize();
+  CHECK(r.spotForm == 0 && r.lensForm == 0 && r.spotRatio == 10 && r.lensRatio == 40);
   std::ifstream f(home + kConfig + "/settings.ini");
   const std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   CHECK(all.find("; a comment\n[Mine]\nkey = \"quoted value\"\n") != std::string::npos);

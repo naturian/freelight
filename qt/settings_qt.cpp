@@ -973,6 +973,7 @@ void EffectsPage(Page& p, bool single) {
       s.*f = v;
       Changed();
     }), L"form");
+  if (HasRatio(s, fx)) p.Slide(FormRatio(fx), true, L"ratio");
   int i = 0;
   for (const SliderOption& o : EffectSliders(fx)) p.Slide(o, true, L"slider." + std::to_wstring(i++));
   for (const ToggleOption& o : EffectToggles(fx))

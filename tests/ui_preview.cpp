@@ -99,8 +99,14 @@ static void TestInput(FakeHost& host) {
   click(202, 94);
   CHECK(s.pane == 1);
   click(100, 170);
-  click(660, 300);  // the shape: the last of three
-  CHECK(s.spotForm == int(Form::Wide));
+  click(610, 300);  // the shape: the second of two, and then how wide it is
+  CHECK(s.spotForm == int(Form::Angular) && s.spotRatio == 20);
+  press(322, 358);
+  SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(750, 358));
+  release(750, 358);
+  CHECK(s.spotRatio == 40);
+  click(400, 300);
+  CHECK(s.spotForm == int(Form::Round));
   press(322, 358);  // first slider, far left ... far right
   SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(300, 358));
   CHECK(s.spotRadius == 80);
@@ -110,7 +116,7 @@ static void TestInput(FakeHost& host) {
   click(100, 559);
   CHECK(host.tried == int(Effect::Spotlight));
   click(290, 559);
-  CHECK(s.spotRadius == Settings().spotRadius && s.spotForm == int(Form::Round));
+  CHECK(s.spotRadius == Settings().spotRadius && s.spotRatio == 20);
   click(439, 94);
   CHECK(s.pane == 3);
   click(690, 190);
@@ -767,6 +773,9 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"17-spotlight1-tasten", 0, Effect::Spotlight, 144, false, true);
   shot(L"18-spotlight1-hilfe", 5, Effect::Spotlight, 144, false, true);
   shot(L"19-effekt-lupe", 1, Effect::Magnifier, 144, false, true);
+  host.s.lensForm = int(Form::Angular), host.s.lensRatio = 25;
+  shot(L"31-lupe-eckig", 1, Effect::Magnifier, 144, false, false);
+  host.s.lensForm = int(Form::Round), host.s.lensRatio = 20;
   UiPreviewKey(0);
   host.s = Settings();
   shot(L"9-englisch", 0, Effect::Spotlight, 96, true, false);

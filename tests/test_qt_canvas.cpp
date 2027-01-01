@@ -243,18 +243,22 @@ void TestLens() {
 // Not round: half as wide and high as said, with the corners cut, and in the glass the slide is enlarged up to the edge.
 void TestForms() {
   printf("square and wide\n");
-  for (const Form form : {Form::Square, Form::Wide})
+  for (const int ratio : {10, 25})
     for (const int scale : {1, 2}) {
-      const bool wide = form == Form::Wide;
+      const bool wide = ratio > 10;
       OverlayParams look;
-      look.spotForm = look.lensForm = int(form);
+      look.spotForm = look.lensForm = int(Form::Angular);
+      look.spotRatio = look.lensRatio = ratio;
       look.softness = 0;
       Screen s({Place(0, 1280, 800, scale)});
       s.c.SetLook(look);
       s.c.SetEffect(Effect::Spotlight);
       s.Frame(12);
       const int cx = 700 * scale, cy = 420 * scale;
-      const auto half = [&](int size) { return wide ? QSize(size * scale * 3 / 2, size * scale * 3 / 4) : QSize(size * scale, size * scale); };
+      const auto half = [&](int size) { const Outline o = OutlineFor(1, ratio, size * scale, float(scale));
+        CHECK(std::abs(o.halfW * 10 - o.halfH * ratio) <= ratio && std::abs(double(o.halfW) * o.halfH / (size * size * scale * scale) - 1) < 0.01);
+        return QSize(o.halfW, o.halfH);
+      };
       QSize h = half(look.spotRadius);
       CHECK(!s.Alpha(cx + h.width() - 1, cy) && !s.Alpha(cx - h.width(), cy) && !s.Alpha(cx, cy + h.height() - 1) && !s.Alpha(cx, cy - h.height()));
       CHECK(s.Alpha(cx + h.width(), cy) == 183 && s.Alpha(cx - h.width() - 1, cy) == 183 && s.Alpha(cx, cy + h.height()) == 183 &&
@@ -570,7 +574,7 @@ void TestAnything() {
       }
       case 4: s.c.HideClock(); break;
       case 5: s.c.RefreshLens(); break;
-      case 6: look.dimPercent = 50 + any(40), look.steady = any(4), look.spotForm = any(3), look.lensForm = any(3), s.c.SetLook(look); break;
+      case 6: look.dimPercent = 50 + any(40), look.steady = any(4), look.spotForm = any(2), look.lensForm = any(2), look.spotRatio = 10 + any(31), look.lensRatio = 10 + any(31), s.c.SetLook(look); break;
       case 7: s.x = any(1200), s.y = any(420) - 10; break;
       default: s.x = Clamp(s.x + any(61) - 30, 0., 1200.), s.y = Clamp(s.y + any(61) - 30, 0., 420.);
     }

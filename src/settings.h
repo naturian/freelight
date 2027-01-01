@@ -8,8 +8,8 @@ const wchar_t* EffectName(Effect e);       // "Spotlight", ...
 const char* EffectKey(Effect e);           // "spotlight", ... (ini)
 Effect EffectFromKey(const std::string& s, Effect fallback);
 
-// The clear part of the spotlight, and the magnifier. Wide: a flat rectangle, for lines of text.
-enum class Form : int { Round = 0, Square, Wide, Count };
+// The clear part of the spotlight, and the magnifier. Angular: a rectangle, as wide as its ratio says.
+enum class Form : int { Round = 0, Angular, Count };
 
 // The squarelight can also be an area that is drawn while the button is held, from one corner to the other, and stays.
 enum class Area : int { None = 0, Drag, Stay };  // None: it has its usual size and follows the pointer
@@ -71,6 +71,7 @@ struct Settings {
   // Look (sizes are in pixels at 100% display scaling).
   int spotRadius = 190;     // 80..500
   int spotForm = 0;         // Form
+  int spotRatio = 20;       // 10..40, tenths: how much wider than high, if angular
   int dimPercent = 72;      // 20..95
   int softness = 30;        // 0..100
   int squareWidth = 560;    // 200..1200 (height follows at 9:16 of width)
@@ -78,6 +79,7 @@ struct Settings {
   int zoomTenths = 25;      // 15..50  => 1.5x .. 5.0x
   int lensRadius = 170;     // 80..400
   int lensForm = 0;         // Form
+  int lensRatio = 20;       // 10..40
   uint32_t laserColor = 0xFF2E2E;  // 0xRRGGBB
   int laserSize = 14;       // 6..30 (dot radius)
   uint32_t penColor = 0xFF3B30;

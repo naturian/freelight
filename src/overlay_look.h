@@ -79,7 +79,7 @@ struct LensShape {
 };
 
 inline LensShape LensFor(const OverlayParams& p, float scale) {
-  return {OutlineFor(p.lensForm, Clamp(int(float(p.lensRadius) * scale + 0.5f), 40, 900), scale), std::max(2, int(2.5f * scale + 0.5f)),
+  return {OutlineFor(p.lensForm, p.lensRatio, Clamp(int(float(p.lensRadius) * scale + 0.5f), 40, 900), scale), std::max(2, int(2.5f * scale + 0.5f)),
           int(16 * scale + 0.5f)};
 }
 
