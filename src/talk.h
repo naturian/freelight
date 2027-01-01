@@ -82,8 +82,8 @@ struct Breath {
   float size = 0;  // how full the lungs are, 0..1
   int round = 0;   // 0..kRounds - 1
 
-  static constexpr double kLead = 5000, kIn = 4700, kMore = 2400, kOut = 10000;
-  static constexpr int kRounds = 4;
+  static constexpr double kLead = 5000, kIn = 4600, kMore = 2300, kOut = 9700;
+  static constexpr int kRounds = 4;  // of 16.6 s: as long as the Spotlight 2's own vibration for it
   static constexpr double kAll = kLead + kRounds * (kIn + kMore + kOut);
   static constexpr float kFirst = 0.56f;  // as full as the first breath makes them
 

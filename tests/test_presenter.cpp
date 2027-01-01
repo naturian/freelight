@@ -131,6 +131,28 @@ int main(int argc, char** argv) {
         if (q[2] == 20 && (q[3] >> 4) == 2) level = q[5], loudest = std::max(loudest, level);
     }
     CHECK(loudest == 100 && level == 60);
+    // One waveform for a whole breath; the next one waits until the remote has finished it.
+    auto sent = [&](int fn, int value, double ms) {
+      int count = 0;
+      for (const double end = NowMs() + ms; NowMs() < end; Pump(10)) {
+        std::lock_guard<std::mutex> lk(mock::m);
+        for (; from < mock::fromHost.size(); ++from)
+          if (const auto& q = mock::fromHost[from]; q[2] == 20 && (q[3] >> 4) == fn && q[4] == value) ++count;
+      }
+      return count;
+    };
+    s.PlayBreath(0);
+    CHECK(sent(4, 17, 2500) == 1);
+    s.PlayBreath(1);
+    s.PlayBreath(2);
+    s.PlayBreath(0);
+    CHECK(sent(4, 17, 1500) == 0);
+    mock::WaveOver(17);
+    CHECK(sent(4, 17, 1500) == 1);
+    s.StopAlarm();
+    CHECK(sent(6, 0xFF, 1500) == 1);
+    s.PlayAlarm(1);
+    CHECK(sent(4, 14, 1800) == 1);
     CHECK(s.Battery() == 83);
     CHECK(Rep(0x01A8) == 1);
     CHECK(mock::ForceValue() == 200);

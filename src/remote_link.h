@@ -43,6 +43,8 @@ class RemoteLink {
   virtual void PlayHaptic(uint8_t waveform) = 0;
   virtual void PlayAlarm(int pulses, bool urgent) = 0;
   virtual void StopAlarm() = 0;
+  // The breathing exercise, step 0: in, 1: a little more, 2: out. Pulses, unless the remote can do better.
+  virtual void PlayBreath(int step) { PlayAlarm(step == 2 ? 2 : 1, false); }
   virtual void Rescan() = 0;
   virtual void Reconfigure() = 0;
   virtual void Activity() = 0;
