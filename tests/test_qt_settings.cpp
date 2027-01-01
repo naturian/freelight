@@ -17,6 +17,7 @@
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollArea>
@@ -478,7 +479,10 @@ static void Choose(const QString& file) {
   QFileDialog* d = Chooser();
   CHECK(d);
   if (!d) return;
-  d->selectFile(file);
+  auto* name = d->findChild<QLineEdit*>("fileNameEdit");  // selectFile would leave it alone while it has the keyboard
+  CHECK(name);
+  if (!name) return;
+  name->setText(file);
   QMetaObject::invokeMethod(d, "accept");
   Spin();
 }
@@ -496,6 +500,7 @@ static void SettingsFile() {
   CHECK(QFile::exists(file) && !Chooser() && win->findChildren<QMessageBox*>().isEmpty());
   host.s = Settings();
   host.s.paused = true;
+  host.s.pane = PANE_GENERAL;
   Use(Get("loadfile"));
   Chooser()->close();  // cancelled
   Spin();
@@ -517,6 +522,7 @@ static void SettingsFile() {
   CloseSettingsWindow();
   Spin();
   CHECK(!win);
+  host = FakeHost();
   Open();
 }
 
