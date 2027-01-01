@@ -57,7 +57,8 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - **Pointer**: speed, back to the middle on every slide, or an effect that stays after letting go.
   With two screens it stays on the one with the show while you hold the button. That can be switched off.
 - **Breathing exercise**: a calm minute before the talk, guided by vibration.
-- **Vibration** strength (Spotlight 1) and **hard press force** (Spotlight 2) can be set.
+- **Vibration** strength (in three steps on the Spotlight 2) and **hard press force** (Spotlight 2)
+  can be set.
 - **Real laser** of the Spotlight 2: hold its Action button. The remote does this itself.
 - Works with the USB receivers, including a shared Logi Bolt receiver, and over Bluetooth.
 - English and German, light and dark, several monitors with different scaling.

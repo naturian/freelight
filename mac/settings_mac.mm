@@ -1072,8 +1072,12 @@ void GeneralPage(Page& p, bool single) {
     s.haptics = HapticMode(i);
     Changed();
   }), L"haptics");
-  // The Spotlight 2 only vibrates softly even at full strength: nothing to choose there.
   if (!single || one) p.Slider(StrengthSlider(), true, L"strength", single ? L"" : Tr(L"Spotlight 1 only", L"Nur Spotlight 1"));
+  if (!single || !one)
+    p.Row(Tr(L"Strength", L"Stärke"), StepSub(single), p.Segments(StepNames(), 0, [&s] { return s.hapticStep; }, [&s](int i) {
+      s.hapticStep = i;
+      Changed();
+    }), L"step");
   p.Slider({Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, kAlarmSteps, &Settings::alarmAt, AlarmText, Effect::None, 1}, true, L"alarm",
            Tr(L"Vibrates four times, once", L"Vibriert viermal, danach wieder aus"), [&s] { return AlarmStep(s.alarmAt); },
            [&s](int v) { s.alarmAt = AlarmFromStep(v); });

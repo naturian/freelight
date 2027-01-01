@@ -55,7 +55,8 @@ Siehe [Danksagung](#danksagung).
   Loslassen stehen bleibt. Bei zwei Bildschirmen bleibt er auf dem mit der Präsentation, solange du die
   Taste hältst. Das lässt sich abschalten.
 - **Durchatmen**: eine ruhige Minute vor dem Vortrag, geführt durch Vibration.
-- **Vibrationsstärke** (Spotlight 1) und **nötiger Druck** (Spotlight 2) sind einstellbar.
+- **Vibrationsstärke** (beim Spotlight 2 in drei Stufen) und **nötiger Druck** (Spotlight 2) sind
+  einstellbar.
 - **Echter Laser** des Spotlight 2: Action-Taste halten. Das macht das Gerät selbst.
 - Funktioniert mit den USB-Empfängern, auch mit einem gemeinsam genutzten Logi-Bolt-Empfänger, und
   über Bluetooth.
