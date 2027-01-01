@@ -18,7 +18,7 @@ mkdir -p build dist
 
 CXXFLAGS="-std=c++17 -O2 -municode -mwindows -Wall -Wextra -Wno-unused-parameter \
   -Wno-missing-field-initializers -Wno-cast-function-type -DUNICODE -D_UNICODE"
-LIBS="-lgdiplus -ldwmapi -lshcore -lhid -lsetupapi -ldxgi -lcomctl32 -lole32 -luuid \
+LIBS="-lgdiplus -ldwmapi -luxtheme -lshcore -lhid -lsetupapi -ldxgi -lcomctl32 -lole32 -luuid \
   -lwinmm -lshell32 -luser32 -lgdi32 -ladvapi32"
 
 "$CXX" $CXXFLAGS src/*.cpp build/res.o -o dist/Freelight.exe \

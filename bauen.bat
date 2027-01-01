@@ -4,7 +4,7 @@ set PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\WindowsPowerSh
 call "F:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
 cd /d "%~dp0"
 set FLAGS=/nologo /MP /std:c++17 /O2 /MT /EHsc /utf-8 /W3 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS
-set LIBS=gdiplus.lib dwmapi.lib shcore.lib hid.lib setupapi.lib dxgi.lib comctl32.lib ole32.lib uuid.lib winmm.lib shell32.lib user32.lib gdi32.lib advapi32.lib
+set LIBS=gdiplus.lib dwmapi.lib uxtheme.lib shcore.lib hid.lib setupapi.lib dxgi.lib comctl32.lib ole32.lib uuid.lib winmm.lib shell32.lib user32.lib gdi32.lib advapi32.lib
 if "%1"=="test" goto test
 if "%1"=="bilder" goto bilder
 if not exist build\app mkdir build\app

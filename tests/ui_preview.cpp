@@ -11,6 +11,7 @@ using std::min;
 #include "../src/ui.h"
 #include "../src/timerwin.h"
 #include "../src/demo.h"
+#include "../src/options.h"
 #include <functional>
 #include <gdiplus.h>
 
@@ -18,6 +19,7 @@ void UiPreviewKey(int k);
 void UiPreviewCapture(int gesture);
 void UiPreviewDemo(const demo::What& w, double ms);
 demo::What UiPreviewShown();
+std::wstring UiPreviewTip();
 float UiPreviewScroll();
 HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark);
 
@@ -260,6 +262,44 @@ static void TestInput(FakeHost& host) {
   wait(150);
   click(202, 94);  // another page
   CHECK(!UiPreviewShown());
+  printf("tooltips\n");
+  UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
+  move(375, 380);
+  CHECK(UiPreviewTip().empty());  // its demo says it
+  move(250, 455);  // beside the control: the whole row
+  CHECK(UiPreviewTip() == TipOf(&Settings::pressure));
+  move(110, 230);
+  CHECK(UiPreviewTip() == RemoteTip());
+  move(110, 144);
+  CHECK(UiPreviewTip() == ModelTip());
+  move(430, 94);  // a tab says it itself
+  CHECK(UiPreviewTip().empty());
+  UiPreviewSetup(1, Effect::Spotlight, 96, false, false);
+  move(100, 170);
+  CHECK(UiPreviewTip() == TipOf(Effect::Spotlight));
+  move(290, 578);
+  CHECK(UiPreviewTip() == ResetEffectTip());
+  SendMessageW(h, WM_MOUSELEAVE, 0, 0);
+  CHECK(UiPreviewTip().empty());
+  UiPreviewSetup(3, Effect::Spotlight, 96, false, false);
+  host.timer = false;
+  RefreshSettingsWindow();
+  move(690, 380);
+  CHECK( UiPreviewTip() == TimerTip(false));
+  click(690, 380);  // now it stops it, and the pointer has not moved
+  CHECK(host.timer && UiPreviewTip().empty());
+  click(690, 380);
+  UiPreviewSetup(4, Effect::Spotlight, 96, false, false);
+  move(560, 619);
+  CHECK(UiPreviewTip() == FileSaveTip());
+  move(680, 619);
+  CHECK(UiPreviewTip() == FileLoadTip());
+  move(680, 675);
+  CHECK(UiPreviewTip() == FactoryTip());
+  key(VK_TAB);  // the keyboard leads
+  SendMessageW(h, WM_TIMER, 2, 0);
+  RefreshSettingsWindow();
+  CHECK(UiPreviewTip().empty());
   int bad = 0, demos = 0;
   for (int m = 0; m < MODEL_COUNT; ++m)
     for (int g = 0; g <= demo::kLaserHold; ++g)
@@ -799,6 +839,10 @@ int wmain(int argc, wchar_t** argv) {
       Save(h, dir + (de ? L"\\docs-settings.de.png" : L"\\docs-settings.png"));
       UiPreviewDemo(demo::What(), 0);
     }
+  host.s.spotForm = int(Form::Angular);
+  shot(L"docs-effects", 1, Effect::Spotlight, 144, false, false);
+  shot(L"docs-effects.de", 1, Effect::Spotlight, 144, false, true);
+  host.s.spotForm = int(Form::Round);
   host.breath = 6200;
   shot(L"docs-talk", 3, Effect::Spotlight, 144, false, false);
   shot(L"docs-talk.de", 3, Effect::Spotlight, 144, false, true);

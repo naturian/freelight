@@ -473,13 +473,13 @@ class Page {
       set(to);
       Changed();
     });
-    Row(o.label, sub, box, L"");
+    Tip(Row(o.label, sub, box, L""), TipOf(o.field));
     Name(c, o.label, sub, name);
     show();
     sync.push_back(show);
   }
   void Toggle(const std::wstring& label, const std::wstring& sub, const std::wstring& name, std::function<bool()> get,
-              std::function<void(bool)> set, bool enabled = true) {
+              std::function<void(bool)> set, bool enabled = true, const std::wstring& tip = L"") {
     Note(enabled ? L"on" : L"off");
     if (dry) return (void)Row(label, sub, nullptr, L"");
     auto* c = new Switch;
@@ -488,7 +488,7 @@ class Page {
     auto show = [c, get] { c->setChecked(get()); };
     show();
     sync.push_back(show);
-    Row(label, sub, c, name);
+    Tip(Row(label, sub, c, name), tip);
   }
   void Toggle(const ToggleOption& o, const std::wstring& name, bool enabled = true) {
     Settings* s = &g_ui->host->Prefs();
@@ -496,7 +496,7 @@ class Page {
     Toggle(o.label, o.sub, name, [s, field] { return s->*field; }, [s, field](bool on) {
       s->*field = on;
       Changed();
-    }, enabled);
+    }, enabled, TipOf(o.field));
   }
   Segments* Choose(const std::vector<std::wstring>& names, const std::wstring& label, bool equal, std::function<int()> get,
                    std::function<void(int)> set, bool enabled = true) {
@@ -550,8 +550,10 @@ class Page {
     Settings* s = &g_ui->host->Prefs();
     for (const Effect e : EffectChoices(withNone)) {
       auto* c = new Tile(e);
+      const std::wstring tip = withNone ? L"" : TipOf(e);
       c->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-      Name(c, label.empty() ? c->text().toStdWString() : label + L": " + c->text().toStdWString(), L"", name + L"." + Widen(EffectKey(e)));
+      Name(c, label.empty() ? c->text().toStdWString() : label + L": " + c->text().toStdWString(), tip, name + L"." + Widen(EffectKey(e)));
+      Tip(c, tip);
       auto show = [c, e, get, s] {
         if (get() == e) c->setChecked(true);
         c->Colours(s->laserColor, s->penColor);
@@ -567,10 +569,6 @@ class Page {
     return box;
   }
   void Swatches(const ColorOption& o, const std::wstring& name) {
-    static const std::pair<uint32_t, std::pair<const wchar_t*, const wchar_t*>> names[] = {
-        {0xFF2E2E, {L"Red", L"Rot"}},    {0xFF3B30, {L"Red", L"Rot"}},   {0x2EE65A, {L"Green", L"Grün"}}, {0x34C759, {L"Green", L"Grün"}},
-        {0x2E9BFF, {L"Blue", L"Blau"}},  {0x0A84FF, {L"Blue", L"Blau"}}, {0xFFD52E, {L"Yellow", L"Gelb"}}, {0xFFCC00, {L"Yellow", L"Gelb"}},
-        {0xFF2ED5, {L"Pink", L"Pink"}},  {0xFFFFFF, {L"White", L"Weiß"}}, {0x111111, {L"Black", L"Schwarz"}}};
     if (dry) return (void)Row(o.label, L"", nullptr, L"");
     Settings* s = &g_ui->host->Prefs();
     const auto field = o.field;
@@ -580,13 +578,11 @@ class Page {
     row->setSpacing(Px(8));
     for (const uint32_t rgb : o.colors) {
       auto* c = new Swatch(rgb);
-      std::wstring word;
-      for (const auto& n : names)
-        if (n.first == rgb) word = Tr(n.second.first, n.second.second);
+      const std::wstring word = ColorName(rgb);
       wchar_t id[16];
       swprintf(id, 16, L".%06X", unsigned(rgb));
       Name(c, o.label + (L": " + word), L"", name + id);
-      c->setToolTip(Qs(word));
+      Tip(c, word);
       auto show = [c, s, field, rgb] {
         if (s->*field == rgb) c->setChecked(true);
         else if (c->isChecked()) c->setAutoExclusive(false), c->setChecked(false), c->setAutoExclusive(true);  // one of settings.ini
@@ -614,6 +610,10 @@ class Page {
     v->setObjectName(Qs(id));
     v->setAccessibleName(Qs(label));
     if (!help.empty()) v->setAccessibleDescription(Qs(help));
+  }
+  // Of a row: wherever the pointer is on it.
+  static void Tip(QWidget* v, const std::wstring& text) {
+    if (v && !text.empty()) v->setToolTip(Qs(text));
   }
   void Note(const std::wstring& text) { shape += text + L"\n"; }
 
@@ -852,7 +852,8 @@ void ButtonsPage(Page& p, bool single) {
         g_ui->told = demo::What();
         Changed();
       })) {
-    Page::Name(c, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), L"", L"model");
+    Page::Name(c, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), ModelTip(), L"model");
+    Page::Tip(c, ModelTip());
     left->addWidget(c);
   }
   p.Note(std::to_wstring(u.key));
@@ -869,7 +870,7 @@ void ButtonsPage(Page& p, bool single) {
       Refresh();
     };
     r->setObjectName("remote");
-    r->setToolTip(Tr("Click a button to set it up", "Klick auf eine Taste, um sie einzustellen"));
+    Page::Tip(r, RemoteTip());
     in->addWidget(r);
     in->addStretch(1);
     p.live.push_back([r] { r->Look(); });
@@ -913,8 +914,9 @@ void ButtonsPage(Page& p, bool single) {
         s.pressure = i;
         Changed();
       }, h->HasPressure(model));
-      p.Demo(p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure"),
-             [model, keys] { return DemoOfEffect(model, demo::kHard, keys->second); });
+      RowView* row = p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure");
+      Page::Tip(row, TipOf(&Settings::pressure));
+      p.Demo(row, [model, keys] { return DemoOfEffect(model, demo::kHard, keys->second); });
     }
     ActionRow(p, press, G_TAP, there);
     ActionRow(p, twice, G_TAP2, there);
@@ -996,12 +998,11 @@ void EffectsPage(Page& p, bool single) {
   const wchar_t* cannot = can ? L"" : Tr(L"This effect cannot be shown here.", L"Dieser Effekt lässt sich hier nicht zeigen.");
   p.Note(cannot);
   if (p.dry) return;
-  const wchar_t* end = u.host->EscEnds() ? Tr(L"Press again, or Esc, to end it", L"Nochmal drücken oder Esc beendet es")
-                                         : Tr(L"Press again to end it", L"Nochmal drücken beendet es");
-  Page::Name(show, Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"), can ? end : cannot, L"try");
-  show->setToolTip(show->accessibleDescription());
+  Page::Name(show, Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"), can ? TryTip(u.host->EscEnds()) : cannot, L"try");
+  Page::Tip(show, can ? TryTip(u.host->EscEnds()) : cannot);
   show->setEnabled(can);
   Page::Name(reset, Tr(L"Reset", L"Zurücksetzen"), EffectName(fx), L"reseteffect");
+  Page::Tip(reset, ResetEffectTip());
   auto* row = new QHBoxLayout;
   row->setSpacing(Px(10));
   row->addWidget(show);
@@ -1017,10 +1018,10 @@ void PointerPage(Page& p) {
   const bool any = h->RemoteConnected(SPOTLIGHT_1) || h->RemoteConnected(SPOTLIGHT_2);
   if (!any || h->HasPointerSpeed()) p.Slide(SpeedSlider(), h->HasPointerSpeed(), L"speed");
   Settings& s = h->Prefs();
-  p.Row(SteadyName(), SteadySub(), p.Choose(SteadyNames(), SteadyName(), false, [&s] { return s.steady; }, [&s](int v) {
+  Page::Tip(p.Row(SteadyName(), SteadySub(), p.Choose(SteadyNames(), SteadyName(), false, [&s] { return s.steady; }, [&s](int v) {
     s.steady = v;
     Changed();
-  }), L"steady");
+  }), L"steady"), TipOf(&Settings::steady));
   int i = 0;
   for (const ToggleOption& o : MovementToggles()) p.Toggle(o, L"movement." + std::to_wstring(i++));
   p.End();
@@ -1052,6 +1053,7 @@ void TalkPage(Page& p) {
   p.Row(Tr(L"Vibrates twice as a reminder, four times at the end", L"Vibriert zweimal zur Erinnerung, viermal am Ende"), line(), start, L"timer", &now);
   if (now) {
     now->setFont(Digits(now->font()));
+    Page::Tip(start, TimerTip(h->TimerRunning()));
     start->setAccessibleName(Qs(Tr(L"Timer", L"Timer")) + ": " + start->text());
     auto show = [now, line, start] {
       const QString t = Qs(line());
@@ -1189,10 +1191,10 @@ void GeneralPage(Page& p, bool single) {
   const bool one = g_ui->model == SPOTLIGHT_1;
   p.Section(Tr(L"Vibration in the remote", L"Vibration im Spotlight"));
   p.Begin();
-  p.Row(Tr(L"Vibrate", L"Vibrieren"), L"", p.Choose(VibrateNames(), Tr(L"Vibrate", L"Vibrieren"), false, [&s] { return int(s.haptics); }, [&s](int i) {
+  Page::Tip(p.Row(Tr(L"Vibrate", L"Vibrieren"), L"", p.Choose(VibrateNames(), Tr(L"Vibrate", L"Vibrieren"), false, [&s] { return int(s.haptics); }, [&s](int i) {
     s.haptics = HapticMode(i);
     Changed();
-  }), L"haptics");
+  }), L"haptics"), VibrateTip());
   if (!single || one) p.Slide(StrengthSlider(), true, L"strength", single ? L"" : Tr(L"Spotlight 1 only", L"Nur Spotlight 1"));
   if (!single || !one)
     p.Row(Tr(L"Strength", L"Stärke"), StepSub(single), p.Choose(StepNames(), Tr(L"Strength", L"Stärke"), false, [&s] { return s.hapticStep; }, [&s](int i) {
@@ -1227,10 +1229,13 @@ void GeneralPage(Page& p, bool single) {
   if (!p.dry) {
     Page::Name(save, FileSaveTitle(), L"", L"savefile");
     Page::Name(load, FileLoadTitle(), FileSub(), L"loadfile");
+    Page::Tip(save, FileSaveTip());
+    Page::Tip(load, FileLoadTip());
   }
   QPushButton* reset = p.Button(Tr(L"Reset…", L"Zurücksetzen …"), AskForReset);
   p.Row(Tr(L"Factory settings", L"Werkseinstellungen"),
         Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"), reset, L"reset");
+  Page::Tip(reset, FactoryTip());
   if (!h->HasTray())
     p.Row(Tr(L"Quit Freelight", L"Freelight beenden"),
           Tr(L"There is no icon in the panel here. To open this window, start Freelight again.",

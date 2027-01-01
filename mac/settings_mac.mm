@@ -348,12 +348,12 @@ class Page {
     if (!dry) spots.push_back({NSMakeRect(x, y + from, w, gy_ - from), press, control});
   }
 
-  // Label and explanation on the left, the control on the right.
-  void Row(const std::wstring& label, const std::wstring& sub, NSView* control, const std::wstring& name,
+  // Label and explanation on the left, the control on the right. Gives back what it consists of, for its tooltip.
+  NSArray<NSView*>* Row(const std::wstring& label, const std::wstring& sub, NSView* control, const std::wstring& name,
            NSView* icon = nil, NSTextField* __strong* subField = nullptr) {
     Note(label);
     if (!subField) Note(sub);  // else it changes by itself
-    if (dry) return;
+    if (dry) return nil;
     Line();
     const CGFloat left = kPad + (icon ? 30 : 0);
     const CGFloat room = w - left - kPad - (control ? control.frame.size.width + 14 : 0);
@@ -379,6 +379,10 @@ class Page {
       Name(control, label, sub, name);
     }
     gy_ += h;
+    NSMutableArray<NSView*>* parts = [NSMutableArray arrayWithObject:l];
+    if (s) [parts addObject:s];
+    if (control) [parts addObject:control];
+    return parts;
   }
   void Wide(NSView* v, CGFloat above, CGFloat below) {
     if (dry) return;
@@ -430,7 +434,7 @@ class Page {
   void Slider(const SliderOption& o, bool enabled, const std::wstring& name, const std::wstring& sub = L"",
               std::function<int()> get = nullptr, std::function<void(int)> set = nullptr) {
     Note(enabled ? L"on" : L"off");
-    if (dry) return Row(o.label, sub, nil, L"");
+    if (dry) return (void)Row(o.label, sub, nil, L"");
     Settings* s = &g_ui->host->Prefs();
     const auto field = o.field;
     if (!get) get = [s, field] { return s->*field; };
@@ -473,13 +477,13 @@ class Page {
     });
     show();
     sync.push_back(show);
-    Row(o.label, sub, box, L"");
+    Tip(Row(o.label, sub, box, L""), TipOf(o.field));
     Name(c, o.label, sub, name);
   }
   void Toggle(const std::wstring& label, const std::wstring& sub, const std::wstring& name, std::function<bool()> get,
-              std::function<void(bool)> set, bool enabled = true) {
+              std::function<void(bool)> set, bool enabled = true, const std::wstring& tip = L"") {
     Note(enabled ? L"on" : L"off");
-    if (dry) return Row(label, sub, nil, L"");
+    if (dry) return (void)Row(label, sub, nil, L"");
     NSSwitch* c = [[NSSwitch alloc] initWithFrame:NSZeroRect];
     c.controlSize = NSControlSizeSmall;
     [c sizeToFit];
@@ -491,7 +495,7 @@ class Page {
     Act(c, [c, set] { set(c.state == NSControlStateValueOn); });
     show();
     sync.push_back(show);
-    Row(label, sub, c, name);
+    Tip(Row(label, sub, c, name), tip);
   }
   void Toggle(const ToggleOption& o, const std::wstring& name, bool enabled = true) {
     Settings* s = &g_ui->host->Prefs();
@@ -499,7 +503,7 @@ class Page {
     Toggle(o.label, o.sub, name, [s, field] { return s->*field; }, [s, field](bool on) {
       s->*field = on;
       Changed();
-    }, enabled);
+    }, enabled, TipOf(o.field));
   }
   NSSegmentedControl* Segments(const std::vector<std::wstring>& names, CGFloat width, std::function<int()> get,
                                std::function<void(int)> set, bool enabled = true) {
@@ -557,8 +561,10 @@ class Page {
       const Effect e = list[i];
       FLTile* t = [[FLTile alloc] initWithFrame:NSMakeRect((tw + gap) * CGFloat(i), 0, tw, 68)];
       t.effect = e;
+      const std::wstring tip = withNone ? L"" : TipOf(e);
       const std::wstring what = e == Effect::None ? Tr(L"Off", L"Aus") : EffectName(e);
-      Name(t, label.empty() ? what : label + L": " + what, L"", name + L"." + Widen(EffectKey(e)));
+      Name(t, label.empty() ? what : label + L": " + what, tip, name + L"." + Widen(EffectKey(e)));
+      Tip(@[ t ], tip);
       auto show = [t, e, get, s] {
         t.state = get() == e ? NSControlStateValueOn : NSControlStateValueOff;
         if (t.laser != s->laserColor || t.pen != s->penColor) t.needsDisplay = YES;
@@ -576,11 +582,7 @@ class Page {
     return box;
   }
   void Swatches(const ColorOption& o, const std::wstring& name) {
-    static const std::pair<uint32_t, std::pair<const wchar_t*, const wchar_t*>> names[] = {
-        {0xFF2E2E, {L"Red", L"Rot"}},    {0xFF3B30, {L"Red", L"Rot"}},   {0x2EE65A, {L"Green", L"Grün"}}, {0x34C759, {L"Green", L"Grün"}},
-        {0x2E9BFF, {L"Blue", L"Blau"}},  {0x0A84FF, {L"Blue", L"Blau"}}, {0xFFD52E, {L"Yellow", L"Gelb"}}, {0xFFCC00, {L"Yellow", L"Gelb"}},
-        {0xFF2ED5, {L"Pink", L"Pink"}},  {0xFFFFFF, {L"White", L"Weiß"}}, {0x111111, {L"Black", L"Schwarz"}}};
-    if (dry) return Row(o.label, L"", nil, L"");
+    if (dry) return (void)Row(o.label, L"", nil, L"");
     Settings* s = &g_ui->host->Prefs();
     const auto field = o.field;
     const CGFloat d = 32, gap = 8;
@@ -589,13 +591,11 @@ class Page {
       const uint32_t rgb = o.colors[i];
       FLSwatch* c = [[FLSwatch alloc] initWithFrame:NSMakeRect((d + gap) * CGFloat(i) - 4, 0, d, d)];
       c.rgb = rgb;
-      std::wstring word;
-      for (const auto& n : names)
-        if (n.first == rgb) word = Tr(n.second.first, n.second.second);
+      const std::wstring word = ColorName(rgb);
       wchar_t id[16];
       swprintf(id, 16, L".%06X", unsigned(rgb));
       Name(c, o.label + (L": " + word), L"", name + id);
-      c.toolTip = Ns(word);
+      Tip(@[ c ], word);
       auto show = [c, s, field, rgb] { c.state = s->*field == rgb ? NSControlStateValueOn : NSControlStateValueOff; };
       Act(c, [s, field, rgb] {
         s->*field = rgb;
@@ -626,6 +626,14 @@ class Page {
     NSCell* cell = [v isKindOfClass:NSControl.class] ? ((NSControl*)v).cell : nil;
     v.accessibilityLabel = cell.accessibilityLabel = Ns(label);
     if (!help.empty()) v.accessibilityHelp = cell.accessibilityHelp = Ns(help);
+  }
+  // Also on what stands in them: a slider and its value.
+  static void Tip(NSArray<NSView*>* views, const std::wstring& text) {
+    if (text.empty()) return;
+    for (NSView* v in views) {
+      v.toolTip = Ns(text);
+      if (![v isKindOfClass:NSControl.class]) Tip(v.subviews, text);
+    }
   }
   void Note(const std::wstring& t) { shape += t + L"\n"; }
 
@@ -724,7 +732,7 @@ void ActionRow(Page& p, const std::wstring& label, Gesture g, bool enabled) {
   }
   p.Note(enabled ? L"on" : L"off");
   if (k->act[g] == KeyAction::Custom) p.Note(MacChordName(k->chord[g]));
-  if (p.dry) return p.Row(label, L"", nil, L"");
+  if (p.dry) return (void)p.Row(label, L"", nil, L"");
   FLPopUp* c = [[FLPopUp alloc] initWithFrame:NSMakeRect(0, 0, kPopUp, 26) pullsDown:NO];
   c.autoenablesItems = NO;
   c.menu.delegate = c;
@@ -888,7 +896,7 @@ void ButtonsPage(Page& p, bool single) {
         Changed();
       }, can);
       const CGFloat from = p.Down();
-      p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure");
+      Page::Tip(p.Row(Tr(L"Force needed", L"Nötiger Druck"), Tr(L"for a hard press", L"für festes Drücken"), c, L"pressure"), TipOf(&Settings::pressure));
       p.Sets(demo::kHard, from, c);
     }
     ActionRow(p, press, G_TAP, there);
@@ -925,7 +933,8 @@ void ButtonsPage(Page& p, bool single) {
   p.w = kLeftCol;
   p.y = top;
   if (remotes) {
-    Page::Name(remotes, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), L"", L"model");
+    Page::Name(remotes, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), ModelTip(), L"model");
+    Page::Tip(@[ remotes ], ModelTip());
     [remotes setFrameOrigin:NSMakePoint(p.x, p.y)];
     [p.view_ addSubview:remotes];
     p.y += above;
@@ -945,7 +954,8 @@ void ButtonsPage(Page& p, bool single) {
     Refresh();
   };
   r.identifier = @"remote";
-  r.accessibilityHelp = Ns(Tr(L"Click a button to set it up", L"Klick auf eine Taste, um sie einzustellen"));
+  r.accessibilityHelp = Ns(RemoteTip());
+  r.toolTip = r.accessibilityHelp;
   [r look];
   [left addSubview:r];
   p.remote = r;
@@ -982,14 +992,14 @@ void EffectsPage(Page& p, bool single) {
   if (fx == Effect::Magnifier && !u.host->Allowed(screen) && !Missed(screen)) PermissionRow(p, screen, true);
   p.End();
   NSButton* show = p.Button(Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"), [fx] { g_ui->host->TryEffect(fx); });
-  Page::Name(show, Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"),
-             Tr(L"Press again, or Esc, to end it", L"Nochmal drücken oder Esc beendet es"), L"try");
-  show.toolTip = show.accessibilityHelp;
+  Page::Name(show, Tr(L"Show on screen", L"Auf dem Bildschirm zeigen"), TryTip(), L"try");
+  show.toolTip = Ns(TryTip());
   NSButton* reset = p.Button(Tr(L"Reset", L"Zurücksetzen"), [&s, fx] {
     ResetEffect(s, fx);
     Changed();
   });
   Page::Name(reset, Tr(L"Reset", L"Zurücksetzen"), EffectName(fx), L"reseteffect");
+  reset.toolTip = Ns(ResetEffectTip());
   [show setFrameOrigin:NSMakePoint(p.x, p.y)];
   [reset setFrameOrigin:NSMakePoint(NSMaxX(show.frame) + 10, p.y)];
   [p.view_ addSubview:show];
@@ -1004,10 +1014,10 @@ void PointerPage(Page& p) {
   const bool any = h->RemoteConnected(SPOTLIGHT_1) || h->RemoteConnected(SPOTLIGHT_2);
   if (!any || h->HasPointerSpeed()) p.Slider(SpeedSlider(), h->HasPointerSpeed(), L"speed");
   Settings& s = h->Prefs();
-  p.Row(SteadyName(), SteadySub(), p.Segments(SteadyNames(), 0, [&s] { return s.steady; }, [&s](int i) {
+  Page::Tip(p.Row(SteadyName(), SteadySub(), p.Segments(SteadyNames(), 0, [&s] { return s.steady; }, [&s](int i) {
     s.steady = i;
     Changed();
-  }), L"steady");
+  }), L"steady"), TipOf(&Settings::steady));
   int i = 0;
   for (const ToggleOption& o : MovementToggles()) p.Toggle(o, L"movement." + std::to_wstring(i++));
   p.End();
@@ -1037,6 +1047,7 @@ void TalkPage(Page& p) {
   NSTextField* line = nil;
   p.Row(Tr(L"Vibrates twice as a reminder, four times at the end", L"Vibriert zweimal zur Erinnerung, viermal am Ende"), h->TimerLine(), start,
         L"timer", nil, &line);
+  if (start) Page::Tip(@[ start ], TimerTip(h->TimerRunning()));
   line.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
   auto show = [line, h] {
     NSString* now = Ns(h->TimerLine());
@@ -1113,10 +1124,10 @@ void GeneralPage(Page& p, bool single) {
 
   p.Section(Tr(L"Vibration in the remote", L"Vibration im Spotlight"));
   p.Begin();
-  p.Row(Tr(L"Vibrate", L"Vibrieren"), L"", p.Segments(VibrateNames(), 0, [&s] { return int(s.haptics); }, [&s](int i) {
+  Page::Tip(p.Row(Tr(L"Vibrate", L"Vibrieren"), L"", p.Segments(VibrateNames(), 0, [&s] { return int(s.haptics); }, [&s](int i) {
     s.haptics = HapticMode(i);
     Changed();
-  }), L"haptics");
+  }), L"haptics"), VibrateTip());
   if (!single || one) p.Slider(StrengthSlider(), true, L"strength", single ? L"" : Tr(L"Spotlight 1 only", L"Nur Spotlight 1"));
   if (!single || !one)
     p.Row(Tr(L"Strength", L"Stärke"), StepSub(single), p.Segments(StepNames(), 0, [&s] { return s.hapticStep; }, [&s](int i) {
@@ -1154,14 +1165,17 @@ void GeneralPage(Page& p, bool single) {
   if (!p.dry) {
     Page::Name(save, FileSaveTitle(), L"", L"savefile");
     Page::Name(load, FileLoadTitle(), FileSub(), L"loadfile");
+    save.toolTip = Ns(FileSaveTip());
+    load.toolTip = Ns(FileLoadTip());
   }
+  NSButton* reset = p.Button(Tr(L"Reset…", L"Zurücksetzen …"), [] {
+    [SettingsResetQuestion() beginSheetModalForWindow:g_ui->window completionHandler:^(NSModalResponse answer) {
+      SettingsResetAnswer(answer);
+    }];
+  });
+  reset.toolTip = Ns(FactoryTip());
   p.Row(Tr(L"Factory settings", L"Werkseinstellungen"),
-        Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"),
-        p.Button(Tr(L"Reset…", L"Zurücksetzen …"), [] {
-          [SettingsResetQuestion() beginSheetModalForWindow:g_ui->window completionHandler:^(NSModalResponse answer) {
-            SettingsResetAnswer(answer);
-          }];
-        }), L"reset");
+        Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"), reset, L"reset");
   p.End();
   if (!missing) Permissions(p, true);
 }

@@ -10,7 +10,7 @@ on:
     inputs:
       version:
         description: "Version, three numbers"
-        default: "1.1.0"
+        default: "1.2.0"
 
 permissions:
   contents: read
@@ -79,7 +79,7 @@ jobs:
       - name: Package for the Store
         shell: powershell
         env:
-          VERSION: ${{ inputs.version || '1.1.0' }}
+          VERSION: ${{ inputs.version || '1.2.0' }}
         run: >
           store\build.ps1 -Name FeierabendSoftware.Freelight -Publisher 'CN=73929EF0-0F14-4F63-B445-49C7BB64CE8F'
           -PublisherDisplayName 'Feierabend Software' -Version $env:VERSION

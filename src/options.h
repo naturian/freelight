@@ -235,6 +235,68 @@ inline std::vector<std::wstring> OwnScreenNames() {
   return {Tr(L"Nothing", L"Nichts"), Tr(L"Timer", L"Timer"), Tr(L"Time of day", L"Uhrzeit")};
 }
 
+// ---------------------------------------------------------------- tooltips
+// Only what is not written beside it anyway, or nothing. At most 75 characters and no full stop, as Apple advises.
+inline const wchar_t* TipOf(int Settings::*f) {
+  if (f == &Settings::spotRatio || f == &Settings::lensRatio)
+    return Tr(L"Makes the shape wider, its area stays the same", L"Macht die Form breiter, die Fläche bleibt gleich");
+  if (f == &Settings::pointerSpeed)
+    return Tr(L"Only for the remote, not for your mouse", L"Gilt nur für den Spotlight, nicht für deine Maus");
+  if (f == &Settings::steady)
+    return Tr(L"The stronger, the calmer, but the pointer follows a little later",
+              L"Je stärker, desto ruhiger, aber der Zeiger folgt etwas später");
+  if (f == &Settings::remind1 || f == &Settings::remind2)
+    return Tr(L"Vibrates this long before the end of the talk", L"Vibriert so lange vor dem Ende des Vortrags");
+  if (f == &Settings::pressure)
+    return Tr(L"The lighter, the sooner a press counts as hard", L"Je leichter, desto eher zählt ein Druck als fest");
+  return L"";
+}
+inline const wchar_t* TipOf(bool Settings::*f) {
+  return f == &Settings::clearInkOnSlide
+             ? Tr(L"When off, the drawing stays on the next slide, too", L"Ausgeschaltet bleibt die Zeichnung auch auf der nächsten Folie")
+             : L"";
+}
+// On the page of the effects. Where a button gets one, its demo says it.
+inline const wchar_t* TipOf(Effect e) {
+  switch (e) {
+    case Effect::Spotlight: return Tr(L"Highlights one area and dims the rest", L"Hebt eine Stelle hervor und dunkelt den Rest ab");
+    case Effect::Magnifier: return Tr(L"Enlarges what you point at", L"Vergrößert, worauf du zeigst");
+    case Effect::Laser: return Tr(L"Shows a dot on the screen, not the real laser", L"Zeigt einen Punkt auf dem Bildschirm, nicht den echten Laser");
+    case Effect::Draw: return Tr(L"Draws on the screen while you hold the button", L"Zeichnet auf den Bildschirm, solange du die Taste hältst");
+    default: return L"";
+  }
+}
+inline const wchar_t* VibrateTip() {
+  return Tr(L"Reminders and alarms always vibrate, even with “Never”", L"Erinnerungen und Alarme vibrieren immer, auch bei „Nie“");
+}
+inline const wchar_t* ModelTip() { return Tr(L"Chooses which remote you set up here", L"Wählt aus, welchen Spotlight du hier einstellst"); }
+inline const wchar_t* RemoteTip() { return Tr(L"Click a button to set it up", L"Klick auf eine Taste, um sie einzustellen"); }
+// esc: false where Freelight does not hear of it.
+inline const wchar_t* TryTip(bool esc = true) {
+  return esc ? Tr(L"Press again, or Esc, to end it", L"Nochmal drücken oder Esc beendet es")
+             : Tr(L"Press again to end it", L"Nochmal drücken beendet es");
+}
+inline const wchar_t* ResetEffectTip() { return Tr(L"Puts only this effect back to its defaults", L"Setzt nur diesen Effekt auf die Standardwerte"); }
+inline const wchar_t* TimerTip(bool running) {
+  return running ? L"" : Tr(L"Counts down the length of the talk from now on", L"Zählt die Länge des Vortrags ab jetzt herunter");
+}
+inline const wchar_t* FileSaveTip() { return Tr(L"Keeps a copy of your settings in a file", L"Legt eine Kopie deiner Einstellungen als Datei ab"); }
+inline const wchar_t* FileLoadTip() { return Tr(L"Takes over the settings from a saved file", L"Übernimmt die Einstellungen aus einer gesicherten Datei"); }
+inline const wchar_t* FactoryTip() { return Tr(L"Asks once more before anything is lost", L"Fragt noch einmal nach, bevor etwas verloren geht"); }
+
+inline const wchar_t* ColorName(uint32_t rgb) {
+  switch (rgb) {
+    case 0xFF2E2E: case 0xFF3B30: return Tr(L"Red", L"Rot");
+    case 0x2EE65A: case 0x34C759: return Tr(L"Green", L"Grün");
+    case 0x2E9BFF: case 0x0A84FF: return Tr(L"Blue", L"Blau");
+    case 0xFFD52E: case 0xFFCC00: return Tr(L"Yellow", L"Gelb");
+    case 0xFF2ED5: return L"Pink";
+    case 0xFFFFFF: return Tr(L"White", L"Weiß");
+    case 0x111111: return Tr(L"Black", L"Schwarz");
+    default: return L"";
+  }
+}
+
 // ---------------------------------------------------------------- buttons
 // In the order in which they are offered. "Nothing" is only a choice for a button.
 inline const std::vector<Effect>& EffectChoices(bool withNone) {
