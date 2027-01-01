@@ -76,7 +76,6 @@ class App : Remotes, public QtSession, public QtUiHost {
     SetAutostart(on);
     if (AutostartEnabled() != on) Log("app: could not change starting at login");
   }
-  void OpenLogFolder() override { QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(AppDataDir(false)))); }
   std::vector<Note> Notes() override;
   std::wstring Message() override { return Now() - noticeAt_ < 10 * 60000 ? notice_ : L""; }
   bool HasInk() override { return QtSession::HasInk(); }
@@ -379,6 +378,7 @@ int main(int argc, char** argv) {
   }
   KeepMemoryPrivate();
   const guard::Role role = guard::Split();
+  RemoveOldLog();
   LogInit();
   if (role == guard::Role::CleanUp || role == guard::Role::GiveUp) {
     Log("guard: Freelight ended in the middle of something, taking back what it left behind");

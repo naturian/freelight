@@ -87,7 +87,6 @@ class App : public UiHost, public WinPlatform {
   int StatusLevel() override { return engine_.StatusLevel(); }
   void TryEffect(Effect e) override;
   void Preview(Effect e) override { engine_.Preview(e); }
-  void OpenLogFolder() override;
   bool HasActionButton(Model m) override { return engine_.HasActionButton(m); }
   bool HasPointerSpeed() override { return engine_.HasPointerSpeed(); }
   bool HasPressure(Model m) override { return engine_.HasPressure(m); }
@@ -314,20 +313,6 @@ void App::WarnOtherApp() {
 void App::TryEffect(Effect e) {
   if (e == Effect::None) return;
   engine_.Latch(e);
-}
-
-void App::OpenLogFolder() {
-  std::wstring file = AppDataDir(false) + L"\\freelight.log";
-  // The app from the Microsoft Store has its files elsewhere than it thinks: ask where this one really is.
-  const HANDLE f = CreateFileW(file.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                               OPEN_EXISTING, 0, nullptr);
-  if (f != INVALID_HANDLE_VALUE) {
-    wchar_t real[1024];
-    const DWORD n = GetFinalPathNameByHandleW(f, real, 1024, 0);
-    CloseHandle(f);
-    if (n > 4 && n < 1024 && wcsncmp(real, L"\\\\?\\", 4) == 0 && wcsncmp(real + 4, L"UNC\\", 4) != 0) file = real + 4;
-  }
-  ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + file + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
 }
 
 void App::SetAutostartPref(bool on) {
@@ -613,6 +598,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
   if (!has(L"--quit")) AdoptLimelightSettings();
   if (has(L"--quit")) return QuitRunningInstance();
 
+  RemoveOldLog();
   LogInit();
   HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\FreelightSingleInstance");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {

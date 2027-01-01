@@ -55,7 +55,7 @@ fi
 id tester >/dev/null 2>&1 || useradd -m -s /bin/bash tester
 cp -r "$HERE/.." /home/tester/tests && chown -R tester /home/tester/tests
 as_user() { env -u LC_ALL su tester -c "cd; export D=${D:-31}; $*"; }
-yes "app.sh" 'as_user "bash tests/nested/app.sh /usr/bin" >"$log" 2>&1; grep -q "^all good" "$log" || { grep -v "^ok" "$log"; false; }'
+yes "app.sh" 'as_user "NOLOG=1 bash tests/nested/app.sh /usr/bin" >"$log" 2>&1; grep -q "^all good" "$log" || { grep -v "^ok" "$log"; false; }'
 
 if [ "$GNOME" = gnome ]; then
   echo "--- in GNOME Shell"

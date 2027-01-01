@@ -34,7 +34,7 @@ struct FakeHost : MacUiHost {
   bool allowed[3] = {true, true, true};
   double breath = -1;
   bool keys = true;
-  int escapes = 0, changes = 0, resets = 0, restarts = 0, logs = 0, quits = 0, cleared = 0, opened = -1;
+  int escapes = 0, changes = 0, resets = 0, restarts = 0, quits = 0, cleared = 0, opened = -1;
   std::wstring message, note;
   Effect tried = Effect::None, shown = Effect::None;
   Settings& Prefs() override { return s; }
@@ -77,7 +77,6 @@ struct FakeHost : MacUiHost {
   bool NeedsRestart() override { return again; }
   void Restart() override { ++restarts; }
   bool CanHidePointer() override { return pointer; }
-  void OpenLogFolder() override { ++logs; }
   std::wstring Message() override { return message; }
   bool HasInk() override { return ink; }
   void ClearInk() override { ++cleared; }
@@ -283,8 +282,7 @@ static void Buttons() {
   CHECK(Has(L"Warum nicht"));
   host.note = L"";
   Pane(PANE_HELP);
-  Use(Get("log"));
-  CHECK(host.logs == 1);
+  CHECK(!Get("log"));
   // The factory reset asks first, Return does not do it, Esc cancels.
   NSAlert* a = SettingsResetQuestion();
   CHECK(a.buttons.count == 2 && a.buttons[0].keyEquivalent.length == 0 && [a.buttons[1].keyEquivalent isEqual:@"\033"]);

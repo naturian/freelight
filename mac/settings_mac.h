@@ -46,7 +46,6 @@ struct MacUiHost {
   virtual bool NeedsRestart() = 0;                // allowed, but macOS wants a new start
   virtual void Restart() = 0;
   virtual bool CanHidePointer() = 0;              // maccursor::Works()
-  virtual void OpenLogFolder() = 0;               // in the Finder
 
   // Only for the menu.
   virtual std::wstring Message() = 0;             // the last message (title, then text) while it is of interest, or empty

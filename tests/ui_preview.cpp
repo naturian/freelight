@@ -40,7 +40,6 @@ struct FakeHost : UiHost {
   int StatusLevel() override { return connected ? 1 : 0; }
   void TryEffect(Effect e) override { tried = int(e); }
   void Preview(Effect) override {}
-  void OpenLogFolder() override {}
   bool HasActionButton(Model m) override { return connected && m == SPOTLIGHT_2; }
   bool HasPointerSpeed() override { return connected; }
   bool HasPressure(Model m) override { return connected && m == SPOTLIGHT_2; }

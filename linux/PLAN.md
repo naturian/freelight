@@ -178,7 +178,7 @@ keyboards, because then every program of the user could read passwords.
 - **Settings:** an ordinary Qt window with the pages, names, limits and texts of `src/options.h`, laid out like
   `mac/settings_mac.mm`, German and English, light and dark. It opens at the first start and when asked for, never by itself during
   a show.
-- **Start at login:** `~/.config/autostart/freelight.desktop`. **Settings file and log:** as now, `~/.config` and `~/.local/state`.
+- **Start at login:** `~/.config/autostart/freelight.desktop`. **Settings file:** as now, in `~/.config`. No log, except in builds for the tests (`-DFREELIGHT_LOG=ON`).
 - **Who else wants the remote:** Solaar, Projecteur, logiops. Say so, as for Logitech Options.
 
 ## Minimum

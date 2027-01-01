@@ -149,8 +149,8 @@ std::wstring Widen(const std::string& s);
 std::string Narrow(const std::wstring& w);
 #endif
 
-// %LOCALAPPDATA%\Freelight (logs) and %APPDATA%\Freelight (settings); on Linux
-// ~/.local/state/freelight and ~/.config/freelight, on macOS in ~/Library
+// %APPDATA%\Freelight, where the settings are, and %LOCALAPPDATA%\Freelight; on Linux
+// ~/.config/freelight and ~/.local/state/freelight, on macOS in ~/Library. Makes the folder
 std::wstring AppDataDir(bool roaming);
 
 // Interface language: German on a German Windows, English everywhere else.
@@ -159,6 +159,15 @@ bool German();
 inline const wchar_t* Tr(const wchar_t* en, const wchar_t* de) { return German() ? de : en; }
 inline const char* Tr(const char* en, const char* de) { return German() ? de : en; }
 
-// Simple thread-safe logger -> %LOCALAPPDATA%\Freelight\freelight.log
+// Freelight keeps no log. Only builds for the automatic tests write one, for the tests to look into:
+// with FREELIGHT_LOG, freelight.log in AppDataDir(false). In all others nothing is left of these calls.
+#ifdef FREELIGHT_LOG
 void LogInit();
 void Log(const char* fmt, ...);
+#else
+inline void LogInit() {}
+template <class... Args>
+inline void Log(const char*, Args...) {}
+#endif
+// Up to 1.1.0 there was a log for everybody. Deletes what is left of it.
+void RemoveOldLog();

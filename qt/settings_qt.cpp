@@ -1167,12 +1167,6 @@ void HelpPage(Page& p) {
   p.Begin();
   for (const auto& line : ButtonList(g_ui->host->Prefs().keys[g_ui->model], one, LinuxActionText, g_ui->host->EscEnds())) p.Info(line.first, line.second, 250);
   p.End();
-  p.Begin();
-  p.Row(Tr(L"A button does not react?", L"Eine Taste reagiert nicht?"),
-        Tr(L"The log says what Freelight hears of the remote. Nothing you type is in it.",
-           L"Im Protokoll steht, was Freelight vom Spotlight hört. Was du tippst, steht nicht darin."),
-        p.Button(Tr(L"Show the log", L"Protokoll zeigen"), [] { g_ui->host->OpenLogFolder(); }), L"log");
-  p.End();
   p.Section(Tr(L"About Freelight", L"Über Freelight"));
   p.Begin();
   p.Info(Tr(L"Author", L"Autor"), L"naturian", 250);

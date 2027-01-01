@@ -24,7 +24,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends g++-mingw-w64-x86-64-posix
       - name: Build
         run: |
-          bash build.sh
+          bash build.sh log
           x86_64-w64-mingw32-g++-posix -std=c++17 -O1 -municode -DUNICODE -D_UNICODE tests/test_startup_task.cpp \
             src/startup_win.cpp src/log.cpp -o build/test_startup_task.exe -static -lole32 -lshell32 -luser32 -luuid
       - uses: actions/upload-artifact@v4
@@ -32,6 +32,7 @@ jobs:
           name: exe
           path: |
             dist/Freelight.exe
+            build/Freelight-log.exe
             build/test_startup_task.exe
 
   pictures:
@@ -66,7 +67,7 @@ jobs:
 
       - name: Install, start, startup task, remove
         shell: powershell
-        run: store\test.ps1 -Exe exe\dist\Freelight.exe -TaskTest exe\build\test_startup_task.exe -Report store-test
+        run: store\test.ps1 -Exe exe\build\Freelight-log.exe -TaskTest exe\build\test_startup_task.exe -Report store-test
 
       - uses: actions/upload-artifact@v4
         if: always()

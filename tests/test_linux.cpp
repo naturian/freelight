@@ -44,7 +44,7 @@ static void TestText() {
 }
 
 #ifdef __APPLE__
-static const char kConfig[] = "/Library/Application Support/Freelight";
+static const char kConfig[] = "/Library/Application Support/Freelight", kState[] = "/Library/Logs/Freelight";
 #else
 static const char kConfig[] = "/config/freelight", kState[] = "/state/freelight";
 #endif
@@ -246,6 +246,29 @@ static void TestKernel(const std::string& exe, const char* mode) {
 
 #endif
 
+// What up to 1.1.0 wrote is gone, and its folder only if nothing else is in there.
+void TestOldLog(const std::string& home) {
+#ifndef FREELIGHT_LOG
+  printf("the log of an earlier version\n");
+  const std::string dir = home + kState, log = dir + "/freelight.log", other = dir + "/other";
+  const auto there = [](const std::string& f) { return access(f.c_str(), F_OK) == 0; };
+  RemoveOldLog();
+  CHECK(!there(dir));
+  AppDataDir(false);
+  std::ofstream(log) << "old";
+  std::ofstream(other) << "not ours";
+  CHECK(there(log));
+  RemoveOldLog();
+  CHECK(!there(log) && there(other));
+  unlink(other.c_str());
+  LogInit();
+  Log("said to nobody");
+  CHECK(!there(log));
+  RemoveOldLog();
+  CHECK(!there(dir));
+#endif
+}
+
 int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN);
   const char* place = getenv("TMPDIR");
@@ -257,6 +280,7 @@ int main(int argc, char** argv) {
   TestText();
   TestSettings(home);
   TestDescriptor();
+  TestOldLog(home);
 #ifdef __linux__
   if (argc > 1) {
     LogInit();

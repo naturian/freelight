@@ -163,17 +163,16 @@ Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 ## Wenn etwas nicht klappt
 
 - **Eine Taste reagiert nicht:** *Einstellungen → Tasten* zeigt jede Taste, die ankommt, und was sie tut. Fehlt
-  eine, steht unter *Hilfe → Protokoll zeigen*, was Freelight vom Spotlight hört.
+  eine, hört Freelight sie nicht: das Gerät wecken oder den Empfänger abziehen und neu einstecken.
 - **„Suche deinen Spotlight …“:** Eine Taste drücken, um das Gerät zu wecken. Der Empfänger muss
   stecken oder das Gerät in den Bluetooth-Einstellungen gekoppelt sein.
 - **Effekte flackern oder erscheinen doppelt:** Logi Options+, Logitech Presentation oder Limelight
   läuft noch.
 - **Der Mauszeiger ist weg:** Freelight neu starten, dann ist er wieder da.
-- **Protokoll und Einstellungen:** unter Windows `%LOCALAPPDATA%\Freelight\freelight.log` und
-  `%APPDATA%\Freelight\settings.ini` (aus dem Microsoft Store: in
-  `%LOCALAPPDATA%\Packages`, im Ordner von Freelight, unter `LocalCache`), auf dem Mac `~/Library/Logs/Freelight/freelight.log` und
-  `~/Library/Application Support/Freelight/settings.ini`, unter Linux `~/.local/state/freelight/freelight.log`
-  und `~/.config/freelight/settings.ini`.
+- **Einstellungen:** unter Windows `%APPDATA%\Freelight\settings.ini` (aus dem Microsoft Store: in
+  `%LOCALAPPDATA%\Packages`, im Ordner von Freelight, unter `LocalCache`), auf dem Mac
+  `~/Library/Application Support/Freelight/settings.ini`, unter Linux `~/.config/freelight/settings.ini`.
+  Ein Protokoll führt Freelight nicht.
 
 ## Was getestet ist
 

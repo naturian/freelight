@@ -118,7 +118,6 @@ class App : Remotes, public MacSession, public MacUiHost {
   bool NeedsRestart() override { return input_.NeedsRestart(); }
   void Restart() override;
   bool CanHidePointer() override { return maccursor::Works(); }
-  void OpenLogFolder() override;
   std::wstring Message() override { return NowMs() - noticeAt_ < 10 * 60000 ? notice_ : L""; }
   bool HasInk() override { return MacSession::HasInk(); }
   void ClearInk() override { MacSession::ClearInk(); }  // for the engine as well
@@ -397,11 +396,6 @@ void App::UpdateItem() {
 }
 
 // -------------------------------------------------------------------------- what the user asks for
-void App::OpenLogFolder() {
-  NSString* file = Text(AppDataDir(false) + L"/freelight.log");
-  [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:file] ]];
-}
-
 void App::Restart() {
   if (guard::OpenAgain(false)) [NSApp terminate:nil];
 }
@@ -467,6 +461,7 @@ void App::Restart() {
 
 int main() {
   @autoreleasepool {
+    RemoveOldLog();
     LogInit();
     // Held until the process ends, in whatever way.
     const std::string file = Narrow(AppDataDir(true)) + "/freelight.lock";
