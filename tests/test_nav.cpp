@@ -84,15 +84,15 @@ int main() {
   // breathing: phases in order, and never a jump in size
   float size = 0, jump = 0;
   int last = -1;
-  for (double at = 0; at <= 76000; at += 33) {
+  for (double at = 0; at <= Breath::kAll + 1000; at += 33) {
     const Breath b = Breath::At(at);
-    if (b.phase != last) log += "RIHOD"[last = b.phase];
+    if (b.phase != last) log += "RIMOD"[last = b.phase];
     jump = b.size - size > jump ? b.size - size : size - b.size > jump ? size - b.size : jump;
     size = b.size;
   }
-  is("breathing", "RIHOIHOIHOIHOIHOIHOD");
-  if (jump > .02f || Breath::At(74900).phase != Breath::Out || Breath::At(75000).phase != Breath::Done) {
-    printf("  FAIL  breathing is smooth and takes 75 s\n");
+  is("breathing", "RIMOIMOIMOIMOD");
+  if (jump > .02f || Breath::At(Breath::kAll - 100).phase != Breath::Out || Breath::At(Breath::kAll).phase != Breath::Done) {
+    printf("  FAIL  breathing is smooth and ends in time\n");
     ++bad;
   }
   printf("%s\n", bad ? "FAILED" : "PASSED");
