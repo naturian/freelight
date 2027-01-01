@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The breathing exercise in a window of its own: one large circle to follow.
 #pragma once
-#include "common.h"
+#include "breath_run.h"
 
 #include <functional>
 
@@ -23,7 +23,7 @@ class BreathWindow {
   static LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM w, LPARAM l);
   void Tick();
   HWND hwnd_ = nullptr;
-  double ms_ = 0, over_ = -1;  // over_: since when it has been done
+  breath::Run run_;
   int ticks_ = 0;
   bool still_ = false;
 };

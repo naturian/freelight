@@ -8,6 +8,7 @@
 #endif
 #include "../src/nav.h"
 #include "../src/talk.h"
+#include "../src/breath_run.h"
 
 int main() {
   std::string log;
@@ -94,6 +95,22 @@ int main() {
   if (jump > .02f || Breath::At(Breath::kAll - 100).phase != Breath::Out || Breath::At(Breath::kAll).phase != Breath::Done) {
     printf("  FAIL  breathing is smooth and ends in time\n");
     ++bad;
+  }
+  // the window of it: says "done" for four seconds, but closes at once if it was stopped
+  {
+    breath::Run r;
+    breath::Start begins;
+    log += begins(-1) ? "x" : "";
+    log += begins(5) ? "b" : "x";
+    log += begins(500) ? "x" : "-";
+    log += begins(3) ? "b" : "x";  // started again
+    log += r.Tick(9000, 0) ? "o" : "x";
+    log += r.Tick(-1, 33) ? "x" : "c";
+    r.Begin();
+    log += r.Tick(Breath::kAll - 20, 0) && !r.Over() ? "o" : "x";
+    log += r.Tick(-1, 33) && r.Over() && r.Tick(-1, 4000) ? "d" : "x";
+    log += r.Tick(-1, 4100) ? "x" : "c";
+    is("the window of the breathing exercise", "b-bocodc");
   }
   printf("%s\n", bad ? "FAILED" : "PASSED");
   return bad ? 1 : 0;

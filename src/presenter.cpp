@@ -35,7 +35,7 @@ constexpr uint8_t kBreathWave = 17;
 constexpr double kBreathMs = 17500;  // with some time to spare
 // The Spotlight 1 has no such waveform: its motor runs softly through the whole breath, with a
 // short break before the "little more". Its longest vibration is renewed before it ends.
-constexpr int kHumIn = 25, kHumOut = 15;
+constexpr int kHumIn = 22, kHumOut = 17;
 constexpr double kHumGap = 400, kHumEvery = 200;
 }  // namespace
 

@@ -106,10 +106,7 @@ class App : public UiHost, public WinPlatform {
   void StatusChanged() override { UpdateTray(); }
   void LiveChanged() override {
     RepaintSettingsWindow();
-    const double ms = engine_.BreathMs();
-    const bool begins = ms >= 0 && (breathSeen_ < 0 || ms < breathSeen_);
-    breathSeen_ = ms;
-    if (begins && !PresentationRunning()) breathWindow_.Open();  // never over the slides
+    if (breathBegins_(engine_.BreathMs()) && !PresentationRunning()) breathWindow_.Open();  // never over the slides
   }
   void Pressed(const demo::What& w) override { SettingsWindowPressed(w); }
   void Notify(const wchar_t* title, const wchar_t* text) override { Balloon(title, text); }
@@ -136,7 +133,7 @@ class App : public UiHost, public WinPlatform {
   Engine engine_{*this, p_[SPOTLIGHT_2], p_[SPOTLIGHT_1]};
   Settings& s_ = engine_.Prefs();
   BreathWindow breathWindow_;
-  double breathSeen_ = -1;
+  breath::Start breathBegins_;
   const wchar_t* otherApp_ = nullptr;
   bool otherAppWarned_ = false;
   Effect demo_ = Effect::None;

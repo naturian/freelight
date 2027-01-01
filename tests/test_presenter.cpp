@@ -249,9 +249,9 @@ int main(int argc, char** argv) {
     Pump(500);
     const int in = hum(0, 1100), more = hum(1, 900), out = hum(2, 1100), over = hum(3, 600);
     printf("in %d, more %d, out %d, over %d\n", in, more, out, over);
-    CHECK(in / 1000 >= 4 && in / 1000 <= 6 && in % 1000 == 82);
-    CHECK(more / 1000 >= 2 && more / 1000 <= 3 && more % 1000 == 82);
-    CHECK(out / 1000 >= 4 && out / 1000 <= 6 && out % 1000 == 59);
+    CHECK(in / 1000 >= 4 && in / 1000 <= 6 && in % 1000 == 75);
+    CHECK(more / 1000 >= 2 && more / 1000 <= 3 && more % 1000 == 75);
+    CHECK(out / 1000 >= 4 && out / 1000 <= 6 && out % 1000 == 64);
     CHECK(over == 0);
     // A press during an alarm is felt at once, not after it.
     {

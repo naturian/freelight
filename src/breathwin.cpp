@@ -7,8 +7,6 @@
 
 #include <algorithm>
 
-#include "talk.h"
-
 namespace Gdiplus {
 using std::max;
 using std::min;
@@ -17,18 +15,18 @@ using std::min;
 
 namespace {
 constexpr wchar_t kClass[] = L"FreelightBreath";
-constexpr int kW = 460, kH = 540, kClose = 48;  // in dots at 96 dpi
-constexpr double kDoneMs = 4000;
+
+Gdiplus::Color Rgb(uint32_t c) { return Gdiplus::Color(255, BYTE(c >> 16), BYTE(c >> 8), BYTE(c)); }
 }  // namespace
 
 void DrawBreath(Gdiplus::Graphics& g, int w, int h, double ms, bool still) {
   using namespace Gdiplus;
-  const float k = float(w) / kW, cx = w / 2.f, cy = 290 * k, most = 150 * k;
-  const bool done = ms >= Breath::kAll;
-  const Breath b = Breath::At(ms);
+  using namespace breath;
+  const float k = float(w) / kW;
+  const Look p = At(ms, still);
   g.SetSmoothingMode(SmoothingModeAntiAlias);
   g.SetTextRenderingHint(TextRenderingHintAntiAlias);
-  g.Clear(Color(255, 24, 24, 28));
+  g.Clear(Rgb(kBack));
 
   FontFamily semi(L"Segoe UI Semibold"), plain(L"Segoe UI");
   const FontFamily* bold = semi.GetLastStatus() == Ok ? &semi : FontFamily::GenericSansSerif();
@@ -36,49 +34,26 @@ void DrawBreath(Gdiplus::Graphics& g, int w, int h, double ms, bool still) {
   StringFormat f;
   f.SetAlignment(StringAlignmentCenter);
   f.SetLineAlignment(StringAlignmentCenter);
-  const auto text = [&](const wchar_t* t, const FontFamily* fam, float size, float y, Color c) {
-    Font font(fam, size * k, FontStyleRegular, UnitPixel);
-    SolidBrush br(c);
-    g.DrawString(t, -1, &font, RectF(20 * k, y - 30 * k, w - 40 * k, 60 * k), &f, &br);
+  const auto text = [&](const wchar_t* t, const FontFamily* fam, double size, double y, uint32_t c) {
+    Font font(fam, float(size) * k, FontStyleRegular, UnitPixel);
+    SolidBrush br(Rgb(c));
+    g.DrawString(t, -1, &font, RectF(20 * k, (float(y) - 30) * k, w - 40 * k, 60 * k), &f, &br);
   };
-  const auto disc = [&](float r, Color c) {
-    SolidBrush br(c);
-    g.FillEllipse(&br, cx - r, cy - r, 2 * r, 2 * r);
+  const auto disc = [&](double x, double y, double r, uint32_t c) {
+    SolidBrush br(Rgb(c));
+    g.FillEllipse(&br, float(x - r) * k, float(y - r) * k, float(2 * r) * k, float(2 * r) * k);
   };
-  const Color white(255, 255, 255, 255), soft(255, 176, 180, 190), dark(255, 16, 32, 48);
+  text(Title(), bold, kTitle, kTitleY, kWhite);
+  text(Line(), thin, kSmall, kLineY, kSoft);
+  disc(kMidX, kMidY, kOuter, kRing);
+  disc(kMidX, kMidY, p.middle, kMiddle);
+  disc(kMidX, kMidY, p.fill, kFill);
+  text(p.word.c_str(), bold, p.count ? kCount : kWord, kMidY, kDark);
+  if (!p.lit) text(Hint(), thin, kSmall, kHintY, kSoft);
+  for (int i = 0; p.lit && i < Breath::kRounds; ++i) disc(DotX(i), kDotsY, kDotR, i < p.lit ? kFill : kRest);
 
-  text(Tr(L"Take a breath", L"Durchatmen"), bold, 24, 52 * k, white);
-  text(Tr(L"Breathe in, a little more on top, then out slowly.", L"Einatmen, noch etwas mehr, dann lang ausatmen."),
-       thin, 14, 86 * k, soft);
-
-  // The outer rings show how far the first and the second breath go.
-  const float low = 0.5f, size = still ? (b.Filling() ? 1.f : 0.f) : b.size;
-  disc(most, Color(255, 205, 228, 255));
-  disc(most * (low + (0.95f - low) * Breath::kFirst), Color(255, 150, 198, 255));
-  disc(most * (low + (0.95f - low) * size), Color(255, 64, 156, 255));
-
-  wchar_t count[8];
-  swprintf(count, 8, L"%d", std::max(1, int((Breath::kLead - ms + 999) / 1000)));
-  if (done) {
-    text(Tr(L"Well done", L"Geschafft"), bold, 20, cy, dark);
-  } else if (b.phase == Breath::Ready) {
-    text(count, bold, 44, cy, dark);
-    text(Tr(L"Hold the remote in your hand.", L"Nimm den Spotlight in die Hand."), thin, 14, 500 * k, soft);
-  } else {
-    text(b.phase == Breath::In     ? Tr(L"Breathe in", L"Einatmen")
-         : b.phase == Breath::More ? Tr(L"A little more", L"Noch etwas")
-                                   : Tr(L"Breathe out", L"Ausatmen"),
-         bold, 20, cy, dark);
-  }
-  if (b.phase != Breath::Ready)
-    for (int i = 0; i < Breath::kRounds; ++i) {
-      const float r = 5 * k, x = cx + (i - (Breath::kRounds - 1) / 2.f) * 22 * k;
-      SolidBrush br(done || i <= b.round ? Color(255, 64, 156, 255) : Color(255, 84, 88, 98));
-      g.FillEllipse(&br, x - r, 480 * k - r, 2 * r, 2 * r);
-    }
-
-  Pen cross(soft, 1.6f * k);
-  const float x = w - kClose * k / 2, y = kClose * k / 2, a = 6 * k;
+  Pen cross(Rgb(kSoft), 1.6f * k);
+  const float x = (kW - kClose / 2.f) * k, y = kClose / 2.f * k, a = 6 * k;
   g.DrawLine(&cross, x - a, y - a, x + a, y + a);
   g.DrawLine(&cross, x - a, y + a, x + a, y - a);
 }
@@ -88,8 +63,8 @@ LRESULT CALLBACK BreathWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
   const auto onClose = [&](int x, int y) {
     RECT r;
     GetClientRect(h, &r);
-    const int c = MulDiv(kClose, r.right, kW);
-    return x >= r.right - c && y < c;
+    const double k = std::max(1L, r.right) / double(breath::kW);
+    return breath::OnCross(x / k, y / k);
   };
   switch (msg) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -106,7 +81,7 @@ LRESULT CALLBACK BreathWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
       return 0;
     case WM_CLOSE:
       if (!self) break;
-      if (self->over_ < 0 && self->stop) self->stop();
+      if (!self->run_.Over() && self->stop) self->stop();
       self->Close();
       return 0;
     case WM_TIMER:
@@ -121,7 +96,7 @@ LRESULT CALLBACK BreathWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         Gdiplus::Bitmap page(r.right, r.bottom, PixelFormat32bppPARGB);
         {
           Gdiplus::Graphics g(&page);
-          DrawBreath(g, r.right, r.bottom, self->ms_, self->still_);
+          DrawBreath(g, r.right, r.bottom, self->run_.Ms(), self->still_);
         }
         Gdiplus::Graphics(dc).DrawImage(&page, 0, 0, r.right, r.bottom);
       }
@@ -134,17 +109,7 @@ LRESULT CALLBACK BreathWindow::Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 
 void BreathWindow::Tick() {
   if (++ticks_ % 15 == 0 && mayShow && !mayShow()) return Close();
-  const double now = time ? time() : -1;
-  if (now >= 0) {
-    if (over_ >= 0) over_ = -1;  // started again
-    ms_ = now;
-  } else if (over_ < 0) {
-    if (ms_ < Breath::kAll - 300) return Close();  // stopped before the end
-    over_ = NowMs();
-    ms_ = Breath::kAll;
-  } else if (NowMs() - over_ > kDoneMs) {
-    return Close();
-  }
+  if (!run_.Tick(time ? time() : -1, NowMs())) return Close();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -167,7 +132,7 @@ void BreathWindow::Open() {
   MONITORINFO mi{sizeof mi};
   if (!GetMonitorInfoW(mon, &mi)) return;
   const RECT& a = mi.rcWork;
-  const int h = std::min(MulDiv(kH, int(dx), 96), int(a.bottom - a.top)), w = MulDiv(h, kW, kH);
+  const int h = std::min(MulDiv(breath::kH, int(dx), 96), int(a.bottom - a.top)), w = MulDiv(h, breath::kW, breath::kH);
   hwnd_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClass,
                           Tr(L"Breathing exercise", L"Durchatmen"), WS_POPUP, (a.left + a.right - w) / 2,
                           (a.top + a.bottom - h) / 2, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -178,8 +143,7 @@ void BreathWindow::Open() {
   BOOL moves = TRUE;
   SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
   still_ = !moves;
-  ms_ = 0;
-  over_ = -1;
+  run_.Begin();
   ticks_ = 0;
   SetTimer(hwnd_, 1, 33, nullptr);
   ShowWindow(hwnd_, SW_SHOWNOACTIVATE);

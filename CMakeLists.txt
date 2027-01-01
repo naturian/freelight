@@ -53,7 +53,7 @@ if(APPLE)
   target_link_libraries(Freelight freelight_mac)
   add_custom_command(TARGET Freelight POST_BUILD COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:Freelight> VERBATIM)
   # None of them puts a window on the screen, sends anything or needs a permission.
-  foreach(t mac mac_overlay mac_wiring mac_clock mac_settings)
+  foreach(t mac mac_overlay mac_wiring mac_clock mac_breath mac_settings)
     add_executable(test_${t} tests/test_${t}.mm)
     target_link_libraries(test_${t} freelight_mac)
     add_test(NAME ${t} COMMAND test_${t})
