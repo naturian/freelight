@@ -250,6 +250,7 @@ export class Effects {
   // Everything off the screen, at once.
   clear() {
     this._effect = 'none';
+    this._area = {is: 'none'};
     this._keep = -1;
     this._hide = false;
     each(() => this._pointer(), () => this._reset());
@@ -301,8 +302,9 @@ export class Effects {
 
   // Other screens: everything begins anew, with the next look.
   forgetScreens() {
-    const {_effect: effect, _hide: hide} = this;
+    const {_effect: effect, _hide: hide, _area: area} = this;
     this.clear();
+    this._area = area;
     this._effect = effect;
     this._hide = hide;
     this._pointer();

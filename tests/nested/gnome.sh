@@ -285,8 +285,9 @@ is "... and gone after 5 seconds" left "$NOTHING"
 "$B/freelight" --quit; gone "$(pid app)"
 yes "... and all of it was given back" none_left
 bg app "$B/freelight" --background --demo=magnifier
-wait_ 1500; kill -KILL "$(pgrep -P "$(pid app)")"; wait_ 500
+wait_ 1500; js "ours()._effects.setArea('stay')" >/dev/null; kill -KILL "$(pgrep -P "$(pid app)")"; wait_ 500
 is "killed in the middle: nothing is left" left "$NOTHING"
+is "... and the next one draws its own area" 'js "return ours()._effects._area.is"' none
 yes "... and all of it was given back" none_left
 gone "$(pid app)"
 grep -A6 'CRITICAL.*Extension\|JS ERROR' "$N/log/gnome.log" | grep -v 'a test' >"$N/log/errors.log"
