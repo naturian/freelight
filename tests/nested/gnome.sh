@@ -101,7 +101,7 @@ say hold 5000
 soon "held: the effect, in the middle of the slides" 'light; js "return tracker.get_pointer()[0].x"' $'spotlight 0.0 1.0\n288?'
 is "... the pointer is hidden, Esc still belongs to the show" left '{"seen":true,"hidden":true,"esc":false}'
 wait_ 5500
-is "let go: all of it is gone" left "$NOTHING"
+soon "let go: all of it is gone" left "$NOTHING"
 
 echo "--- Esc and clicks"
 say latch laser >/dev/null; wait_ 400
@@ -119,7 +119,8 @@ yes "... the show has not got that either" '! grep -q "1000000" "$N/log/slides.l
 js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 200
 yes "the second one goes to the show" '[ "$(grep -c "^key 1000000" "$N/log/slides.log")" = 1 ]'
 say latch laser >/dev/null; wait_ 300
-is "Esc from us: given back first" 'say end; js "return !!ours()._esc"' $'*key 27*false'
+n=$(wc -l <"$N/log/drive.log"); say end >/dev/null  # the key follows when GNOME has answered, maybe after "done"
+soon "Esc from us: given back first" 'tail -n +$((n + 1)) "$N/log/drive.log"; js "return !!ours()._esc"' $'*key 27*false'
 js 'await key(Clutter.KEY_Escape)' >/dev/null; wait_ 100
 yes "... so the show gets that one" '[ "$(grep -c "^key 1000000" "$N/log/slides.log")" = 2 ]'
 say latch laser >/dev/null; wait_ 1900
@@ -180,7 +181,9 @@ js "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get
 is "but not on a window that lies on it" 'js "return !!ours()._effects._copy"' false
 kill "$(pid note)"
 soon "... until it is gone" 'js "return !!ours()._effects._copy"' true
-say wipe; wait_ 600; shot p-after false >/dev/null
+say wipe  # fades out, which takes longer than it should where a frame takes longer than 50 ms
+soon "the drawing has faded out" 'js "return ours()._effects._hasInk"' false
+wait_ 100; shot p-after false >/dev/null
 yes "wiped" '[ "$(small p-after 350 230)" = "#f0f0f0" ] && [ "$(big p-after 350 230)" = "#f0f0f0" ]'
 is "nothing is left" left "$NOTHING"
 kill "$(pid show)" "$(pid desk)"; sleep 0.5

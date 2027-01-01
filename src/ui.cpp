@@ -1859,7 +1859,7 @@ bool FromRemote(WPARAM key) {
          ((h->RemoteButtons(SPOTLIGHT_1) | h->RemoteButtons(SPOTLIGHT_2)) & (BTN_BACK | BTN_NEXT)) != 0;
 }
 
-// Held on, these do nothing more: Esc would close the menu and then the window.
+// Held on, these do nothing more: Return would choose in a menu that it has just opened.
 bool HeldOn(WPARAM key, LPARAM lp) {
   return (lp & (1 << 30)) && (key == VK_RETURN || key == VK_SPACE || key == VK_ESCAPE || key == VK_TAB);
 }
@@ -2187,7 +2187,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       }
       const bool shift = GetKeyState(VK_SHIFT) < 0, ctrl = GetKeyState(VK_CONTROL) < 0;
       switch (wp) {
-        case VK_ESCAPE: DestroyWindow(hwnd); return 0;
+        case VK_ESCAPE: return 0;  // ends an effect, see Engine::OnKey; the window stays
         case VK_TAB:
           if (ctrl) ShowPane(u->pane + (shift ? -1 : 1));
           else MoveFocus(shift ? -1 : 1);

@@ -32,7 +32,9 @@ yes "Ctrl+Tab: the next page, and it is remembered" 'ini Pane=1 || ini SettingsT
 key ctrl+Tab ctrl+Tab ctrl+Tab
 sleep 0.5; shot settings-app-general
 key Escape
-yes "Esc closes it, and the app goes on" '[ -z "$(window)" ] && kill -0 "$(pid app)"'
+yes "Esc leaves it open" '[ -n "$(window)" ]'
+key ctrl+w
+yes "Ctrl+W closes it, and the app goes on" '[ -z "$(window)" ] && kill -0 "$(pid app)"'
 "$F/freelight"; sleep 0.6
 yes "started again it is there again" '[ -n "$(window)" ]'
 p=$(pid app); key ctrl+q

@@ -331,8 +331,9 @@ static void TestInput(FakeHost& host) {
       key(i & 1 ? VK_LEFT : VK_RIGHT);
     }
   }
+  key(VK_ESCAPE);  // only ends an effect
   CHECK(IsWindow(h));
-  key(VK_ESCAPE);
+  SendMessageW(h, WM_CLOSE, 0, 0);
   CHECK(!IsWindow(h));
 }
 

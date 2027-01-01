@@ -7,7 +7,7 @@
   <summary>Spotlight, magnifier, laser dot and pen for the Logitech Spotlight</summary>
   <summary xml:lang="de">Lichtkreis, Lupe, Laserpunkt und Stift für den Logitech Spotlight</summary>
   <developer id="io.github.naturian">
-    <name>naturian</name>
+    <name>Feierabend Software</name>
   </developer>
   <description>
     <p>Freelight is a small companion for the presenter remotes Logitech Spotlight and Spotlight 2. It talks to the remote directly and never goes online.</p>

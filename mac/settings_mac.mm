@@ -1396,11 +1396,10 @@ void MakeWindow(MacUiHost* host) {
   }
   return [super performKeyEquivalent:e];
 }
-// Esc. As on Windows it also ends an effect that was switched on here. The app only hears that by itself once it may
-// watch the keyboard.
+// Esc ends an effect that was switched on here; the window stays. The app only hears that by itself once it may watch the
+// keyboard.
 - (void)cancelOperation:(id)sender {
   if (g_ui) g_ui->host->Escape();
-  [self performClose:nil];
 }
 - (void)keyDown:(NSEvent*)e {
   if (e.keyCode == 0x35) return [self cancelOperation:nil];
