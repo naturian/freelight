@@ -4,6 +4,7 @@
 //   test_linux [path of virtual_remote]
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -160,6 +161,12 @@ static void TestNoRoom(const std::string& home) {
   CHECK(!written);
   Settings r;
   CHECK(r.Import(file) && r.talkMinutes == 47);
+  const std::string fresh = home + "/there.ini.new";  // the same where it is saved
+  CHECK(access(fresh.c_str(), F_OK) != 0 && mkdir(fresh.c_str(), 0700) == 0);
+  CHECK(!Settings().Export(file) && r.Import(file) && r.talkMinutes == 47);
+  rmdir(fresh.c_str());
+  CHECK(symlink((home + "/there.ini").c_str(), (home + "/link.ini").c_str()) == 0);
+  CHECK(Settings().Export(Widen(home + "/link.ini")) && r.Import(file) && r.talkMinutes == Settings().talkMinutes);
 }
 
 static void TestDescriptor() {
@@ -332,8 +339,8 @@ int main(int argc, char** argv) {
   setenv("XDG_STATE_HOME", (home + "/state").c_str(), 1);
   TestText();
   TestSettings(home);
-  TestSquarelight(home);
   TestNoRoom(home);
+  TestSquarelight(home);
   TestDescriptor();
   TestOldLog(home);
 #ifdef __linux__

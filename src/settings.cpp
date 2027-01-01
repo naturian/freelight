@@ -426,6 +426,23 @@ static bool WriteAll(const std::wstring& file, const std::string& all) {
   const bool ok = fwrite(all.data(), 1, all.size(), f) == all.size();
   return fclose(f) == 0 && ok;
 }
+// By way of a file beside it: if that does not work out, the one that was there stays.
+static bool ReplaceBy(std::wstring file, const std::string& all) {
+#ifndef _WIN32
+  if (char* real = realpath(Narrow(file).c_str(), nullptr)) {  // a link stays one
+    file = Widen(real);
+    free(real);
+  }
+#endif
+  const std::wstring fresh = file + L".new";
+#ifdef _WIN32
+  const bool ok = WriteAll(fresh, all) && MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+  const bool ok = WriteAll(fresh, all) && rename(Narrow(fresh).c_str(), Narrow(file).c_str()) == 0;
+#endif
+  if (!ok) DropFile(fresh);
+  return ok;
+}
 // The functions for .ini files read and write the file once per key: they get one of our own, not one on a stick or in a cloud.
 static std::wstring CopyPath() { return Settings::Path() + L".copy"; }
 
@@ -438,7 +455,7 @@ bool Settings::Export(const std::wstring& file) const {
   g_allWritten = true;
   s.SaveTo(copy);
   std::string all;
-  const bool ok = g_allWritten && ReadAll(copy, &all) && !all.empty() && WriteAll(file, all);
+  const bool ok = g_allWritten && ReadAll(copy, &all) && !all.empty() && ReplaceBy(file, all);
   DropFile(copy);
   return ok;
 }
