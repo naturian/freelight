@@ -33,6 +33,10 @@ void Presenter::Configure(const Config& c) {
 namespace {
 constexpr uint8_t kBreathWave = 17;
 constexpr double kBreathMs = 17500;  // with some time to spare
+// The Spotlight 1 has no such waveform: its motor runs softly through the whole breath, with a
+// short break before the "little more". Its longest vibration is renewed before it ends.
+constexpr int kHumIn = 25, kHumOut = 15;
+constexpr double kHumGap = 400, kHumEvery = 200;
 }  // namespace
 
 void Presenter::PlayHaptic(uint8_t waveform) {
@@ -58,12 +62,22 @@ void Presenter::StopAlarm() {
     std::lock_guard<std::mutex> lk(m_);
     alarm_ = 0;
     breath_ = false;
+    hum_ = 0;
     breathStop_ = breathUntil_ > NowMs();
   }
   cv_.notify_all();
 }
 
 void Presenter::PlayBreath(int step) {
+  if (!idxHaptic_.load() && idxVibrate_.load()) {
+    {
+      std::lock_guard<std::mutex> lk(m_);
+      hum_ = step > 2 ? 0 : step == 2 ? kHumOut : kHumIn;
+      humAt_ = NowMs() + (step == 1 ? kHumGap : 0);
+      humUntil_ = NowMs() + 12000;  // longer than any step, should nobody end it
+    }
+    return cv_.notify_all();
+  }
   if (!hasBreath_.load()) return RemoteLink::PlayBreath(step);
   if (step) return;  // one waveform guides through the whole breath
   {
@@ -126,6 +140,18 @@ void Presenter::StepBreath() {
   breath_ = false;
   if (ok) breathUntil_ = alarmAt_ = NowMs() + kBreathMs;
   Log("presenter: breath %s", ok ? "started" : "not delivered");
+}
+
+void Presenter::StepHum() {
+  int level;
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    if (NowMs() > humUntil_) hum_ = 0;
+    level = cfg_.hapticEnabled ? hum_ : 0;
+    humAt_ = NowMs() + kHumEvery;
+  }
+  if (!level) return;
+  dev_->Call(idxVibrate_.load(), 1, {10, 0xE8, uint8_t(25 + level * 230 / 100)}, kReceiverTimeoutMs);
 }
 
 // Function 6 with 0xFF is what Logi Options+ sends when its exercise is left.
@@ -336,13 +362,14 @@ void Presenter::Run() {
     bool doRescan = false, doReconfigure = false, gone = false, pauseReq = false,
          resumeReq = false, cfgDirty = false, doCheck = false;
     std::vector<uint8_t> haptics;
-    bool alarm = false, breath = false, breathStop = false;
+    bool alarm = false, breath = false, breathStop = false, hum = false;
     {
       std::unique_lock<std::mutex> lk(m_);
-      const double wait = (alarm_ > 0 || alarmLoud_) && dev_ ? Clamp(alarmAt_ - NowMs(), 1., 1000.) : 1000;
+      const double wait = (alarm_ > 0 || alarmLoud_) && dev_ ? Clamp(alarmAt_ - NowMs(), 1., 1000.)
+                          : hum_ && dev_ ? Clamp(humAt_ - NowMs(), 1., 1000.) : 1000;
       cv_.wait_for(lk, std::chrono::milliseconds(int(wait)), [this] {
         return quit_ || rescan_ || reconfigure_ || gone_ || pauseReq_ || resumeReq_ ||
-               !hapticQueue_.empty() || (breathStop_ && dev_) || (breath_ && dev_ && NowMs() >= breathUntil_) || ((alarm_ > 0 || alarmLoud_) && dev_ && NowMs() >= alarmAt_) || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
+               !hapticQueue_.empty() || (breathStop_ && dev_) || (hum_ && dev_ && NowMs() >= humAt_) || (breath_ && dev_ && NowMs() >= breathUntil_) || ((alarm_ > 0 || alarmLoud_) && dev_ && NowMs() >= alarmAt_) || (cfgDirty_ && dev_) || checkReq_;  // no device: nothing to apply to
       });
       if (quit_) break;
       doRescan = rescan_;
@@ -358,7 +385,8 @@ void Presenter::Run() {
       breathStop = breathStop_;
       breathStop_ = false;
       breath = breath_ && NowMs() >= breathUntil_;
-      if (!dev_) alarm_ = 0, breath_ = false;
+      hum = hum_ && NowMs() >= humAt_;
+      if (!dev_) alarm_ = hum_ = 0, breath_ = false;
     }
 
     if (pauseReq) {
@@ -416,6 +444,7 @@ void Presenter::Run() {
     for (uint8_t wf : haptics) Pulse(wf, false, false);
     if (breathStop) StopBreath();
     if (breath) StepBreath();
+    if (hum) StepHum();
     if (alarm) StepAlarm();
     else if (alarmLoud_ && NowMs() >= alarmAt_) SetHapticLevel(false);  // the last pulse is over
     if (retryAt_ && NowMs() >= retryAt_) {
@@ -591,6 +620,7 @@ void Presenter::Disconnect() {
   {
     std::lock_guard<std::mutex> lk(m_);
     breath_ = breathStop_ = false;
+    hum_ = 0;
     breathUntil_ = alarmAt_ = 0;
   }
   pressureApplied_ = -1;

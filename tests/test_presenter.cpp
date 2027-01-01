@@ -231,6 +231,28 @@ int main(int argc, char** argv) {
     Pump(600);
     s.StopAlarm();
     CHECK(alarm(1, 1000) == 1);
+    // Breathing: on and on, softer on the way out, until it is over.
+    auto hum = [&](int step, double ms) {
+      size_t at;
+      {
+        std::lock_guard<std::mutex> lk(mock::m);
+        at = mock::fromHost.size();
+      }
+      s.PlayBreath(step);
+      Pump(ms);
+      int count = 0, level = 0;
+      std::lock_guard<std::mutex> lk(mock::m);
+      for (; at < mock::fromHost.size(); ++at)
+        if (const auto& q = mock::fromHost[at]; q[2] == 9 && (q[3] >> 4) == 1) ++count, level = q[6];
+      return count * 1000 + level;
+    };
+    Pump(500);
+    const int in = hum(0, 1100), more = hum(1, 900), out = hum(2, 1100), over = hum(3, 600);
+    printf("in %d, more %d, out %d, over %d\n", in, more, out, over);
+    CHECK(in / 1000 >= 4 && in / 1000 <= 6 && in % 1000 == 82);
+    CHECK(more / 1000 >= 2 && more / 1000 <= 3 && more % 1000 == 82);
+    CHECK(out / 1000 >= 4 && out / 1000 <= 6 && out % 1000 == 59);
+    CHECK(over == 0);
     // A press during an alarm is felt at once, not after it.
     {
       std::lock_guard<std::mutex> lk(mock::m);
