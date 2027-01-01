@@ -135,10 +135,16 @@ void Presenter::StepAlarm() {
 // remote tells when it is over (function 1), and only then the next one is sent.
 void Presenter::StepBreath() {
   if (!alarmLoud_) SetHapticLevel(true);
+  {
+    std::lock_guard<std::mutex> lk(m_);
+    if (!breath_) return;  // stopped meanwhile
+    breath_ = false;
+    breathUntil_ = NowMs() + kBreathMs;  // from now on StopAlarm has something to stop, answered or not
+  }
   const bool ok = Pulse(kBreathWave, true, true);
   std::lock_guard<std::mutex> lk(m_);
-  breath_ = false;
-  if (ok) breathUntil_ = alarmAt_ = NowMs() + kBreathMs;
+  if (ok) alarmAt_ = NowMs() + kBreathMs;
+  else breathUntil_ = 0;
   Log("presenter: breath %s", ok ? "started" : "not delivered");
 }
 

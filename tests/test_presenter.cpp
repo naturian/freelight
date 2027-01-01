@@ -153,6 +153,13 @@ int main(int argc, char** argv) {
     CHECK(sent(6, 0xFF, 1500) == 1);
     s.PlayAlarm(1);
     CHECK(sent(4, 14, 1800) == 1);
+    // Stopped while the remote has not even answered yet.
+    Pump(1500);
+    s.PlayBreath(0);
+    int asked = 0;
+    for (int i = 0; i < 300 && !asked; ++i) asked = sent(4, 17, 10);
+    s.StopAlarm();
+    CHECK(asked == 1 && sent(6, 0xFF, 2500) == 1);
     CHECK(s.Battery() == 83);
     CHECK(Rep(0x01A8) == 1);
     CHECK(mock::ForceValue() == 200);
