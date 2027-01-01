@@ -52,7 +52,8 @@ Siehe [Danksagung](#danksagung).
 - **Zeiger**: Geschwindigkeit, bei jeder Folie zurück in die Mitte, oder ein Effekt, der nach dem
   Loslassen stehen bleibt.
 - **Durchatmen**: 75 ruhige Sekunden vor dem Vortrag, geführt durch Vibration.
-- **Vibrationsstärke** (Spotlight 1) und **nötiger Druck** (Spotlight 2) sind einstellbar.
+- **Vibrationsstärke** (beim Spotlight 2 in drei Stufen) und **nötiger Druck** (Spotlight 2) sind
+  einstellbar.
 - **Echter Laser** des Spotlight 2: Action-Taste halten. Das macht das Gerät selbst.
 - Funktioniert mit den USB-Empfängern, auch mit einem gemeinsam genutzten Logi-Bolt-Empfänger, und
   über Bluetooth.

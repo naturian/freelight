@@ -164,6 +164,14 @@ inline std::vector<std::wstring> PressureNames() {
 inline std::vector<std::wstring> VibrateNames() {
   return {Tr(L"Never", L"Nie"), Tr(L"On hard press", L"Bei festem Druck"), Tr(L"On every press", L"Bei jedem Druck")};
 }
+// The Spotlight 2's strength. Reminders and alarms always get all it has, see Presenter::StepAlarm.
+inline std::vector<std::wstring> StepNames() {
+  return {Tr(L"Low", L"Niedrig"), Tr(L"Medium", L"Mittel"), Tr(L"High", L"Hoch")};
+}
+inline const wchar_t* StepSub(bool single) {
+  return single ? Tr(L"Reminders are always strong", L"Erinnerungen sind immer stark")
+                : Tr(L"Spotlight 2, reminders always strong", L"Spotlight 2, Erinnerungen immer stark");
+}
 inline std::vector<std::wstring> OwnScreenNames() {
   return {Tr(L"Nothing", L"Nichts"), Tr(L"Timer", L"Timer"), Tr(L"Time of day", L"Uhrzeit")};
 }

@@ -82,6 +82,8 @@ class Engine {
   double BreathMs() { return breathStart_ < 0 ? -1 : NowMs() - breathStart_; }
 
  private:
+  // What the steps of the Spotlight 2 are for the remote, 1 to 100.
+  static constexpr int kStepLevel[] = {30, 60, 100};
   // Haptic waveforms of feature 0x19B0.
   static constexpr uint8_t kWaveSharp = 0x00;
   static constexpr uint8_t kWaveSubtle = 0x04;
@@ -184,7 +186,7 @@ class Engine {
   void OnBreathTick();
   void StopBreath();
   void OnSlideButton(bool next);
-  void Buzz(int pulses, uint8_t wave = kWaveSharp, Remote* only = nullptr);
+  void Buzz(int pulses, uint8_t wave = kWaveSharp, Remote* only = nullptr, bool asSet = false);
   void OnRemoteMotion(Remote& r);
   Remote* Heard(Source from, bool pointer);
   bool Sure(const Remote* r, Source from) const;
@@ -208,7 +210,7 @@ class Engine {
   int alarmSet_ = -1, lastClock_ = 0;  // the alarm as last seen, and the minute of the last look
   Effect frozen_ = Effect::None;       // stays on the screen after letting go
   double buzzUntil_ = -1;     // vibration stays on in the remote for the pulses
-  int feltStrength_ = -1;     // vibration strength the remote last demonstrated
+  int feltStrength_ = -1, feltStep_ = -1;  // vibration strengths the remotes last demonstrated
   double screenChanged_ = -1e9;  // when a key or click last changed what is on the screen
   int keyLogs_ = 0;
   bool oneFromMotion_ = false;  // Spotlight 1: see the hold as pointer motion (until restart)

@@ -300,7 +300,7 @@ static void Rows() {
   host = FakeHost();
   host.there[1] = false;  // only the Spotlight 2
   Pane(PANE_GENERAL);
-  CHECK(!Get("strength"));
+  CHECK(!Get("strength") && Get("step"));
   Pane(PANE_BUTTONS);
   Use(Get("key"), 0);
   CHECK(!Get("model") && Get("light.spotlight") && Get("second.laser") && Get("pressure"));
@@ -315,7 +315,7 @@ static void Rows() {
   CHECK(!Get("model") && !Get("second.laser") && !Get("pressure") && ((NSSegmentedControl*)Get("key")).segmentCount == 2);
   CHECK(((NSButton*)Get("light.spotlight")).state && Has(L"Wechselt, was Halten zeigt"));
   Pane(PANE_GENERAL);
-  CHECK(Get("strength") && !Has(L"Nur Spotlight 1"));
+  CHECK(Get("strength") && !Get("step") && !Has(L"Nur Spotlight 1"));
   Pane(PANE_POINTER);
   CHECK(!Get("speed") && Get("steady"));  // no way to set it
   host.there[1] = false;  // none

@@ -85,7 +85,8 @@ struct Settings {
   bool batteryAlarm = true;    // vibrate when the battery runs low
   bool clearInkOnSlide = true;
   HapticMode haptics = HapticMode::HardPress;
-  int hapticStrength = 60;  // 0..100
+  int hapticStrength = 60;  // Spotlight 1: 0..100
+  int hapticStep = 2;       // Spotlight 2: 0 low, 1 medium, 2 high
 
   // Talk timer: starts with the first Next in a presentation, vibrates before the end and at it.
   bool timerOn = false;

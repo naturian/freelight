@@ -241,6 +241,7 @@ void Settings::Load() {
   clearInkOnSlide = GetInt(L"Behaviour", L"ClearDrawingOnSlideChange", d.clearInkOnSlide, p) != 0;
   haptics = HapticMode(GetInt(L"Behaviour", L"Vibration", int(d.haptics), p));
   hapticStrength = GetInt(L"Behaviour", L"VibrationStrength", d.hapticStrength, p);
+  hapticStep = GetInt(L"Behaviour", L"VibrationStep", d.hapticStep, p);
   paused = GetInt(L"Behaviour", L"Paused", 0, p) != 0;
   welcomed = GetInt(L"Behaviour", L"Welcomed", 0, p) != 0;
   pane = GetInt(L"Behaviour", L"SettingsTab", -1, p);
@@ -284,6 +285,7 @@ void Settings::Sanitize() {
   penWidth = Clamp(penWidth, 2, 24);
   if (int(haptics) < 0 || int(haptics) > 2) haptics = HapticMode::HardPress;
   hapticStrength = Clamp(hapticStrength, 0, 100);
+  hapticStep = Clamp(hapticStep, 0, 2);
   talkMinutes = Clamp(talkMinutes, 1, 120);
   remind1 = Clamp(remind1, 0, 30);
   remind2 = Clamp(remind2, 0, 30);
@@ -333,6 +335,7 @@ void Settings::Save() const {
   PutInt(L"Behaviour", L"ClearDrawingOnSlideChange", clearInkOnSlide, p);
   PutInt(L"Behaviour", L"Vibration", int(haptics), p);
   PutInt(L"Behaviour", L"VibrationStrength", hapticStrength, p);
+  PutInt(L"Behaviour", L"VibrationStep", hapticStep, p);
   PutInt(L"Behaviour", L"Paused", paused, p);
   PutInt(L"Behaviour", L"Welcomed", welcomed, p);
   PutInt(L"Behaviour", L"SettingsTab", pane, p);

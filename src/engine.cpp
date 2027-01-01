@@ -29,6 +29,7 @@ Engine::Engine(Platform& os, RemoteLink& spotlight2, RemoteLink& spotlight1)
 
 void Engine::Start() {
   feltStrength_ = s_.hapticStrength;
+  feltStep_ = s_.hapticStep;
   talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
   for (Remote& r : r_) {
     r.presses.fire = [this, &r](PressLogic::Button b, bool twice) {
@@ -122,7 +123,7 @@ RemoteLink::Config Engine::PresenterConfig(Model m) const {
   // "Never" is about presses: the timer and the breathing exercise need the vibration.
   c.hapticEnabled = s_.haptics != HapticMode::Off || s_.timerOn || talk_.Running() || breathStart_ >= 0 ||
                     NowMs() < buzzUntil_;
-  c.hapticLevel = m == SPOTLIGHT_2 ? 100 : s_.hapticStrength;  // that one is weak enough as it is
+  c.hapticLevel = m == SPOTLIGHT_2 ? kStepLevel[Clamp(s_.hapticStep, 0, 2)] : s_.hapticStrength;
   c.pointerSpeed = s_.pointerSpeed;
   c.pressure = s_.pressure;
   c.lightFromMotion = s_.lightFromMotion;
@@ -157,7 +158,7 @@ void Engine::ApplySettings() {
   }
   talk_.Set(s_.talkMinutes, s_.remind1, s_.remind2, NowMs());
   if (!s_.timerOn) talk_.Forget();
-  if (s_.hapticStrength != feltStrength_) os_.StartTimer(TIMER_FEEL, 400);  // let it be felt
+  if (s_.hapticStrength != feltStrength_ || s_.hapticStep != feltStep_) os_.StartTimer(TIMER_FEEL, 400);  // let it be felt
   for (Remote& r : r_) r.p.Configure(PresenterConfig(r.model));
   UpdateEffect();
   os_.StatusChanged();
@@ -708,7 +709,7 @@ void Engine::UpdateTimerWindow() {
 }
 
 // Vibrates in every connected remote, whichever is in the hand, or only in one.
-void Engine::Buzz(int pulses, uint8_t wave, Remote* only) {
+void Engine::Buzz(int pulses, uint8_t wave, Remote* only, bool asSet) {
   if (s_.haptics == HapticMode::Off) {
     const int ms = pulses * 1000 + 4000;  // resting remotes take a moment
     buzzUntil_ = NowMs() + ms;
@@ -717,7 +718,7 @@ void Engine::Buzz(int pulses, uint8_t wave, Remote* only) {
   }
   for (Remote& r : r_) {
     if (!r.p.Connected() || (only && only != &r)) continue;
-    if (wave == kWaveSubtle) r.p.PlayHaptic(wave);
+    if (asSet || wave == kWaveSubtle) r.p.PlayHaptic(wave);
     else r.p.PlayAlarm(pulses, pulses >= 4);  // four pulses: time is up
   }
 }
@@ -1006,8 +1007,12 @@ void Engine::OnTimer(TimerId id) {
       break;
     case TIMER_FEEL:
       os_.StopTimer(TIMER_FEEL);
+      if (breathStart_ < 0) {
+        if (s_.hapticStrength != feltStrength_) Buzz(1, kWaveSharp, &r_[SPOTLIGHT_1]);
+        if (s_.hapticStep != feltStep_) Buzz(1, kWaveSharp, &r_[SPOTLIGHT_2], true);
+      }
       feltStrength_ = s_.hapticStrength;
-      if (breathStart_ < 0) Buzz(1, kWaveSharp, &r_[SPOTLIGHT_1]);
+      feltStep_ = s_.hapticStep;
       break;
     case TIMER_NAV_LIT:
       os_.StopTimer(TIMER_NAV_LIT);

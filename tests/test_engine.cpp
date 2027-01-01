@@ -1359,8 +1359,19 @@ void SettingsSaved() {
   d.Changed();
   d.Wait(1000);
   d.Is("a new strength is felt, only in the remote that has it", "v", "one:pulses1");
-  d.Yes("... the Spotlight 2 is always at its strongest",
+  d.Yes("... the Spotlight 2 has its own, at first the strongest",
         d.one.cfg.hapticLevel == 90 && d.two.cfg.hapticLevel == 100);
+  d.s.hapticStep = 0;
+  d.Changed();
+  d.Wait(1000);
+  d.Is("its steps are felt there, as a click of a hard press", "v", "two:tick0");
+  const int low = d.two.cfg.hapticLevel;
+  d.s.hapticStep = 1;
+  d.Changed();
+  d.Yes("... each is stronger than the last", low > 0 && low < d.two.cfg.hapticLevel && d.two.cfg.hapticLevel < 100 &&
+                                                  d.one.cfg.hapticLevel == 90);
+  d.Wait(1000);
+  d.Forget();
 
   d.s.model = S1;
   d.s.keys[S2].act[G_BACK] = KeyAction::BlackScreen;
@@ -1375,7 +1386,7 @@ void SettingsSaved() {
   d.Yes("... but the same page", d.s.pointerSpeed == 4 && d.s.pane == 3 && d.s.welcomed && d.s.model == S1);
   d.Yes("... that, too", d.os.saved.pointerSpeed == 4 && d.os.saved.pane == 3 && d.os.saved.model == S1);
   d.Yes("the remotes have them", d.two.cfg.divertKeys == std::set<uint16_t>{hidpp::CID_BACK_HOLD, hidpp::CID_LASER_SHORT} &&
-                                     d.two.cfg.pointerSpeed == 4 && d.one.cfg.hapticLevel == 60);
+                                     d.two.cfg.pointerSpeed == 4 && d.one.cfg.hapticLevel == 60 && d.two.cfg.hapticLevel == 100);
   d.Yes("the timer has stopped", !d.e.TimerRunning());
   d.Forget();
   d.Buttons(S1, BTN_SOFT);
