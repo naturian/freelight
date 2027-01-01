@@ -71,7 +71,7 @@ part_effects() {
   live
   yes "everything works here" 'has "draws=1 lens=1 sees=1 places=1 esc=2 screens=1 windows=1 running=1 open=1"'
   shot nothing; B0=$(px nothing 60 60)
-  for e in spotlight squarelight laser; do
+  for e in spotlight laser; do
     say set light=$e; say set centre=0
     play "move 700 420"
     say light 1; play "sweep 700 420 760 440 300 125"; sleep 0.3
@@ -81,7 +81,6 @@ part_effects() {
   done
   yes "spotlight: dark around it" 'near $(px spotlight 60 60) $((B0 * 28 / 100)) 2'
   yes "spotlight: clear in the middle" 'near $(px spotlight 760 460) $B0 0'
-  yes "squarelight: dark around it, and wide" 'near $(px squarelight 60 60) $((B0 * 28 / 100)) 2 && near $(px squarelight 970 460) $B0 0'
   yes "laser: its light, and nothing else" 'near $(px laser 60 60) $B0 0 && ring laser 769 440 && [ "$(rgb laser 772 440)" != "$(rgb nothing 772 440)" ]'
   # The pointer goes along, and begins in the middle of the slides.
   say set light=spotlight; say set centre=1; play "move 1800 1000"; sleep 3.5

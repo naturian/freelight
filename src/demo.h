@@ -41,7 +41,7 @@ struct Shape {
     Area,    // the polygon pts, filled
     Text,    // in the middle of the rectangle, as high as size; one line
     Dim,     // everything outside the rectangle with the corner radius r (r = half the width: a circle)
-    Clip,    // until Unclip only what is inside the ellipse in the rectangle
+    Clip,    // until Unclip only what is inside the rectangle with the corner radius r (r = half the width: a circle)
     Unclip
   } kind = Box;
   float x = 0, y = 0, w = 0, h = 0, r = 0;

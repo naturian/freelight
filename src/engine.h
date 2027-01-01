@@ -156,7 +156,7 @@ class Engine {
     return HoldEffect(a) == Showable(HoldEffect(a)) ? a : KeyAction::Default;
   }
   Effect Showable(Effect e) const { return e == Effect::None || os_.CanShow(e) ? e : Effect::None; }
-  Effect Desired() const;
+  Effect Desired(const Remote** by = nullptr, bool* hard = nullptr) const;  // by: whose button, if one is held
   void UpdateEffect();
   void KeepInShow();
   void OnButtons(Remote& r, LPARAM mask);
@@ -173,11 +173,11 @@ class Engine {
   void EndMove(Remote& r);
   void SlideTurned();
   bool Unfreeze();
-  void Freeze(Remote& r, Effect e);
+  void Freeze(Remote& r, bool hard);
   void MotionEnded();
-  bool Keeps(Effect e) const { return s_.freeze || (e == Effect::Squarelight && s_.squareDraw); }  // after letting go
+  bool Keeps(Effect e) const { return s_.freeze || (e == Effect::Spotlight && frozenArea_ && s_.spotDraw); }  // after letting go
   bool DrawsArea(Model m) const;  // a button of this remote does
-  Area AreaNow(Effect e) const;
+  Area AreaNow() const;
   // What holding lightly / pressing hard shows.
   Effect LightEffect(const Remote& r) const { return Showable(r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light); }
   Effect HardEffect(const Remote& r) const { return Showable(s_.keys[r.model].second); }
@@ -216,6 +216,7 @@ class Engine {
   std::wstring flashText_;     // ... showing this, if it would not show the time left
   int alarmSet_ = -1, lastClock_ = 0;  // the alarm as last seen, and the minute of the last look
   Effect frozen_ = Effect::None;       // stays on the screen after letting go
+  bool frozenArea_ = false;    // ... and is an area that was drawn
   Area area_ = Area::None;     // as last told
   bool boxed_ = false;         // the pointer is kept on the show
   bool areaDone_ = false;      // the area of this hold is drawn, though the button may still be held lightly

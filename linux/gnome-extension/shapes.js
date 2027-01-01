@@ -115,9 +115,29 @@ export function dot(cr, x, y, {radius, halo, rgb, glow}) {
   }
 }
 
-// The shadow around the magnifier, whose own disc is as large as `outer`. Light from above.
-export function shadow(cr, w, h, x, y, outer, width) {
+// The shadow around the magnifier, which with its ring is as large as the rounded rectangle [halfW, halfH, corner]. Light from above.
+export function shadow(cr, w, h, x, y, [halfW, halfH, corner], width) {
   const below = y + width * 0.18;
+  if (halfW !== halfH || corner !== halfW) {
+    const shape = (middle, more) =>
+      plate(cr, x - halfW - more, middle - halfH - more, 2 * (halfW + more), 2 * (halfH + more), corner + more);
+    cr.setFillRule(Cairo.FillRule.EVEN_ODD);
+    cr.rectangle(0, 0, w, h);
+    shape(y, -1);
+    cr.clip();
+    cr.setOperator(Cairo.Operator.ADD);
+    cr.setSourceRGBA(0, 0, 0, 0.34);
+    shape(below, 0);
+    cr.fill();
+    for (let i = 0; i < width; ++i) {
+      cr.setSourceRGBA(0, 0, 0, 0.34 * (1 - (i + 0.5) / width) ** 2);
+      shape(below, i);
+      shape(below, i + 1);
+      cr.fill();
+    }
+    return;
+  }
+  const outer = halfW;
   const g = new Cairo.RadialGradient(x, below, outer, x, below, outer + width);
   for (let i = 0; i <= 16; ++i)
     g.addColorStopRGBA(i / 16, 0, 0, 0, 0.34 * (1 - i / 16) ** 2);

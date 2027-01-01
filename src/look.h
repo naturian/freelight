@@ -6,17 +6,17 @@
 #include "settings.h"
 
 struct OverlayParams {
-  int spotRadius = 190, dimPercent = 72, softness = 30, squareWidth = 560;
+  int spotRadius = 190, dimPercent = 72, softness = 30;
   int zoomTenths = 25, lensRadius = 170, laserSize = 14, penWidth = 6;
   uint32_t laserColor = 0xFF2E2E, penColor = 0xFF3B30;
   int steady = 2;
   int live = 0;  // the magnifier
+  int spotForm = 0, lensForm = 0, spotRatio = 20, lensRatio = 20;
   static OverlayParams From(const Settings& s) {
     OverlayParams p;
     p.spotRadius = s.spotRadius;
     p.dimPercent = s.dimPercent;
     p.softness = s.softness;
-    p.squareWidth = s.squareWidth;
     p.zoomTenths = s.zoomTenths;
     p.lensRadius = s.lensRadius;
     p.laserSize = s.laserSize;
@@ -25,6 +25,10 @@ struct OverlayParams {
     p.penColor = s.penColor;
     p.steady = s.steady;
     p.live = s.liveLens;
+    p.spotForm = s.spotForm;
+    p.lensForm = s.lensForm;
+    p.spotRatio = s.spotRatio;
+    p.lensRatio = s.lensRatio;
     return p;
   }
   bool operator==(const OverlayParams& o) const { return memcmp(this, &o, sizeof o) == 0; }
@@ -58,25 +62,38 @@ inline uint32_t ScalePx(uint32_t p, float c) {
 // How dark the screen around the circle gets, 0..255.
 inline int DimAlpha(const OverlayParams& p) { return p.dimPercent * 255 / 100; }
 
+// The outline of an effect, in pixels: a rounded rectangle. A circle is halfW == halfH == corner.
+struct Outline {
+  int halfW = 0, halfH = 0, corner = 0;
+};
+constexpr float kFormCorner = 18;  // units of the settings
+
+// size: half the width of the round one, and of a square. A wider one has the same area. ratio: tenths.
+inline Outline OutlineFor(int form, int ratio, int size, float scale) {
+  if (form != int(Form::Angular)) return {size, size, size};
+  const float wide = std::sqrt(float(ratio) / 10.f);
+  Outline o{int(float(size) * wide + 0.5f), int(float(size) / wide + 0.5f), int(kFormCorner * scale + 0.5f)};
+  o.corner = std::min({o.corner, o.halfW, o.halfH});
+  return o;
+}
+
+// How far a point is outside of a rounded rectangle, < 0: inside. x, y: from its middle.
+inline float FarFrom(float x, float y, float halfW, float halfH, float corner) {
+  const float qx = std::fabs(x) - (halfW - corner), qy = std::fabs(y) - (halfH - corner);
+  if (qx <= 0.f || qy <= 0.f) return std::max(qx, qy) - corner;
+  return std::sqrt(qx * qx + qy * qy) - corner;
+}
+
 // The clear shape in the dimmed screen, in pixels: a rounded rectangle. A circle is
 // halfW == halfH == corner. The dimming fades in over the outer `feather` pixels.
 struct HoleShape {
   int halfW = 0, halfH = 0, corner = 0, feather = 0;
 };
 
-// Spotlight, or squarelight (rect). scale: pixels per unit of the settings.
-inline HoleShape HoleFor(const OverlayParams& p, bool rect, float scale) {
-  HoleShape h;
-  if (!rect) {
-    h.halfW = h.halfH = h.corner = Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100);
-    h.feather = int(h.halfW * (p.softness / 100.f) * 0.45f);
-  } else {
-    h.halfW = Clamp(int(p.squareWidth * scale * 0.5f + 0.5f), 40, 1400);
-    h.halfH = Clamp(int(h.halfW * 0.5625f + 0.5f), 24, 1000);
-    h.corner = int(18 * scale + 0.5f);
-    h.feather = int(std::min(h.halfW, h.halfH) * (p.softness / 100.f) * 0.35f);
-  }
-  return h;
+// The spotlight. scale: pixels per unit of the settings.
+inline HoleShape HoleFor(const OverlayParams& p, float scale) {
+  const Outline o = OutlineFor(p.spotForm, p.spotRatio, Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100), scale);
+  return {o.halfW, o.halfH, o.corner, int(std::min(o.halfW, o.halfH) * (p.softness / 100.f) * 0.45f)};
 }
 
 // An area that is drawn, from one corner to the other, in pixels. The first corner stays exactly where it is, and it is never

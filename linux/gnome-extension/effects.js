@@ -70,9 +70,9 @@ class Place {
 // The dimmed screen: a picture with the hole, and four plain pieces around it that reach beyond the screen, wherever the hole is. So all of it
 // only has to be moved.
 class Dim {
-  constructor(place, rect, alpha) {
-    const shape = rect ? place.shape.square : place.shape.spot;
-    this.rect = rect;
+  constructor(place, alpha) {
+    const shape = place.shape.spot;
+    this.kind = 'spot';
     this._place = place;
     this.actor = new Clutter.Actor();
     const hole = new Picture(2 * shape[0] + 4, 2 * shape[1] + 4, place.perUnit, (cr, w, h) =>
@@ -94,7 +94,7 @@ class Dim {
 // can be drawn without a new picture for every frame. The arithmetic of HoleForArea and SmallHole in src/look.h.
 class DrawnDim {
   constructor(place, alpha) {
-    this.rect = 'area';
+    this.kind = 'area';
     this._place = place;
     this._alpha = alpha;
     this.actor = new Clutter.Actor();
@@ -150,21 +150,21 @@ class DrawnDim {
 // The magnifier: a live copy of everything the shell shows, as in GNOME's own, and the ink on top, as it belongs to the slide.
 class Lens {
   constructor(place, zoom) {
-    const [radius, ring, width] = place.shape.lens, outer = radius + ring;
+    const [radius, ring, width] = place.shape.lens;
+    const [halfW, halfH, corner] = place.shape.glass ?? [radius, radius, radius];  // the app may be older than we are
     this._place = place;
     this._zoom = zoom;
     this.actor = new Clutter.Actor();
-    const side = 2 * (outer + width) + 4;
-    const shadow = new Picture(side, side, place.perUnit, (cr, w, h) =>
-      shapes.shadow(cr, w, h, Math.floor(w / 2), Math.floor(h / 2), outer, width));
+    const around = 2 * (ring + width) + 4;
+    const shadow = new Picture(2 * halfW + around, 2 * halfH + around, place.perUnit, (cr, w, h) =>
+      shapes.shadow(cr, w, h, Math.floor(w / 2), Math.floor(h / 2), [halfW + ring, halfH + ring, corner + ring], width));
     place.move(shadow, -Math.floor(shadow.w / 2), -Math.floor(shadow.h / 2));
     this.actor.add_child(shadow);
 
-    const units = 2 * Math.ceil((outer + 1) / place.perUnit);
-    this._half = units / 2;
-    const glass = new Clutter.Actor({width: units, height: units, clip_to_allocation: true});
+    const half = this._half = [halfW, halfH].map(n => Math.ceil((n + ring + 1) / place.perUnit));
+    const glass = new Clutter.Actor({width: 2 * half[0], height: 2 * half[1], clip_to_allocation: true});
     // Mutter does not see that what is behind an effect is enlarged, and would make squares of its pixels. A hair beside a whole one it smooths.
-    glass.set_translation(1 / 64 - this._half, 1 / 64 - this._half, 0);
+    glass.set_translation(1 / 64 - half[0], 1 / 64 - half[1], 0);
     this._copies = [[Main.uiGroup, place.x, place.y], [place.ink, 0, 0]].map(([source, x, y]) => {
       const actor = new Clutter.Clone({source});
       actor.set_pivot_point(0, 0);
@@ -172,7 +172,8 @@ class Lens {
       glass.add_child(actor);
       return {actor, x, y};
     });
-    glass.add_effect(compat.roundLens([units + 3, radius / place.perUnit, ring / place.perUnit, place.perUnit]));
+    glass.add_effect(compat.lensEffect([2 * half[0] + 3, 2 * half[1] + 3, ring / place.perUnit, place.perUnit],
+      [halfW / place.perUnit, halfH / place.perUnit, corner / place.perUnit, 0]));
     this.actor.add_child(glass);
     place.above.insert_child_at_index(this.actor, 0);
   }
@@ -180,8 +181,8 @@ class Lens {
   move(x, y) {
     this._place.move(this.actor, x, y);
     for (const c of this._copies) {
-      c.actor.set_translation(this._half - (c.x + x / this._place.perUnit) * this._zoom,
-        this._half - (c.y + y / this._place.perUnit) * this._zoom, 0);
+      c.actor.set_translation(this._half[0] - (c.x + x / this._place.perUnit) * this._zoom,
+        this._half[1] - (c.y + y / this._place.perUnit) * this._zoom, 0);
     }
   }
 }
@@ -289,7 +290,7 @@ export class Effects {
       this._places.forEach((p, i) => {
         p.shape = look.places[i];
         if (p.dimmed)
-          p.dimmed.rect = null;
+          p.dimmed.kind = null;
       });
       for (const thing of [this._lens, this._dot]) {
         if (thing)
@@ -423,7 +424,7 @@ export class Effects {
     const effect = this._effect, hand = this._hand;
     const way = hand.frame(now, effect, look.steady ?? 0, below.h, this._trail.splice(0), {x, y});
     let at = this._at(hand.at.x, hand.at.y);
-    const area = effect === 'squarelight' && this._area.is !== 'none' && look.places[0].area ? this._area : null;
+    const area = effect === 'spotlight' && this._area.is !== 'none' && look.places[0].area ? this._area : null;
     if (area) {  // its screen is the one where it began
       area.from ??= hand.at;
       if (!area.to || area.is === 'drag')
@@ -442,13 +443,13 @@ export class Effects {
     this._draw(at, way, {x, y}, effect === 'draw');
 
     // Only the screen with the pointer is dimmed. One that it has left fades out as it was.
-    const dims = effect === 'spotlight' || effect === 'squarelight', rect = area ? 'area' : effect === 'squarelight';
+    const dims = effect === 'spotlight', kind = area ? 'area' : 'spot';
     for (const p of this._places) {
       p.dim = fade(p.dim, dims && p === at);
       if (dims && p === at) {
-        if (p.dimmed?.rect !== rect) {
+        if (p.dimmed?.kind !== kind) {
           p.dimmed?.actor.destroy();
-          p.dimmed = area ? new DrawnDim(p, look.dim) : new Dim(p, rect, look.dim);
+          p.dimmed = area ? new DrawnDim(p, look.dim) : new Dim(p, look.dim);
         }
         if (area)
           p.dimmed.draw(p.pixel(area.from.x, area.from.y), p.pixel(area.to.x, area.to.y));

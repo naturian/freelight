@@ -440,8 +440,7 @@ void App::ShowMenu() {
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   auto effectMenu = [&](UINT base, Effect current) {
     HMENU sub = CreatePopupMenu();
-    const Effect list[] = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
-                           Effect::Laser, Effect::Draw, Effect::None};
+    const Effect list[] = {Effect::Spotlight, Effect::Magnifier, Effect::Laser, Effect::Draw, Effect::None};
     for (Effect e : list)
       AppendMenuW(sub, MF_STRING | (e == current ? MF_CHECKED : 0), base + UINT(e), EffectName(e));
     return sub;

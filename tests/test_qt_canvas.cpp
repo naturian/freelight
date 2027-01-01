@@ -91,7 +91,7 @@ void TestDim() {
   printf("the dimmed screen, as on Windows\n");
   for (const Profile& w : kWindows) {
     Screen s({Place(0, 1280, 800, w.scale)});
-    s.c.SetEffect(w.rect ? Effect::Squarelight : Effect::Spotlight);
+    s.c.SetEffect(Effect::Spotlight);
     s.x = 700.2, s.y = 420.1;
     s.Frame(12);
     const int k = int(w.scale), cx = 700 * k, cy = 420 * k, W = 1280 * k;
@@ -100,9 +100,9 @@ void TestDim() {
       const int at = x - w.from, want = at < 0 ? 0 : at < int(w.a.size()) ? w.a[size_t(at)] : 183;
       off = std::max({off, std::abs(s.Alpha(cx + x, cy) - want), std::abs(s.Alpha(std::max(cx - 1 - x, 0), cy) - (cx - 1 - x < 0 ? 183 : want))});
     }
-    printf("  %s at %dx: differs from Windows by at most %d of 255\n", w.rect ? "squarelight" : "spotlight", k, off);
+    printf("  spotlight at %dx: differs from Windows by at most %d of 255\n", k, off);
     CHECK(off <= 1 && s.Alpha(0, 0) == 183 && s.c.Shown(0));
-    s.Save(w.rect ? "squarelight" : "spotlight");
+    s.Save("spotlight");
   }
 }
 
@@ -126,7 +126,7 @@ void TestArea() {
     return true;
   };
   s.x = 100, s.y = 80;
-  s.c.SetArea(Area::Drag), s.c.SetEffect(Effect::Squarelight);
+  s.c.SetArea(Area::Drag), s.c.SetEffect(Effect::Spotlight);
   s.Frame(12);
   CHECK(is(150, 120, 150, 120) && s.Alpha(155, 125) < 183 && s.Alpha(140, 110) == 183);
   for (const auto& [x, y] : {std::pair{130, 95}, {400, 300}, {20, 200}, {500, 90}}) {
@@ -151,9 +151,16 @@ void TestArea() {
   CHECK(s.Same() && s.Alpha(300, 300) == 0);  // it fades out where it was
   s.Frame(20);
   CHECK(!s.more && s.Empty());
-  s.c.SetArea(Area::None), s.c.SetEffect(Effect::Squarelight);
+  s.c.SetArea(Area::None), s.c.SetEffect(Effect::Spotlight);
   s.x = 320, s.y = 200, s.Frame(12);
-  CHECK(s.Alpha(480, 300) == 0 && s.Alpha(480 + 425, 300) == 183);
+  CHECK(s.Alpha(480, 300) == 0 && s.Alpha(480 + 290, 300) == 183);
+  s.c.SetArea(Area::Drag);  // pressed harder: from here on it is drawn, and then it points again
+  s.Frame();
+  CHECK(is(480, 300, 480, 300) && s.Same());
+  s.x = 400, s.y = 260, s.Frame();
+  CHECK(is(480, 300, 600, 390) && s.Same());
+  s.c.SetArea(Area::None), s.Frame();
+  CHECK(s.Same() && s.Alpha(600, 390) == 0 && s.Alpha(600 + 290, 390) == 183 && s.Alpha(600 - 200, 390) == 0);
 }
 
 void TestDots() {
@@ -198,7 +205,7 @@ void TestLens() {
     s.c.PictureCame(number, slide);
     s.Frame(12);
     CHECK(s.c.PointerHidden() && s.c.Shown(0) && s.Same());
-    const int cx = w.left + w.side / 2, cy = w.top + w.side / 2, R = LensFor({}, float(w.scale)).radius;
+    const int cx = w.left + w.side / 2, cy = w.top + w.side / 2, R = LensFor({}, float(w.scale)).glass.halfW;
     int off = 0, content = 0;
     for (int i = 0; i < int(w.below.size()); ++i) {  // from where the picture ends
       off = std::max(off, std::abs(s.Alpha(cx, cy + R + i) - w.below[size_t(i)]));
@@ -238,6 +245,55 @@ void TestLens() {
   int place, number;
   CHECK(x.c.Shown(0) && x.c.LensAt(0, &v) && v.x == 700 && v.zoom == 2.5 && v.opacity == 1.f && !x.c.WantsPicture(&place, &number));
   CHECK(x.At(700, 420) == 0xFFFFFFFF && x.more);
+}
+
+// Not round: half as wide and high as said, with the corners cut, and in the glass the slide is enlarged up to the edge.
+void TestForms() {
+  printf("square and wide\n");
+  for (const int ratio : {10, 25})
+    for (const int scale : {1, 2}) {
+      const bool wide = ratio > 10;
+      OverlayParams look;
+      look.spotForm = look.lensForm = int(Form::Angular);
+      look.spotRatio = look.lensRatio = ratio;
+      look.softness = 0;
+      Screen s({Place(0, 1280, 800, scale)});
+      s.c.SetLook(look);
+      s.c.SetEffect(Effect::Spotlight);
+      s.Frame(12);
+      const int cx = 700 * scale, cy = 420 * scale;
+      const auto half = [&](int size) { const Outline o = OutlineFor(1, ratio, size * scale, float(scale));
+        CHECK(std::abs(o.halfW * 10 - o.halfH * ratio) <= ratio && std::abs(double(o.halfW) * o.halfH / (size * size * scale * scale) - 1) < 0.01);
+        return QSize(o.halfW, o.halfH);
+      };
+      QSize h = half(look.spotRadius);
+      CHECK(!s.Alpha(cx + h.width() - 1, cy) && !s.Alpha(cx - h.width(), cy) && !s.Alpha(cx, cy + h.height() - 1) && !s.Alpha(cx, cy - h.height()));
+      CHECK(s.Alpha(cx + h.width(), cy) == 183 && s.Alpha(cx - h.width() - 1, cy) == 183 && s.Alpha(cx, cy + h.height()) == 183 &&
+            s.Alpha(cx, cy - h.height() - 1) == 183);
+      CHECK(s.Alpha(cx + h.width() - 1, cy + h.height() - 1) == 183 && !s.Alpha(cx + h.width() - 8 * scale, cy + h.height() - 8 * scale));
+      s.Save(wide ? "spotlight-wide" : "spotlight-square");
+
+      QImage slide(s.shown[0].size(), QImage::Format_RGB32);
+      for (int y = 0; y < slide.height(); ++y)
+        for (int x = 0; x < slide.width(); ++x) slide.setPixel(x, y, qRgb(x / scale / 8, y / scale / 8, 7));
+      s.c.SetEffect(Effect::Magnifier);
+      int place, number;
+      s.Frame(20);
+      CHECK(s.c.WantsPicture(&place, &number));
+      s.c.PictureCame(number, slide);
+      s.Frame(20);
+      h = half(look.lensRadius);
+      int off = 0;
+      for (const double x : {-0.95, -0.4, 0., 0.4, 0.95})
+        for (const double y : {-0.9, 0., 0.9}) {
+          const int dx = int(h.width() * x), dy = int(h.height() * y);
+          off = std::max(off, Differ(s.At(cx + dx, cy + dy), qRgb(int((700 + dx / scale / 2.5) / 8), int((420 + dy / scale / 2.5) / 8), 7)));
+        }
+      CHECK(off <= 1);
+      CHECK(s.At(cx + h.width() + 1, cy) == 0xFFFFFFFF && s.At(cx, cy - h.height() - 1) == 0xFFFFFFFF);  // the ring
+      CHECK(s.Alpha(cx + h.width() + 30 * scale, cy) == 0 && s.Alpha(cx, cy + h.height() + 30 * scale) == 0 && s.Same());
+      s.Save(wide ? "magnifier-wide" : "magnifier-square");
+    }
 }
 
 void TestInk() {
@@ -507,7 +563,7 @@ void TestAnything() {
   const auto any = [&](int n) { return int(r() % unsigned(n)); };
   Screen s({Place(0, 640, 400, 1), Place(640, 512, 320, 1.25, 1.25)});
   OverlayParams look;
-  look.spotRadius = 80, look.lensRadius = 80, look.squareWidth = 200;
+  look.spotRadius = 80, look.lensRadius = 80;
   s.c.SetLook(look);
   QImage slide(300, 200, QImage::Format_RGB32);
   int wrong = 0, place, number = 0;
@@ -525,7 +581,7 @@ void TestAnything() {
       }
       case 4: s.c.HideClock(); break;
       case 5: s.c.RefreshLens(); break;
-      case 6: look.dimPercent = 50 + any(40), look.steady = any(4), s.c.SetLook(look); break;
+      case 6: look.dimPercent = 50 + any(40), look.steady = any(4), look.spotForm = any(2), look.lensForm = any(2), look.spotRatio = 10 + any(31), look.lensRatio = 10 + any(31), s.c.SetLook(look); break;
       case 7: s.x = any(1200), s.y = any(420) - 10; break;
       default: s.x = Clamp(s.x + any(61) - 30, 0., 1200.), s.y = Clamp(s.y + any(61) - 30, 0., 420.);
     }
@@ -550,18 +606,18 @@ void TestAnything() {
 
 void TestSpeed() {
   printf("how long a frame takes\n");
-  for (const Effect e : {Effect::Spotlight, Effect::Magnifier, Effect::Squarelight}) {
+  for (const auto& [e, area] : {std::pair{Effect::Spotlight, false}, {Effect::Magnifier, false}, {Effect::Spotlight, true}}) {
     Screen s({Place(0, 1920, 1080, 2)});
-    if (e == Effect::Squarelight) s.c.SetArea(Area::Drag);  // grows to half of the screen
+    if (area) s.c.SetArea(Area::Drag);  // grows to half of the screen
     s.c.SetEffect(e);
     s.Frame();
-    if (e == Effect::Squarelight) s.x = 1500, s.y = 900;
+    if (area) s.x = 1500, s.y = 900;
     int place, number;
     if (s.c.WantsPicture(&place, &number)) s.c.PictureCame(number, QImage(3840, 2160, QImage::Format_RGB32));
     s.Frame(12);
     const double t = NowMs();
     for (int i = 0; i < 50; ++i) s.x += 5, s.Frame();
-    printf("  %s on a screen of 3840 x 2160: %.2f ms\n", EffectKey(e), (NowMs() - t) / 50);
+    printf("  %s on a screen of 3840 x 2160: %.2f ms\n", area ? "area" : EffectKey(e), (NowMs() - t) / 50);
   }
 }
 
@@ -574,6 +630,7 @@ int main(int argc, char** argv) {
   TestArea();
   TestDots();
   TestLens();
+  TestForms();
   TestInk();
   TestSteady();
   TestCopy();

@@ -57,7 +57,7 @@ const XML = `<node><interface name="${IFACE}">
   <property name="Version" type="u" access="read"/>
 </interface></node>`;
 
-const EFFECTS = ['none', 'spotlight', 'squarelight', 'magnifier', 'laser', 'draw'];
+const EFFECTS = ['none', 'spotlight', 'magnifier', 'laser', 'draw'];
 const ESC_PATIENCE = 3000;  // ms: longer than that nobody holds it by chance, or it will never be let go of
 
 // Whoever talks to us, a wrong number must not become a picture that eats all the memory.

@@ -279,12 +279,12 @@ void TestHardAndKeys() {
   s.engine.OnRemoteEvent(buttons, 0);
   s.Wait(700);
   CHECK(s.os.log.empty());
-  s.engine.Prefs().keys[SPOTLIGHT_2].second = Effect::Squarelight;
+  s.engine.Prefs().keys[SPOTLIGHT_2].second = Effect::Draw;
   s.os.log.clear();
   s.engine.OnRemoteEvent(buttons, BTN_HARD);
   s.engine.OnRemoteEvent(buttons, 0);
   s.Wait(700);
-  CHECK(s.Until(" squarelight hidden none visible"));
+  CHECK(s.Until(" draw hidden none visible"));
 
   Setup k;  // Next is typed by the remote itself: the engine only takes note
   k.engine.Prefs().timerOn = true;
@@ -355,7 +355,7 @@ void TestHardAtOnce() {
 void TestEveryEffect() {
   printf("each effect, held lightly, pressed hard, chosen by a press and from the settings\n");
   const WPARAM buttons = PE_BUTTONS | SPOTLIGHT_2 << 8;
-  for (Effect e : {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser, Effect::Draw}) {
+  for (Effect e : {Effect::Spotlight, Effect::Magnifier, Effect::Laser, Effect::Draw}) {
     const std::string on = std::string(" ") + EffectKey(e) + " hidden", off = on + " none visible";
     // A stroke of the pen begins where the pointer is.
     const std::string centre = e == Effect::Draw ? "" : " centre";
@@ -585,9 +585,9 @@ void TestSettings() {
   Setup s;
   Settings& p = s.engine.Prefs();
   CHECK(Has("HardPress=laser") && p.keys[SPOTLIGHT_2].second == Effect::Laser);
-  Edit("HardPress=laser", "HardPress=squarelight");
+  Edit("HardPress=laser", "HardPress=draw");
   s.os.LookAtSettings();
-  CHECK(p.keys[SPOTLIGHT_2].second == Effect::Squarelight);
+  CHECK(p.keys[SPOTLIGHT_2].second == Effect::Draw);
   p.dimPercent = 33;
   s.os.LookAtSettings();
   CHECK(p.dimPercent == 33);  // read only when it was edited

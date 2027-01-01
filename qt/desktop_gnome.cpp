@@ -79,12 +79,12 @@ QJsonObject GnomeDesktop::LookFor(const OverlayParams& p, const std::vector<Scre
     const float unit = float(s.scale);
     const LensShape lens = LensFor(p, unit);
     const AreaLook area = AreaLookFor(p, unit);
-    places.append(QJsonObject{{"spot", Hole(HoleFor(p, false, unit))},
-                              {"square", Hole(HoleFor(p, true, unit))},
+    places.append(QJsonObject{{"spot", Hole(HoleFor(p, unit))},
                               {"area", QJsonArray{area.least, area.corner, area.feather}},
                               {"laser", Dot(DotFor(p, false, unit))},
                               {"tip", Dot(DotFor(p, true, unit))},
-                              {"lens", QJsonArray{lens.radius, lens.ring, lens.shadow}},
+                              {"lens", QJsonArray{lens.glass.halfW, lens.ring, lens.shadow}},
+                              {"glass", QJsonArray{lens.glass.halfW, lens.glass.halfH, lens.glass.corner}},
                               {"ink", QJsonObject{{"half", p.penWidth * s.scale * 0.5}, {"rgb", double(p.penColor)}}}});
   }
   return {{"places", places},

@@ -70,32 +70,38 @@ inline void DrawDot(uint32_t* px, const DotShape& s) {
 
 // -------------------------------------------------------------------------- magnifier
 struct LensShape {
-  int radius = 0, ring = 0, shadow = 0;
-  int Side() const { return 2 * (radius + ring + shadow) + 4; }  // even: the middle is between pixels
+  Outline glass;  // what the picture covers
+  int ring = 0, shadow = 0;
+  int W() const { return 2 * (glass.halfW + ring + shadow) + 4; }  // even: the middle is between pixels
+  int H() const { return 2 * (glass.halfH + ring + shadow) + 4; }
+  // How much of the pixel in this place, from the middle, the picture covers. 0..1
+  float Cover(float x, float y) const { return Clamp(0.5f - FarFrom(x, y, float(glass.halfW), float(glass.halfH), float(glass.corner)), 0.f, 1.f); }
 };
 
 inline LensShape LensFor(const OverlayParams& p, float scale) {
-  return {Clamp(int(float(p.lensRadius) * scale + 0.5f), 40, 900), std::max(2, int(2.5f * scale + 0.5f)),
+  return {OutlineFor(p.lensForm, p.lensRatio, Clamp(int(float(p.lensRadius) * scale + 0.5f), 40, 900), scale), std::max(2, int(2.5f * scale + 0.5f)),
           int(16 * scale + 0.5f)};
 }
 
-// The shadow and a white disc. The picture covers all of the disc but its edge, which is the ring.
+// The shadow and a white plate. The picture covers all of the plate but its edge, which is the ring.
 inline void DrawLensFrame(uint32_t* px, const LensShape& s) {
-  const int L = s.Side();
-  const float ctr = float(L) * 0.5f, outer = float(s.radius + s.ring), shadow = float(s.shadow);
+  const int w = s.W(), h = s.H();
+  const float cx = float(w) * 0.5f, cy = float(h) * 0.5f, shadow = float(s.shadow);
+  const auto outside = [&s](float x, float y) {
+    return FarFrom(x, y, float(s.glass.halfW + s.ring), float(s.glass.halfH + s.ring), float(s.glass.corner + s.ring));
+  };
   const float below = shadow * 0.18f;  // light from above
-  for (int y = 0; y < L; ++y)
-    for (int x = 0; x < L; ++x) {
-      const float dx = float(x) + 0.5f - ctr, dy = float(y) + 0.5f - ctr, sdy = dy - below;
-      const float d = std::sqrt(dx * dx + dy * dy), sd = std::sqrt(dx * dx + sdy * sdy);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const float dx = float(x) + 0.5f - cx, dy = float(y) + 0.5f - cy;
       uint32_t p = 0;
       if (s.shadow > 0) {
-        const float t = Clamp(1.f - (sd - outer) / shadow, 0.f, 1.f);
+        const float t = Clamp(1.f - outside(dx, dy - below) / shadow, 0.f, 1.f);
         p = Premul(0x000000, int(0.34f * t * t * 255.f));
       }
-      const float ring = Clamp(outer + 0.5f - d, 0.f, 1.f);
+      const float ring = Clamp(0.5f - outside(dx, dy), 0.f, 1.f);
       if (ring > 0) p = Over(Premul(0xFFFFFF, int(ring * 255.f + 0.5f)), p);
-      px[size_t(y) * size_t(L) + size_t(x)] = p;
+      px[size_t(y) * size_t(w) + size_t(x)] = p;
     }
 }
 

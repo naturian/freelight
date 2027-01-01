@@ -9,37 +9,40 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-// The lens is round: what is beyond its edge goes away, and the edge is a white ring. lens: the size of the picture, the radius,
-// the ring, all in units of the stage, and the pixels per unit. Clutter gives an effect a picture that is 3 units
+// The lens is a rounded rectangle, or a circle: what is beyond its edge goes away, and the edge is a white ring. lens: width and height of
+// the picture, the ring, all in units of the stage, and the pixels per unit. glass: half the width, half the height, the corner. Clutter gives an effect a picture that is 3 units
 // larger than the actor, which begins 2 units further in (_clutter_actor_box_enlarge_for_effects, the same in all of them).
 const {FRAGMENT} = Cogl.SnippetHook ?? Shell.SnippetHook;  // up to 47 the shell has a copy of its own, in case Cogl does not show its
-const DECLARATIONS = 'uniform vec4 lens;';
+const DECLARATIONS = 'uniform vec4 lens; uniform vec4 glass;';
 const CODE = `
-  float far = length(cogl_tex_coord_in[0].xy * lens.x - vec2((lens.x + 1.0) / 2.0));
-  float inside = clamp((lens.y - far) * lens.w + 0.5, 0.0, 1.0);
-  float shown = clamp((lens.y + lens.z - far) * lens.w + 0.5, 0.0, 1.0) * cogl_color_in.a;
+  vec2 at = abs(cogl_tex_coord_in[0].xy * lens.xy - (lens.xy + vec2(1.0)) / 2.0) - (glass.xy - vec2(glass.z));
+  float far = length(max(at, vec2(0.0))) + min(max(at.x, at.y), 0.0) - glass.z;
+  float inside = clamp(0.5 - far * lens.w, 0.0, 1.0);
+  float shown = clamp((lens.z - far) * lens.w + 0.5, 0.0, 1.0) * cogl_color_in.a;
   vec3 seen = mix(vec3(1.0), cogl_color_out.rgb / max(cogl_color_in.a, 0.001), inside);
   cogl_color_out = vec4(seen * shown, shown);`;
 
 // Colours are multiplied by their alpha in both. (Shell.GLSLEffect means to ask for something else, but Cogl does not take that: it needs
 // a rule for the alpha, too.)
-const Round = Shell.GLSLEffect
-  ? GObject.registerClass(class FreelightRound extends Shell.GLSLEffect {  // up to 50
+const Glass = Shell.GLSLEffect
+  ? GObject.registerClass(class FreelightGlass extends Shell.GLSLEffect {  // up to 50
     vfunc_build_pipeline() {
       this.add_glsl_snippet(FRAGMENT, DECLARATIONS, CODE, false);
     }
 
-    setLens(numbers) {
-      this.set_uniform_float(this.get_uniform_location('lens'), 4, numbers);
+    setLens(lens, glass) {
+      this.set_uniform_float(this.get_uniform_location('lens'), 4, lens);
+      this.set_uniform_float(this.get_uniform_location('glass'), 4, glass);
     }
   })
-  : GObject.registerClass(class FreelightRound extends Clutter.ShaderEffect {  // from 51 on
+  : GObject.registerClass(class FreelightGlass extends Clutter.ShaderEffect {  // from 51 on
     vfunc_get_static_snippet() {
       return Cogl.Snippet.new(FRAGMENT, DECLARATIONS, CODE);
     }
 
-    setLens(numbers) {
-      this.set_uniform_float('lens', 4, numbers);
+    setLens(lens, glass) {
+      this.set_uniform_float('lens', 4, lens);
+      this.set_uniform_float('glass', 4, glass);
     }
   });
 
@@ -115,9 +118,9 @@ export const compat = {
     };
   },
 
-  roundLens: numbers => {
-    const effect = new Round();
-    effect.setLens(numbers);
+  lensEffect: (lens, glass) => {
+    const effect = new Glass();
+    effect.setLens(lens, glass);
     return effect;
   },
 };

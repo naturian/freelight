@@ -200,22 +200,18 @@ void Engine::Replace(const Settings& s) {
 }
 
 // -------------------------------------------------------------------------- effects
-Effect Engine::Desired() const {
+Effect Engine::Desired(const Remote** by, bool* hard) const {
   if (s_.paused) return Effect::None;
   const double now = NowMs();
   bool held = false;
   for (const Remote& r : r_) {
-    Effect e;
-    if (r.buttons & BTN_HARD) {
-      e = HardEffect(r);
-    } else if ((r.buttons & BTN_SOFT) || r.MotionLight()) {
-      e = r.StillHard(now) ? HardEffect(r) : LightEffect(r);
-    } else if (now < r.motionUntil) {
-      e = LightEffect(r);  // HID++ not working: motion means pressed
-    } else {
-      continue;
-    }
+    bool firm = false;
+    if (r.buttons & BTN_HARD) firm = true;
+    else if ((r.buttons & BTN_SOFT) || r.MotionLight()) firm = r.StillHard(now);
+    else if (now >= r.motionUntil) continue;  // (HID++ not working: motion means pressed)
+    const Effect e = firm ? HardEffect(r) : LightEffect(r);
     held = true;
+    if (e != Effect::None && by) *by = &r, *hard = firm;
     if (e != Effect::None) return e;
   }
   if (held) return Effect::None;
@@ -240,11 +236,12 @@ Effect Engine::HoldAfter(const Remote& r, KeyAction a) const {
   const Effect light = s_.keys[r.model].light, fx = HoldEffect(a);
   if (fx != Effect::None) return r.holdFx == fx || light == fx ? light : fx;
   if (a != KeyAction::NextEffect) return Effect::None;
-  static const Effect order[] = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser, Effect::Draw};
+  static const Effect order[] = {Effect::Spotlight, Effect::Magnifier, Effect::Laser, Effect::Draw};
+  constexpr int n = int(sizeof order / sizeof order[0]);
   int i = 0;
-  for (int k = 0; k < 5; ++k)
+  for (int k = 0; k < n; ++k)
     if (order[k] == (r.holdFx != Effect::None ? r.holdFx : light)) i = k;
-  do i = (i + 1) % 5;
+  do i = (i + 1) % n;
   while (!os_.CanShow(order[i]) && order[i] != Effect::Spotlight);
   return order[i];
 }
@@ -287,8 +284,8 @@ void Engine::UpdateEffect() {
   if (AnyHeld() && !s_.paused) os_.HoldPointerSpeed(s_.pointerSpeed);
   else os_.ReleasePointerSpeed();
   const Effect e = Desired();
-  if (e != Effect::Squarelight) area_ = Area::None;
-  else if (const Area a = AreaNow(e); a != area_ || e != shown_) os_.SetArea(area_ = a);
+  if (e == Effect::Spotlight)
+    if (const Area a = AreaNow(); a != area_ || (e != shown_ && a == Area::Drag)) os_.SetArea(area_ = a);
   if (e == shown_) return KeepInShow();
   const bool previewing = previewEffect_ != Effect::None && e == previewEffect_ && !AnyHeld();
   const bool fromRemote = !previewing && (latched_ == Effect::None || AnyHeld());
@@ -320,7 +317,7 @@ void Engine::KeepInShow() {
 
 // Ends an effect that stayed after letting go. False if there was none.
 bool Engine::Unfreeze() {
-  if (!s_.freeze && !s_.squareDraw) return false;
+  if (!s_.freeze && !s_.spotDraw) return false;
   const bool was = frozen_ != Effect::None;
   frozen_ = Effect::None;
   // A hold that is only seen as motion counts for another moment after it has ended. (If it
@@ -332,10 +329,12 @@ bool Engine::Unfreeze() {
 }
 
 // The highlight button was let go: this effect stays, if that is wanted.
-void Engine::Freeze(Remote& r, Effect e) {
+void Engine::Freeze(Remote& r, bool hard) {
+  const Effect e = hard ? HardEffect(r) : LightEffect(r);
   if (s_.paused || e == Effect::None) return;
-  bool keep = Keeps(e) && e != Effect::Draw;
-  if (e == Effect::Squarelight && s_.squareDraw) {
+  bool keep = s_.freeze && e != Effect::Draw;
+  frozenArea_ = e == Effect::Spotlight && s_.Draws(r.model, hard);
+  if (frozenArea_) {
     areaDone_ = true;
     keep = areaPath_ >= kAreaStart || !os_.SeesMotion(r.model);
   }
@@ -344,16 +343,21 @@ void Engine::Freeze(Remote& r, Effect e) {
 
 bool Engine::DrawsArea(Model m) const {
   const KeyPrefs& k = s_.keys[m];
-  bool any = k.light == Effect::Squarelight || (m == SPOTLIGHT_2 && k.second == Effect::Squarelight);
-  for (KeyAction a : k.act) any |= a == KeyAction::HoldSquarelight;
-  return any && s_.squareDraw;
+  bool any = k.light == Effect::Spotlight || (m == SPOTLIGHT_2 && k.second == Effect::Spotlight);
+  for (KeyAction a : k.act) any |= a == KeyAction::HoldSpotlight;
+  return any && s_.spotDraw;
 }
 
 // Switched on in Settings there is no button to draw with: then it follows the pointer as usual.
-Area Engine::AreaNow(Effect e) const {
-  if (e != Effect::Squarelight || !s_.squareDraw) return Area::None;
-  if (AnyHeld()) return areaDone_ ? Area::Stay : Area::Drag;
-  return previewEffect_ == Effect::None && frozen_ == e ? Area::Stay : Area::None;
+Area Engine::AreaNow() const {
+  if (!s_.spotDraw) return Area::None;
+  if (AnyHeld()) {
+    const Remote* by = nullptr;
+    bool hard = false;
+    Desired(&by, &hard);
+    return !by || !s_.Draws(by->model, hard) ? Area::None : areaDone_ ? Area::Stay : Area::Drag;
+  }
+  return previewEffect_ == Effect::None && frozen_ == Effect::Spotlight && frozenArea_ ? Area::Stay : Area::None;
 }
 
 // A hold seen only as motion is over once the motion has stopped for a moment.
@@ -368,7 +372,7 @@ void Engine::MotionEnded() {
     // still lasts and only the hand is still.
     // And only a hold that was really seen, not the guess for a remote that is not set up yet.
     if (!(r.buttons & BTN_HARD) && r.p.Connected() && r.p.LightFromMotion() && last - r.heldSince >= 300 && last >= r.hardUp + kLettingGo)
-      Freeze(r, LightEffect(r));
+      Freeze(r, false);
   }
 }
 
@@ -436,9 +440,9 @@ void Engine::OnButtons(Remote& r, LPARAM mask) {
   }
   if (up & BTN_HARD) {
     r.hardUp = NowMs();
-    Freeze(r, HardEffect(r));
+    Freeze(r, true);
   } else if ((up & BTN_SOFT) && !(mask & highlight) && NowMs() - r.heldSince >= 300 && NowMs() - r.hardUp > kLettingGo) {
-    Freeze(r, LightEffect(r));
+    Freeze(r, false);
   }
   if (down & BTN_HARD) {
     // A quick firm press never was a light one: the hold begins here, too.

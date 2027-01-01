@@ -73,7 +73,7 @@ class Canvas {
   void RefreshLens() { wish_.Refresh(); }
   void PictureCame(int number, const QImage& picture);  // of the whole place, in any size
 
-  // The live one: where the lens is on this place, or false. Paint has drawn the rim and a white disc.
+  // The live one: where the lens is on this place, or false. Paint has drawn the rim and a white plate.
   struct LensView {
     double x = 0, y = 0;  // its middle, in pixels of the window
     LensShape shape;
@@ -141,7 +141,7 @@ class Canvas {
   OverlayParams look_;
   Effect effect_ = Effect::None;
   bool live_ = false, inkOnly_ = false, hide_ = false, hidden_ = false;
-  bool rect_ = false, pen_ = false;  // remembered shapes while they fade out
+  bool pen_ = false;  // remembered while it fades out
   Fades fades_;
   Hand hand_;
   AreaCorners area_;

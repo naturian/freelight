@@ -29,10 +29,12 @@ Siehe [Danksagung](#danksagung).
 
 - **Beide Geräte**, Spotlight (1) und Spotlight 2, auch gleichzeitig. Sind beide verbunden, wählst du unter
   Einstellungen → Tasten in einer Liste, welchen du einstellst.
-- **Fünf Effekte**, solange du die Highlight-Taste hältst: Spotlight, Rechteck, Lupe, Laserpunkt
+- **Vier Effekte**, solange du die Highlight-Taste hältst: Spotlight, Lupe, Laserpunkt
   und Stift. Beim Spotlight 2 haben leichter und fester Druck je einen eigenen.
-- **Bereich aufziehen**, wenn du magst (Einstellungen → Effekte → Rechteck): Taste halten und ziehen. Der
+- **Bereich aufziehen**, wenn du magst (Einstellungen → Effekte → Spotlight): Taste halten und ziehen. Der
   Bereich bleibt bis zum nächsten Druck hervorgehoben.
+- **Rund oder eckig**: Die Form von Spotlight und Lupe lässt sich wählen (Einstellungen → Effekte), vom Quadrat
+  bis zum breiten Streifen für Textzeilen und Tabellen.
 - **Jede Taste frei belegbar**: kurz, doppelt und lang gedrückt, zum Beispiel mit erster Folie,
   Schwarzbild, Lautstärke oder einem anderen Halte-Effekt.
 - **Sehen, was passiert**: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, sobald

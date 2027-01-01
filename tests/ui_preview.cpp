@@ -90,28 +90,36 @@ static void TestInput(FakeHost& host) {
   Settings& s = host.s;
   s = Settings();
   printf("mouse\n");
-  click(350, 380);
-  CHECK(s.keys[0].second == Effect::Squarelight && s.keys[0].light == Effect::Spotlight);
+  click(375, 380);
+  CHECK(s.keys[0].second == Effect::Magnifier && s.keys[0].light == Effect::Spotlight);
   click(680, 260);
   CHECK(s.keys[0].light == Effect::None);
   click(430, 455);
   CHECK(s.pressure == 0);
-  press(350, 380);
+  press(375, 380);
   release(700, 20);  // let go somewhere else: nothing happens
-  CHECK(s.keys[0].second == Effect::Squarelight);
+  CHECK(s.keys[0].second == Effect::Magnifier);
   click(202, 94);
   CHECK(s.pane == 1);
   click(100, 170);
-  press(322, 300);  // first slider, far left ... far right
-  SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(300, 300));
+  click(610, 300);  // the shape: the second of two, and then how wide it is
+  CHECK(s.spotForm == int(Form::Angular) && s.spotRatio == 20);
+  press(322, 358);
+  SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(750, 358));
+  release(750, 358);
+  CHECK(s.spotRatio == 40);
+  click(400, 300);
+  CHECK(s.spotForm == int(Form::Round));
+  press(322, 358);  // first slider, far left ... far right
+  SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(300, 358));
   CHECK(s.spotRadius == 80);
-  SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(750, 300));
-  release(750, 300);
+  SendMessageW(h, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(750, 358));
+  release(750, 358);
   CHECK(s.spotRadius == 500);
-  click(100, 501);
+  click(100, 578);
   CHECK(host.tried == int(Effect::Spotlight));
-  click(290, 501);
-  CHECK(s.spotRadius == Settings().spotRadius);
+  click(290, 578);
+  CHECK(s.spotRadius == Settings().spotRadius && s.spotRatio == 20);
   click(439, 94);
   CHECK(s.pane == 3);
   click(690, 190);
@@ -146,11 +154,11 @@ static void TestInput(FakeHost& host) {
   };
   choose(VK_UP);
   CHECK(s.model == SPOTLIGHT_1);
-  click(350, 380);
+  click(375, 380);
   CHECK(s.keys[0].second == Effect::Laser);  // no hard press here: nothing changed
   CHECK(s.keys[1].act[G_TAP2] == KeyAction::HoldMagnifier && s.keys[0].act[G_TAP2] == KeyAction::Default);
-  click(350, 260);
-  CHECK(s.keys[1].light == Effect::Squarelight && s.keys[0].light == Effect::Spotlight);
+  click(375, 260);
+  CHECK(s.keys[1].light == Effect::Magnifier && s.keys[0].light == Effect::Spotlight);
   click(110, 292);  // back, in the drawing
   for (int i = 0; i < 5; ++i) key(VK_TAB);  // show focus, which button, press, double-press, hold
   key(VK_RIGHT);
@@ -202,18 +210,18 @@ static void TestInput(FakeHost& host) {
   host.only = SPOTLIGHT_1;
   RefreshSettingsWindow();  // the Spotlight 2 was shown and has gone
   for (int i = 0; i < 40; ++i) SendMessageW(h, WM_TIMER, 1, 0);  // a switch was still moving
-  click(350, 260);
-  CHECK(s.keys[1].light == Effect::Squarelight);
+  click(375, 260);
+  CHECK(s.keys[1].light == Effect::Magnifier);
   s = Settings();
   RefreshSettingsWindow();
   click(153, 144);  // no switch there any more
   CHECK(s.model == SPOTLIGHT_2);
-  click(350, 260);
-  CHECK(s.keys[1].light == Effect::Squarelight && s.keys[0].light == Effect::Spotlight);
+  click(375, 260);
+  CHECK(s.keys[1].light == Effect::Magnifier && s.keys[0].light == Effect::Spotlight);
   host.only = SPOTLIGHT_2;
   RefreshSettingsWindow();
-  click(350, 260);
-  CHECK(s.keys[0].light == Effect::Squarelight);
+  click(375, 260);
+  CHECK(s.keys[0].light == Effect::Magnifier);
   host.only = -1;
   RefreshSettingsWindow();
   printf("demos\n");
@@ -225,13 +233,13 @@ static void TestInput(FakeHost& host) {
     Sleep(ms);
     SendMessageW(h, WM_TIMER, 2, 0);
   };
-  move(350, 380);  // the squarelight tile of the hard press
+  move(375, 380);  // the magnifier tile of the hard press
   BOOL moves = TRUE;
   SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
   if (GetEnvironmentVariableW(L"FREELIGHT_STILL", nullptr, 0)) moves = FALSE;
   CHECK(moves ? !UiPreviewShown() : UiPreviewShown().press == demo::kHard);  // not at once, unless Windows has no animations
   wait(150);
-  CHECK(UiPreviewShown().press == demo::kHard && UiPreviewShown().effect == Effect::Squarelight);
+  CHECK(UiPreviewShown().press == demo::kHard && UiPreviewShown().effect == Effect::Magnifier);
   move(250, 344);  // its heading: what is set now
   wait(150);
   CHECK(UiPreviewShown().effect == s.keys[0].second);
@@ -248,7 +256,7 @@ static void TestInput(FakeHost& host) {
   SendMessageW(h, WM_MOUSELEAVE, 0, 0);
   wait(330);
   CHECK(!UiPreviewShown());
-  move(350, 380);
+  move(375, 380);
   wait(150);
   click(202, 94);  // another page
   CHECK(!UiPreviewShown());
@@ -289,7 +297,7 @@ static void TestInput(FakeHost& host) {
   key(VK_TAB);  // which button
   key(VK_TAB);
   key(VK_RIGHT);
-  CHECK(s.keys[0].light == Effect::Squarelight);
+  CHECK(s.keys[0].light == Effect::Magnifier);
   key(VK_TAB);
   key(VK_LEFT);
   CHECK(s.keys[0].second == Effect::Magnifier);
@@ -570,8 +578,8 @@ static void TestMenu(FakeHost& host, const std::wstring& dir) {
     w.press = G_TAP2;
     w.action = KeyAction::NextEffect;
     w.after = true;
-    w.effect = Effect::Squarelight;
-    CHECK(demo::Says(w, s).find(EffectName(Effect::Squarelight)) != std::wstring::npos);
+    w.effect = Effect::Magnifier;
+    CHECK(demo::Says(w, s).find(EffectName(Effect::Magnifier)) != std::wstring::npos);
     w.action = KeyAction::HoldMagnifier;  // switched back
     w.effect = Effect::Spotlight;
     CHECK(demo::Says(w, s).find(EffectName(Effect::Spotlight)) != std::wstring::npos);
@@ -772,6 +780,11 @@ int wmain(int argc, wchar_t** argv) {
   shot(L"17-spotlight1-tasten", 0, Effect::Spotlight, 144, false, true);
   shot(L"18-spotlight1-hilfe", 5, Effect::Spotlight, 144, false, true);
   shot(L"19-effekt-lupe", 1, Effect::Magnifier, 144, false, true);
+  host.s.lensForm = int(Form::Angular), host.s.lensRatio = 25;
+  shot(L"31-lupe-eckig", 1, Effect::Magnifier, 144, false, false);
+  host.s.lensForm = int(Form::Round), host.s.lensRatio = 20;
+  host.s.spotForm = int(Form::Angular), host.s.spotDraw = true;
+  shot(L"32-spotlight-eckig-aufziehen", 1, Effect::Spotlight, 144, false, true);
   UiPreviewKey(0);
   host.s = Settings();
   shot(L"9-englisch", 0, Effect::Spotlight, 96, true, false);

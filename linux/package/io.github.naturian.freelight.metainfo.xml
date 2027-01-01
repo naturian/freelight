@@ -13,8 +13,8 @@
     <p>Freelight is a small companion for the presenter remotes Logitech Spotlight and Spotlight 2. It talks to the remote directly and never goes online.</p>
     <p xml:lang="de">Freelight ist ein kleiner Begleiter für die Presenter Logitech Spotlight und Spotlight 2. Es spricht direkt mit dem Gerät und geht nie ins Netz.</p>
     <ul>
-      <li>Spotlight, squarelight, magnifier, laser dot and pen while you hold the highlight button</li>
-      <li xml:lang="de">Lichtkreis, Rechteck, Lupe, Laserpunkt und Stift, solange du die Highlight-Taste hältst</li>
+      <li>Spotlight, magnifier, laser dot and pen while you hold the highlight button</li>
+      <li xml:lang="de">Spotlight, Lupe, Laserpunkt und Stift, solange du die Highlight-Taste hältst</li>
       <li>An action of your choice for every button, pressed once, twice or held</li>
       <li xml:lang="de">Jede Taste frei belegbar: kurz, doppelt und lang gedrückt</li>
       <li>A timer for your talk that lets the remote vibrate before the end</li>

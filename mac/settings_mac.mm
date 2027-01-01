@@ -967,10 +967,16 @@ void EffectsPage(Page& p, bool single) {
   p.Section(std::wstring(EffectName(fx)) + L" · " + EffectUse(s, fx, single ? int(u.model) : -1));
   p.Begin();
   if (const ColorOption c = EffectColors(fx); c.field) p.Swatches(c, L"color");
+  if (const ChoiceOption c = EffectForms(fx); c.field)
+    p.Row(c.label, L"", p.Segments(c.names, 0, [&s, f = c.field] { return s.*f; }, [&s, f = c.field](int v) {
+      s.*f = v;
+      Changed();
+    }), L"form");
+  if (HasRatio(s, fx)) p.Slider(FormRatio(fx), true, L"ratio");
   int i = 0;
   for (const SliderOption& o : EffectSliders(fx)) p.Slider(o, true, L"slider." + std::to_wstring(i++));
   for (const ToggleOption& o : EffectToggles(fx)) p.Toggle(o, L"toggle");
-  p.Hint(EffectNote(fx));
+  p.Hint(EffectNote(s, fx));
   // If a button has the magnifier, it already stands at the top.
   const MacPermission screen = MacPermission::ScreenRecording;
   if (fx == Effect::Magnifier && !u.host->Allowed(screen) && !Missed(screen)) PermissionRow(p, screen, true);

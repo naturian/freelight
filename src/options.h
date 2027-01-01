@@ -26,6 +26,9 @@ inline std::wstring Pxs(int v) { return std::to_wstring(v) + L" px"; }
 inline std::wstring ZoomText(int v) {
   return std::to_wstring(v / 10) + Tr(L".", L",") + std::to_wstring(v % 10) + L"×";
 }
+inline std::wstring RatioText(int v) {
+  return std::to_wstring(v / 10) + (v % 10 ? Tr(L".", L",") + std::to_wstring(v % 10) : L"") + L":1";
+}
 inline std::wstring SpeedText(int v) { return std::to_wstring(v + 1) + Tr(L" of 10", L" von 10"); }
 inline std::wstring MinutesText(int v) { return std::to_wstring(v) + Tr(L" min", L" Min."); }
 inline std::wstring ReminderText(int v) { return v ? MinutesText(v) : std::wstring(Tr(L"Off", L"Aus")); }
@@ -55,6 +58,11 @@ struct ColorOption {
   std::vector<uint32_t> colors;
   uint32_t Settings::*field = nullptr;
 };
+struct ChoiceOption {
+  const wchar_t* label = L"";
+  std::vector<std::wstring> names;
+  int Settings::*field = nullptr;
+};
 struct ToggleOption {
   const wchar_t* label;
   const wchar_t* sub;
@@ -67,8 +75,6 @@ inline std::vector<SliderOption> EffectSliders(Effect fx) {
   switch (fx) {
     case Effect::Spotlight:
       return {{Tr(L"Size", L"Größe"), 80, 500, &Settings::spotRadius, Pxs, fx}, dim, soft};
-    case Effect::Squarelight:
-      return {{Tr(L"Width", L"Breite"), 200, 1200, &Settings::squareWidth, Pxs, fx}, dim, soft};
     case Effect::Magnifier:
       return {{Tr(L"Magnification", L"Vergrößerung"), 15, 50, &Settings::zoomTenths, ZoomText, fx},
               {Tr(L"Lens size", L"Größe der Lupe"), 80, 400, &Settings::lensRadius, Pxs, fx}};
@@ -89,22 +95,37 @@ inline ColorOption EffectColors(Effect fx) {
   return {};
 }
 
+inline ChoiceOption EffectForms(Effect fx) {
+  if (fx != Effect::Spotlight && fx != Effect::Magnifier) return {};
+  return {Tr(L"Shape", L"Form"), {Tr(L"Round", L"Rund"), Tr(L"Angular", L"Eckig")},
+          fx == Effect::Spotlight ? &Settings::spotForm : &Settings::lensForm};
+}
+
+// Only for the angular shape: how wide it is, from a square on.
+inline SliderOption FormRatio(Effect fx) {
+  return {Tr(L"Width to height", L"Seitenverhältnis"), 10, 40, fx == Effect::Spotlight ? &Settings::spotRatio : &Settings::lensRatio, RatioText, fx, 1};
+}
+inline bool HasRatio(const Settings& s, Effect fx) {
+  const auto field = EffectForms(fx).field;
+  return field && s.*field == int(Form::Angular);
+}
+
 inline std::vector<ToggleOption> EffectToggles(Effect fx) {
   if (fx == Effect::Magnifier)
     return {{Tr(L"Live picture", L"Livebild"), Tr(L"Videos go on in the lens. Takes more power", L"Videos laufen in der Lupe weiter. Braucht mehr Leistung"),
              &Settings::liveLens}};
-  if (fx == Effect::Squarelight)
+  if (fx == Effect::Spotlight)
     return {{Tr(L"Draw the area", L"Bereich aufziehen"),
              Tr(L"Hold the button and drag. It stays until you press again", L"Taste halten und ziehen. Bleibt bis zum nächsten Druck"),
-             &Settings::squareDraw}};
+             &Settings::spotDraw}};
   if (fx != Effect::Draw) return {};
   return {{Tr(L"Clear on slide change", L"Beim Folienwechsel löschen"), L"", &Settings::clearInkOnSlide}};
 }
 
-inline const wchar_t* EffectNote(Effect fx) {
-  return fx == Effect::Spotlight || fx == Effect::Squarelight
-             ? Tr(L"Spotlight and Squarelight share the dimming and the soft edge.",
-                  L"Abdunkeln und Rand gelten für Spotlight und Rechteck gemeinsam.")
+inline const wchar_t* EffectNote(const Settings& s, Effect fx) {
+  return fx == Effect::Spotlight && s.spotDraw
+             ? Tr(L"If a hard press shows the Spotlight, too, only that one draws the area.",
+                  L"Zeigt auch der feste Druck Spotlight, zieht nur er den Bereich auf.")
              : L"";
 }
 
@@ -112,6 +133,7 @@ inline void ResetEffect(Settings& s, Effect fx) {
   const Settings d;
   for (const SliderOption& o : EffectSliders(fx)) s.*o.field = d.*o.field;
   if (const auto field = EffectColors(fx).field) s.*field = d.*field;
+  if (const auto field = EffectForms(fx).field) s.*field = d.*field, s.*FormRatio(fx).field = d.*FormRatio(fx).field;
   for (const ToggleOption& o : EffectToggles(fx)) s.*o.field = d.*o.field;
 }
 
@@ -216,8 +238,7 @@ inline std::vector<std::wstring> OwnScreenNames() {
 // ---------------------------------------------------------------- buttons
 // In the order in which they are offered. "Nothing" is only a choice for a button.
 inline const std::vector<Effect>& EffectChoices(bool withNone) {
-  static const std::vector<Effect> all = {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier,
-                                          Effect::Laser,     Effect::Draw,        Effect::None};
+  static const std::vector<Effect> all = {Effect::Spotlight, Effect::Magnifier, Effect::Laser, Effect::Draw, Effect::None};
   static const std::vector<Effect> some(all.begin(), all.end() - 1);
   return withNone ? all : some;
 }
