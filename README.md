@@ -33,7 +33,8 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 
 ## Features
 
-- **Both remotes**, Spotlight (1) and Spotlight 2, even at the same time.
+- **Both remotes**, Spotlight (1) and Spotlight 2, even at the same time. With both connected, a list in
+  Settings → Buttons chooses which one you set up.
 - **Five effects** while you hold the highlight button: Spotlight, Squarelight, Magnifier,
   laser dot and Draw. On the Spotlight 2, a light and a hard press each have their own.
 - **Draw an area**, if you want it (Settings → Effects → Squarelight): hold the button and drag. The
@@ -57,7 +58,8 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - **Pointer**: speed, back to the middle on every slide, or an effect that stays after letting go.
   With two screens it stays on the one with the show while you hold the button. That can be switched off.
 - **Breathing exercise**: a calm minute before the talk, guided by vibration.
-- **Vibration** strength (Spotlight 1) and **hard press force** (Spotlight 2) can be set.
+- **Vibration** strength (in three steps on the Spotlight 2) and **hard press force** (Spotlight 2)
+  can be set.
 - **Real laser** of the Spotlight 2: hold its Action button. The remote does this itself.
 - Works with the USB receivers, including a shared Logi Bolt receiver, and over Bluetooth.
 - English and German, light and dark, several monitors with different scaling.

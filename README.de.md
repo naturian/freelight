@@ -27,7 +27,8 @@ Siehe [Danksagung](#danksagung).
 
 ## Funktionen
 
-- **Beide Geräte**, Spotlight (1) und Spotlight 2, auch gleichzeitig.
+- **Beide Geräte**, Spotlight (1) und Spotlight 2, auch gleichzeitig. Sind beide verbunden, wählst du unter
+  Einstellungen → Tasten in einer Liste, welchen du einstellst.
 - **Fünf Effekte**, solange du die Highlight-Taste hältst: Spotlight, Rechteck, Lupe, Laserpunkt
   und Stift. Beim Spotlight 2 haben leichter und fester Druck je einen eigenen.
 - **Bereich aufziehen**, wenn du magst (Einstellungen → Effekte → Rechteck): Taste halten und ziehen. Der
@@ -55,7 +56,8 @@ Siehe [Danksagung](#danksagung).
   Loslassen stehen bleibt. Bei zwei Bildschirmen bleibt er auf dem mit der Präsentation, solange du die
   Taste hältst. Das lässt sich abschalten.
 - **Durchatmen**: eine ruhige Minute vor dem Vortrag, geführt durch Vibration.
-- **Vibrationsstärke** (Spotlight 1) und **nötiger Druck** (Spotlight 2) sind einstellbar.
+- **Vibrationsstärke** (beim Spotlight 2 in drei Stufen) und **nötiger Druck** (Spotlight 2) sind
+  einstellbar.
 - **Echter Laser** des Spotlight 2: Action-Taste halten. Das macht das Gerät selbst.
 - Funktioniert mit den USB-Empfängern, auch mit einem gemeinsam genutzten Logi-Bolt-Empfänger, und
   über Bluetooth.

@@ -384,6 +384,7 @@ static void AllOptions() {
   Pane(PANE_GENERAL);
   names("haptics", VibrateNames());
   slider(StrengthSlider());
+  names("step", StepNames());
   slider({Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, kAlarmSteps, nullptr, AlarmText, Effect::None, 1}, true);
   toggle(BatteryToggle());
   toggle(PauseToggle());
@@ -467,7 +468,7 @@ static void Rows() {
   host = FakeHost();
   host.there[1] = false;  // only the Spotlight 2
   Pane(PANE_GENERAL);
-  CHECK(!Get("strength"));
+  CHECK(!Get("strength") && Get("step"));
   Pane(PANE_BUTTONS);
   Use(Get("key"), 0);
   CHECK(!Get("model") && Get("light.spotlight") && Get("second.laser") && Get("pressure"));
@@ -482,7 +483,7 @@ static void Rows() {
   CHECK(!Get("model") && !Get("second.laser") && !Get("pressure") && dynamic_cast<Segments*>(Get("key"))->Count() == 2);
   CHECK(dynamic_cast<Tile*>(Get("light.spotlight"))->isChecked() && Has(L"Wechselt, was Halten zeigt"));
   Pane(PANE_GENERAL);
-  CHECK(Get("strength") && !Has(L"Nur Spotlight 1"));
+  CHECK(Get("strength") && !Get("step") && !Has(L"Nur Spotlight 1"));
   Pane(PANE_POINTER);
   CHECK(!Get("speed"));  // no way to set it
   host.there[1] = false;  // none
@@ -490,6 +491,23 @@ static void Rows() {
   CHECK(Get("speed") && !Get("speed")->isEnabled());
   Pane(PANE_BUTTONS);
   CHECK(Get("model") && !Get("act.0")->isEnabled() && Get("light.draw")->isEnabled());
+  host.there[0] = host.there[1] = true;  // both: a list to choose from
+  RefreshSettingsWindow();
+  auto* list = dynamic_cast<QComboBox*>(Get("model"));
+  CHECK(list && list->count() == 2 && list->itemText(0) == "Spotlight 1" && list->itemText(1) == "Spotlight 2");
+  for (const int i : {1, 0, 1}) {
+    Use(Get("model"), i);
+    list = dynamic_cast<QComboBox*>(Get("model"));
+    CHECK(list && list->currentIndex() == i && host.s.model == (i ? SPOTLIGHT_2 : SPOTLIGHT_1) && !Get("second.laser") == !i);
+  }
+  QPointer<QWidget> still = list;  // one goes while the list is open: the list stays until it is closed
+  list->showPopup();
+  host.there[1] = false;
+  RefreshSettingsWindow();
+  CHECK(still && Get("model") == still);
+  list->hidePopup();
+  Spin();
+  CHECK(!Get("model") && host.s.model == SPOTLIGHT_2);
 }
 
 // What the desktop cannot do, and what to do about it.
@@ -1130,7 +1148,7 @@ static void Keyboard() {
       if (reached.count(b)) n += b->isChecked() ? 1 : 100;
     return n == 1;
   };
-  CHECK(has(Get("key")) && has(Get("pressure")) && has(Get("model")) && has(Get("light.spotlight")->parentWidget()));
+  CHECK(has(Get("key")) && has(Get("pressure")) && reached.count(Get("model")) && has(Get("light.spotlight")->parentWidget()));
   // The picture: a click on a button shows its settings.
   auto* r = static_cast<RemoteView*>(Get("remote"));
   std::vector<QPoint> spot[3];

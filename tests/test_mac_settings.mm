@@ -298,7 +298,7 @@ static void Rows() {
   host = FakeHost();
   host.there[1] = false;  // only the Spotlight 2
   Pane(PANE_GENERAL);
-  CHECK(!Get("strength"));
+  CHECK(!Get("strength") && Get("step"));
   Pane(PANE_BUTTONS);
   Use(Get("key"), 0);
   CHECK(!Get("model") && Get("light.spotlight") && Get("second.laser") && Get("pressure"));
@@ -313,7 +313,7 @@ static void Rows() {
   CHECK(!Get("model") && !Get("second.laser") && !Get("pressure") && ((NSSegmentedControl*)Get("key")).segmentCount == 2);
   CHECK(((NSButton*)Get("light.spotlight")).state && Has(L"Wechselt, was Halten zeigt"));
   Pane(PANE_GENERAL);
-  CHECK(Get("strength") && !Has(L"Nur Spotlight 1"));
+  CHECK(Get("strength") && !Get("step") && !Has(L"Nur Spotlight 1"));
   Pane(PANE_POINTER);
   CHECK(!Get("speed") && Get("steady"));  // no way to set it
   host.there[1] = false;  // none
@@ -323,6 +323,23 @@ static void Rows() {
   CHECK(top("speed") < top("steady") && top("steady") < top("movement.0") && Has(L"Beruhigt eine zittrige Hand"));
   Pane(PANE_BUTTONS);
   CHECK(Get("model") && !((NSControl*)Get("act.0")).enabled && ((NSControl*)Get("light.draw")).enabled);
+  host.there[0] = host.there[1] = true;  // both: a list to choose from
+  RefreshSettingsWindow();
+  CHECK([((NSPopUpButton*)Get("model")).itemTitles isEqual:(@[@"Spotlight 1", @"Spotlight 2"])]);
+  for (const int i : {1, 0, 1}) {
+    Use(Get("model"), i);
+    CHECK(((NSPopUpButton*)Get("model")).indexOfSelectedItem == i && host.s.model == (i ? SPOTLIGHT_2 : SPOTLIGHT_1) && !Get("second.laser") == !i);
+  }
+  FLPopUp* list = (FLPopUp*)Get("model");  // one goes while the list is open: the list stays until it is closed
+  [list menuWillOpen:list.menu];
+  host.there[1] = false;
+  RefreshSettingsWindow();
+  CHECK(Get("model") == list);
+  [list menuDidClose:list.menu];
+  Spin();
+  CHECK(!Get("model") && host.s.model == SPOTLIGHT_2);
+  host.there[0] = false;
+  RefreshSettingsWindow();
   host.pointer = false;
   Pane(PANE_POINTER);
   CHECK(!((NSControl*)Get("running.0")).enabled && Has(L"Dieses macOS lässt es nicht zu"));
