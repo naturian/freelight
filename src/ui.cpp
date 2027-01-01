@@ -2522,6 +2522,8 @@ HWND UiPreviewSetup(int pane, Effect fx, int dpi, bool focus, bool dark) {
   if (focus) {
     MoveFocus(1);
     MoveFocus(1);
+    if (pane == PANE_HELP) ScrollTo(MaxScroll());  // all of the card with the addresses
+    u.scroll = u.scrollTarget;
   }
   return u.hwnd;
 }
