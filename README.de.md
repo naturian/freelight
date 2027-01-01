@@ -51,7 +51,7 @@ Siehe [Danksagung](#danksagung).
 - **Alarme**: zu einer Uhrzeit und bei schwachem Akku.
 - **Zeiger**: Geschwindigkeit, bei jeder Folie zurück in die Mitte, oder ein Effekt, der nach dem
   Loslassen stehen bleibt.
-- **Durchatmen**: 75 ruhige Sekunden vor dem Vortrag, geführt durch Vibration.
+- **Durchatmen**: eine ruhige Minute vor dem Vortrag, geführt durch Vibration.
 - **Vibrationsstärke** (beim Spotlight 2 in drei Stufen) und **nötiger Druck** (Spotlight 2) sind
   einstellbar.
 - **Echter Laser** des Spotlight 2: Action-Taste halten. Das macht das Gerät selbst.

@@ -911,19 +911,20 @@ void Breathing() {
   printf("breathing\n");
   Desk d;
   d.Press(S2, BTN_ACTION);
-  d.Wait(3000 - 45);
+  d.Wait(5000 - 45);
   d.Is("the action button starts it", "v", "two:tick4");
   d.Wait(100);
-  d.Is("breathe in after 3 s", "v", "two:pulses2 one:pulses2");
-  d.Wait(5800);
-  d.Is("... and hold", "v", "");
+  d.Is("breathe in after 5 s", "v", "two:pulses1 one:pulses1");
+  d.Wait(4500);
+  d.Is("... for a while", "v", "");
   d.Wait(200);
-  d.Is("breathe out after 6 more", "v", "two:pulses1 one:pulses1");
+  d.Is("a little more", "v", "two:pulses1 one:pulses1");
+  d.Wait(2400);
+  d.Is("breathe out", "v", "two:pulses2 one:pulses2");
   d.one.connected = false;
-  d.Wait(66000);
-  d.Is("six rounds and a tick at the end", "v",
-       "two:pulses2 two:pulses1 two:pulses2 two:pulses1 two:pulses2 two:pulses1 two:pulses2 two:pulses1 "
-       "two:pulses2 two:pulses1 two:tick4");
+  d.Wait(61500);
+  d.Is("four rounds and a tick at the end", "v",
+       "two:pulses1 two:pulses1 two:pulses2 two:pulses1 two:pulses1 two:pulses2 two:pulses1 two:pulses1 two:pulses2 two:tick4");
   d.Yes("over", d.e.BreathMs() < 0 && !d.os.timers.count(TIMER_BREATH));
   d.one.connected = true;
   d.e.ToggleBreath();

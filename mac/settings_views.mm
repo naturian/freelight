@@ -598,7 +598,7 @@ const CGFloat kRemoteHeight = 420;
   const Breath b = Breath::At(self.ms);
   // Without animations the circle only changes between breathing in and out.
   const bool still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-  const CGFloat full = still ? (b.phase == Breath::In || b.phase == Breath::Hold ? 1 : 0) : CGFloat(b.size);
+  const CGFloat full = still ? (b.Filling() ? 1 : 0) : CGFloat(b.size);
   const CGFloat most = self.bounds.size.width / 2 - 1, r = most * (14 + 28 * full) / 42;
   const NSPoint m = Middle(self.bounds);
   Stroke(Oval(m, most), [NSColor.labelColor colorWithAlphaComponent:0.18], 1.5);

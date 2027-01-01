@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "../src/presenter.h"
+#include "breath_mac.h"
 #include "cursor_mac.h"
 #include "guard_mac.h"
 #include "input_mac.h"
@@ -129,7 +130,16 @@ class App : Remotes, public MacSession, public MacUiHost {
     UpdateItem();
     RefreshSettingsWindow();
   }
-  void LiveChanged() override { RepaintSettingsWindow(); }
+  void LiveChanged() override {
+    RepaintSettingsWindow();
+    if (!breathBegins_(engine_.BreathMs()) || PresentationRunning()) return;  // never over the slides
+    breath_.time = [this] { return engine_.BreathMs(); };
+    breath_.mayShow = [this] { return !PresentationRunning(); };
+    breath_.stop = [this] {
+      if (engine_.BreathMs() >= 0) engine_.ToggleBreath();
+    };
+    breath_.Open();
+  }
   void Pressed(const demo::What& w) override { SettingsWindowPressed(w); }
   bool SeesMotion(Model m) override {
     if (m == SPOTLIGHT_1) return input_.Hears(Source::Spotlight1);
@@ -152,6 +162,8 @@ class App : Remotes, public MacSession, public MacUiHost {
   void CheckOtherApp(bool first);
 
   MacInput input_;
+  MacBreath breath_;
+  breath::Start breathBegins_;
   PermissionFlow flow_;
   PermissionRounds rounds_;
   NSStatusItem* item_ = nil;
@@ -229,6 +241,7 @@ void App::Start(FLDelegate* delegate, bool background, Effect demo) {
 void App::Stop() {
   if (!running_) return;
   guard::again = nullptr;  // whatever happens on the way out, we are meant to go
+  breath_.Close();
   CloseSettingsWindow();  // a slider may still show its preview
   input_.Stop();
   End();

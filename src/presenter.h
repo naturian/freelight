@@ -29,6 +29,7 @@ class Presenter : public RemoteLink {
   void Stop();
   void Configure(const Config& c) override;
   void PlayHaptic(uint8_t waveform) override;
+  void PlayBreath(int step) override;
   // An alarm: this many strong pulses in a row, even if the remote has been resting. urgent:
   // time is up (the Spotlight 2 has a gentle and an insistent vibration).
   void PlayAlarm(int pulses, bool urgent = false) override;
@@ -72,6 +73,9 @@ class Presenter : public RemoteLink {
   bool Pulse(uint8_t waveform, bool strong, bool wait);
   uint8_t gentleWave_ = 0, urgentWave_ = 0;  // Spotlight 2: waveforms that really vibrate
   void StepAlarm();
+  void StepBreath();
+  void StopBreath();
+  void StepHum();
   double alarmAt_ = 0;  // when the next pulse is due
   int alarmSent_ = 0, alarmMisses_ = 0;
   bool alarmLoud_ = false;  // Spotlight 2: at full strength for the alarm
@@ -98,6 +102,10 @@ class Presenter : public RemoteLink {
   std::vector<uint8_t> hapticQueue_;
   int alarm_ = 0;  // pulses still to play
   bool alarmUrgent_ = false;
+  bool breath_ = false, breathStop_ = false;  // a breath to play; the one playing is to end
+  int hum_ = 0;  // Spotlight 1: vibrates on and on this strongly (0 to 100)
+  double humAt_ = 0, humUntil_ = 0;
+  double breathUntil_ = 0;                     // the remote is playing one, at most until then
   unsigned alarmId_ = 0;  // goes up with every new alarm
   Config cfg_;
   std::wstring name_;
@@ -135,6 +143,7 @@ class Presenter : public RemoteLink {
   hidpp::Reply WriteForce(ForceButton& f, uint16_t value, const hidpp::Reply* fresh);
 
   // read from reader threads
+  std::atomic<bool> hasBreath_{false};  // the remote has a waveform for a whole breath
   std::atomic<uint8_t> devIdx_{0xFF}, idxReprog_{0}, idxHaptic_{0}, idxBattery_{0},
       idxWireless_{0}, idxForce_{0}, idxVibrate_{0}, idxSpeed_{0};
   std::atomic<bool> viaReceiver_{false}, unifiedBattery_{true};

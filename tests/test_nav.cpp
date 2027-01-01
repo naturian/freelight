@@ -8,6 +8,7 @@
 #endif
 #include "../src/nav.h"
 #include "../src/talk.h"
+#include "../src/breath_run.h"
 
 int main() {
   std::string log;
@@ -84,16 +85,32 @@ int main() {
   // breathing: phases in order, and never a jump in size
   float size = 0, jump = 0;
   int last = -1;
-  for (double at = 0; at <= 76000; at += 33) {
+  for (double at = 0; at <= Breath::kAll + 1000; at += 33) {
     const Breath b = Breath::At(at);
-    if (b.phase != last) log += "RIHOD"[last = b.phase];
+    if (b.phase != last) log += "RIMOD"[last = b.phase];
     jump = b.size - size > jump ? b.size - size : size - b.size > jump ? size - b.size : jump;
     size = b.size;
   }
-  is("breathing", "RIHOIHOIHOIHOIHOIHOD");
-  if (jump > .02f || Breath::At(74900).phase != Breath::Out || Breath::At(75000).phase != Breath::Done) {
-    printf("  FAIL  breathing is smooth and takes 75 s\n");
+  is("breathing", "RIMOIMOIMOIMOD");
+  if (jump > .02f || Breath::At(Breath::kAll - 100).phase != Breath::Out || Breath::At(Breath::kAll).phase != Breath::Done) {
+    printf("  FAIL  breathing is smooth and ends in time\n");
     ++bad;
+  }
+  // the window of it: says "done" for four seconds, but closes at once if it was stopped
+  {
+    breath::Run r;
+    breath::Start begins;
+    log += begins(-1) ? "x" : "";
+    log += begins(5) ? "b" : "x";
+    log += begins(500) ? "x" : "-";
+    log += begins(3) ? "b" : "x";  // started again
+    log += r.Tick(9000, 0) ? "o" : "x";
+    log += r.Tick(-1, 33) ? "x" : "c";
+    r.Begin();
+    log += r.Tick(Breath::kAll - 20, 0) && !r.Over() ? "o" : "x";
+    log += r.Tick(-1, 33) && r.Over() && r.Tick(-1, 4000) ? "d" : "x";
+    log += r.Tick(-1, 4100) ? "x" : "c";
+    is("the window of the breathing exercise", "b-bocodc");
   }
   printf("%s\n", bad ? "FAILED" : "PASSED");
   return bad ? 1 : 0;

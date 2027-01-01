@@ -1030,7 +1030,7 @@ void TalkPage(Page& p) {
   NSView* box = [[FLFlipped alloc] initWithFrame:NSMakeRect(0, 0, p.w - 2 * kPad, 84)];
   const CGFloat tx = 84 + 18, room = box.frame.size.width - tx - go.frame.size.width - 14;
   NSTextField* now = Label(L"X", Body(), NSColor.labelColor);
-  NSTextField* sub = Label(Tr(L"75 seconds. Two pulses: breathe in, one: out.", L"75 Sekunden. Zweimal vibrieren: einatmen, einmal: aus."),
+  NSTextField* sub = Label(Tr(L"In, a little more, then out slowly. Four times, guided by vibration.", L"Einatmen, noch etwas mehr, lang ausatmen. Viermal, mit Vibration."),
                            Small(), NSColor.secondaryLabelColor);
   Place(now, tx, 24, room);
   Place(sub, tx, 43, room);
@@ -1044,7 +1044,7 @@ void TalkPage(Page& p) {
     b.ms = ms;
     NSString* text = Ns(at == Breath::Ready  ? Tr(L"Get ready…", L"Gleich geht es los …")
                         : at == Breath::In   ? Tr(L"Breathe in", L"Einatmen")
-                        : at == Breath::Hold ? Tr(L"Hold", L"Halten")
+                        : at == Breath::More ? Tr(L"A little more", L"Noch etwas mehr")
                         : at == Breath::Out  ? Tr(L"Breathe out", L"Ausatmen")
                                              : Tr(L"Calm down before the talk", L"Vor dem Vortrag zur Ruhe kommen"));
     if ([now.stringValue isEqual:text]) return;

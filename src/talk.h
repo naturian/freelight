@@ -74,14 +74,18 @@ inline bool ClockReached(int last, int now, int alarm) {
   return gone > 0 && gone <= 10 && until > 0 && until <= gone;
 }
 
-// A short lead-in, then six slow breaths: 4 s in, 2 s hold, 6 s out. 75 seconds in all.
+// The "physiological sigh": breathe in, a little more on top, then out slowly. After a short
+// lead-in four rounds of it.
 struct Breath {
-  enum Phase { Ready = 0, In, Hold, Out, Done };
+  enum Phase { Ready = 0, In, More, Out, Done };
   Phase phase = Done;
   float size = 0;  // how full the lungs are, 0..1
+  int round = 0;   // 0..kRounds - 1
 
-  static constexpr double kLead = 3000, kIn = 4000, kHold = 2000, kOut = 6000;
-  static constexpr int kRounds = 6;
+  static constexpr double kLead = 5000, kIn = 4600, kMore = 2300, kOut = 9700;
+  static constexpr int kRounds = 4;  // of 16.6 s: as long as the Spotlight 2's own vibration for it
+  static constexpr double kAll = kLead + kRounds * (kIn + kMore + kOut);
+  static constexpr float kFirst = 0.56f;  // as full as the first breath makes them
 
   static Breath At(double ms) {
     Breath b;
@@ -90,21 +94,23 @@ struct Breath {
       b.phase = Ready;
       return b;
     }
+    if (ms >= kAll) return b;
     ms -= kLead;
-    const double round = kIn + kHold + kOut;
-    if (ms >= kRounds * round) return b;
-    ms -= int(ms / round) * round;
+    const double round = kIn + kMore + kOut;
+    b.round = int(ms / round);
+    ms -= b.round * round;
     const auto ease = [](double t) { return float(t * t * (3 - 2 * t)); };
     if (ms < kIn) {
       b.phase = In;
-      b.size = ease(ms / kIn);
-    } else if (ms < kIn + kHold) {
-      b.phase = Hold;
-      b.size = 1;
+      b.size = kFirst * ease(ms / kIn);
+    } else if (ms < kIn + kMore) {
+      b.phase = More;
+      b.size = kFirst + (1 - kFirst) * ease((ms - kIn) / kMore);
     } else {
       b.phase = Out;
-      b.size = 1 - ease((ms - kIn - kHold) / kOut);
+      b.size = 1 - ease((ms - kIn - kMore) / kOut);
     }
     return b;
   }
+  bool Filling() const { return phase == In || phase == More; }
 };

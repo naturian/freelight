@@ -1065,7 +1065,7 @@ void TalkPage(Page& p) {
   QLabel* what = Label(L"", p.Body(), p.t.text);
   texts->addStretch(1);
   texts->addWidget(what);
-  texts->addWidget(Label(Tr(L"75 seconds. Two pulses: breathe in, one: out.", L"75 Sekunden. Zweimal vibrieren: einatmen, einmal: aus."),
+  texts->addWidget(Label(Tr(L"In, a little more, then out slowly. Four times, guided by vibration.", L"Einatmen, noch etwas mehr, lang ausatmen. Viermal, mit Vibration."),
                          Small(g_ui->window), p.t.soft));
   texts->addStretch(1);
   row->addWidget(b);
@@ -1080,7 +1080,7 @@ void TalkPage(Page& p) {
     b->Set(ms);
     const QString text = at == Breath::Ready  ? Tr("Get ready…", "Gleich geht es los …")
                          : at == Breath::In   ? Tr("Breathe in", "Einatmen")
-                         : at == Breath::Hold ? Tr("Hold", "Halten")
+                         : at == Breath::More ? Tr("A little more", "Noch etwas mehr")
                          : at == Breath::Out  ? Tr("Breathe out", "Ausatmen")
                                               : Tr("Calm down before the talk", "Vor dem Vortrag zur Ruhe kommen");
     if (what->text() == text) return;
