@@ -26,6 +26,7 @@ class X11Desktop : public Desktop {
 
   void SetLook(const Settings& s) override;
   void SetEffect(Effect e) override;
+  void SetArea(Area a) override;
   void HideCursor(bool hide) override;
   void RefreshLens() override {}  // it is live
   void ClearInk() override;
@@ -35,6 +36,7 @@ class X11Desktop : public Desktop {
   void HideClock() override;
 
   void PointerTo(int screen) override;
+  void KeepOn(int screen) override;
   bool IntoShow() override;
 
  private:

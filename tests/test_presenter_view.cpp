@@ -173,6 +173,24 @@ int main() {
   Gone();
   CHECK(Near(At(inView(950, 900)), RGB(240, 240, 240)));
 
+  // An area that is drawn from one corner to the other: in the copy, too, and it stays when the pointer goes.
+  to(inShow(200, 200));
+  Run(50);
+  o.SetArea(Area::Drag);
+  o.SetEffect(Effect::Squarelight);
+  Run(400);
+  to(inShow(560, 420));
+  Run(500);
+  o.SetArea(Area::Stay);
+  to(inShow(950, 900));
+  Run(900);
+  for (const POINT in : {POINT{240, 240}, POINT{520, 240}, POINT{520, 390}}) CHECK(Near(At(inShow(in.x, in.y)), RGB(240, 240, 240)));
+  CHECK(Near(At(inShow(160, 240)), RGB(48, 48, 48)) && Near(At(inShow(620, 240)), RGB(48, 48, 48)) && Near(At(inShow(240, 200 - 10)), RGB(48, 48, 48)));
+  CHECK(Near(At(inView(500, 230)), two ? RGB(240, 240, 240) : RGB(48, 48, 48)) && GetGValue(At(inView(950, 230))) < (two ? 60 : 24));
+  o.SetEffect(Effect::None);
+  Gone();
+  CHECK(Near(At(inView(950, 230)), RGB(240, 240, 240)) && Near(At(inShow(160, 240)), RGB(240, 240, 240)));
+
   // The magnifier: from the middle of the yellow box one sees no green that is just outside it.
   to(inShow(760, 520));
   Run(50);

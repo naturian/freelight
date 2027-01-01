@@ -34,6 +34,8 @@ const XML = `<node><interface name="${IFACE}">
   <method name="Hello"><arg name="state" type="s" direction="out"/></method>
   <method name="SetLook"><arg name="look" type="s" direction="in"/></method>
   <method name="SetEffect"><arg name="name" type="s" direction="in"/></method>
+  <method name="SetArea"><arg name="name" type="s" direction="in"/></method>
+  <method name="KeepOn"><arg name="screen" type="i" direction="in"/></method>
   <method name="HidePointer"><arg name="hide" type="b" direction="in"/></method>
   <method name="ClearInk"/>
   <method name="ShowMessage"><arg name="text" type="s" direction="in"/></method>
@@ -98,7 +100,7 @@ export default class FreelightExtension extends Extension {
       'visibility-changed', () => this._show(() => this._effects.pointerShown()), this);
 
     const service = {Version: VERSION};
-    for (const name of ['SetLook', 'SetEffect', 'HidePointer', 'ClearInk', 'ShowMessage', 'ShowClock', 'HideClock', 'MovePointer',
+    for (const name of ['SetLook', 'SetEffect', 'SetArea', 'KeepOn', 'HidePointer', 'ClearInk', 'ShowMessage', 'ShowClock', 'HideClock', 'MovePointer',
       'GetPointer', 'SetPresenter', 'IntoShow', 'TakeEsc', 'Bye'])
       service[`${name}Async`] = (args, call) => this._answer(call, () => this[name](...args));
     service.HelloAsync = (_args, call) => this._answer(call, () => this._hello(call.get_sender()), true);
@@ -201,6 +203,17 @@ export default class FreelightExtension extends Extension {
     if (!EFFECTS.includes(name))
       throw new Error('no such effect');
     this._show(() => this._effects.setEffect(name));
+  }
+
+  SetArea(name) {
+    if (!['none', 'drag', 'stay'].includes(name))
+      throw new Error('no such area');
+    this._show(() => this._effects.setArea(name));
+  }
+
+  // The number of the screen that the pointer is not to leave. -1: it may go everywhere.
+  KeepOn(screen) {
+    this._show(() => this._effects.keepOn(screen));
   }
 
   HidePointer(hide) {

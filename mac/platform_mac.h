@@ -48,6 +48,7 @@ class MacPlatform : public Platform {
   virtual bool ScreenFilled();
   void Recenter() override;
   void IntoShow() override;
+  void KeepInShow(bool on) override;
   void HideCursor(bool hide) override { overlay_.HideCursor(hide); }
   void HoldPointerSpeed(int level) override { macspeed::Hold(level); }
   void ReleasePointerSpeed() override { macspeed::Release(); }
@@ -57,6 +58,7 @@ class MacPlatform : public Platform {
     guard::Effect(e != Effect::None);
     overlay_.SetEffect(e);
   }
+  void SetArea(Area a) override { overlay_.SetArea(a); }
   void Toast(const std::wstring& text) override { overlay_.Toast(text); }
   void ClearInk() override { overlay_.ClearInk(); }
   bool HasInk() override { return overlay_.HasInk(); }
@@ -98,6 +100,8 @@ class MacPlatform : public Platform {
   CGEventSourceRef source_ = nullptr;
   bool told_ = false;       // that sending is not allowed
   bool held_ = false;       // the left button, by us
+  bool boxed_ = false;      // the pointer stays in box_, if that is not empty
+  DisplayBox box_;
   double movedAt_ = -1e9;   // when we last moved the pointer, and where to
   CGPoint movedTo_{};
   double clickedAt_ = -1e9; // for double clicks

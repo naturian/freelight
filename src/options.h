@@ -93,6 +93,10 @@ inline std::vector<ToggleOption> EffectToggles(Effect fx) {
   if (fx == Effect::Magnifier)
     return {{Tr(L"Live picture", L"Livebild"), Tr(L"Videos go on in the lens. Takes more power", L"Videos laufen in der Lupe weiter. Braucht mehr Leistung"),
              &Settings::liveLens}};
+  if (fx == Effect::Squarelight)
+    return {{Tr(L"Draw the area", L"Bereich aufziehen"),
+             Tr(L"Hold the button and drag. It stays until you press again", L"Taste halten und ziehen. Bleibt bis zum nächsten Druck"),
+             &Settings::squareDraw}};
   if (fx != Effect::Draw) return {};
   return {{Tr(L"Clear on slide change", L"Beim Folienwechsel löschen"), L"", &Settings::clearInkOnSlide}};
 }
@@ -124,7 +128,10 @@ inline std::vector<ToggleOption> MovementToggles() {
            Tr(L"After a short pause", L"Nach einer kurzen Pause"), &Settings::recenter},
           {Tr(L"Back to the middle on every slide", L"Bei jeder Folie zurück in die Mitte"),
            Tr(L"When you turn the slide with the remote", L"Wenn du mit dem Spotlight weiterblätterst"),
-           &Settings::centerOnSlide}};
+           &Settings::centerOnSlide},
+          {Tr(L"Stay on the presentation", L"Auf der Präsentation bleiben"),
+           Tr(L"With two screens, while the button is held", L"Bei zwei Bildschirmen, solange die Taste gehalten ist"),
+           &Settings::boxIn}};
 }
 inline std::vector<ToggleOption> RunningToggles() {
   return {{Tr(L"Hide the pointer", L"Mauszeiger ausblenden"),

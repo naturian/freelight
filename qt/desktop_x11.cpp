@@ -137,6 +137,7 @@ struct X11Desktop::Impl {
   // What is drawn. Three of them, because the live picture in the lens goes between our own pixels: all but the signs is in canvas,
   // message and clock are above the lens, and what was drawn with the pen is needed once more, alone, to be enlarged.
   Canvas canvas, ink, signs;
+  int keep = -1;  // the screen that the pointer is not to leave
   QRect toastAt;
   int toastOn = -1;
   bool toastUp = false;
@@ -449,6 +450,9 @@ struct X11Desktop::Impl {
     const double now = NowMs();
     Canvas::Point p = last;
     if (Where(&p)) pixels.Answered();  // it has done everything we asked before
+    if (canvas.KeepOn(keep, &p)) {
+      XWarpPointer(x.d, kNone, x.root, 0, 0, 0, 0, int(std::lround(p.x)), int(std::lround(p.y)));
+    }
     const bool moved = p.x != last.x || p.y != last.y;
     last = p;
     if (topsStale) LookAtTops(now);
@@ -889,6 +893,12 @@ void X11Desktop::SetEffect(Effect e) {
   if (e != Effect::None || d_->open) d_->Want();
 }
 
+void X11Desktop::SetArea(Area a) {
+  if (!d_) return;
+  d_->canvas.SetArea(a);
+  if (d_->open) d_->Want();
+}
+
 void X11Desktop::HideCursor(bool hide) {
   if (!d_) return;
   d_->canvas.HideCursor(hide);
@@ -945,6 +955,10 @@ void X11Desktop::PointerTo(int screen) {
   XWarpPointer(d_->x.d, kNone, d_->x.root, 0, 0, 0, 0, c.x(), c.y());
   XFlush(d_->x.d);
   if (d_->effect != Effect::None) d_->Want();
+}
+
+void X11Desktop::KeepOn(int screen) {
+  if (d_) d_->keep = screen;
 }
 
 bool X11Desktop::IntoShow() {

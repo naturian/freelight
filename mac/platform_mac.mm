@@ -371,6 +371,32 @@ void MacPlatform::IntoShow() {
   movedAt_ = -1e9;
 }
 
+// macOS cannot keep it there, so it is put back. The overlay does not even show it elsewhere in between.
+void MacPlatform::KeepInShow(bool on) {
+  if (!on) {
+    boxed_ = false;
+    box_ = DisplayBox();
+    overlay_.KeepIn(0, 0, 0, 0);
+    return;
+  }
+  if (!std::exchange(boxed_, true)) {
+    const std::vector<DisplayBox> screens = Displays();
+    const int i = screens.size() > 1 ? Show().screen : -1;
+    if (i < 0 || size_t(i) >= screens.size()) return;
+    box_ = screens[size_t(i)];
+    overlay_.KeepIn(box_.x, box_.y, box_.w, box_.h);
+    const CGPoint p = Pointer();
+    if (DisplayAt(screens, p.x, p.y) != i) Recenter();
+  }
+  if (box_.w <= 0) return;
+  const CGPoint p = Pointer();
+  const CGPoint to = CGPointMake(Clamp(double(p.x), box_.x, box_.x + box_.w - 1), Clamp(double(p.y), box_.y, box_.y + box_.h - 1));
+  if (std::abs(p.x - to.x) < 1 && std::abs(p.y - to.y) < 1) return;
+  CGWarpMouseCursorPosition(to);
+  CGAssociateMouseAndMouseCursorPosition(true);
+  movedAt_ = -1e9;
+}
+
 // -------------------------------------------------------------------------- screen
 // Only with a second screen, and never on one the audience sees.
 void MacPlatform::ShowClock(const ClockView& v) {

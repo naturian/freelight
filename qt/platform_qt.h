@@ -41,12 +41,14 @@ class QtPlatform : public Platform, public DesktopHost {
   bool CanPan() override;
   void Recenter() override;
   void IntoShow() override;
+  void KeepInShow(bool on) override;
   void HideCursor(bool hide) override { desktop_->HideCursor(hide); }
   void HoldPointerSpeed(int level) override;
   void ReleasePointerSpeed() override;
 
   void SetLook(const Settings& s) override;
   void SetEffect(Effect e) override;
+  void SetArea(Area a) override { desktop_->SetArea(a); }
   void Toast(const std::wstring& text) override { desktop_->Toast(text); }
   void ClearInk() override { desktop_->ClearInk(); }
   bool HasInk() override { return desktop_->HasInk(); }
@@ -117,4 +119,5 @@ class QtPlatform : public Platform, public DesktopHost {
   bool stays_ = false, escTaken_ = false;
   int escSending_ = 0;  // our own Esc is on its way to the show
   Effect shown_ = Effect::None;
+  bool boxed_ = false;  // see KeepInShow
 };

@@ -79,6 +79,74 @@ inline HoleShape HoleFor(const OverlayParams& p, bool rect, float scale) {
   return h;
 }
 
+// An area that is drawn, from one corner to the other, in pixels. The first corner stays exactly where it is, and it is never
+// smaller than a finger's width. x, y: its middle. The sides are even, so that is between two pixels.
+struct AreaHole {
+  HoleShape shape;
+  int x = 0, y = 0;
+};
+constexpr float kAreaLeast = 12, kAreaCorner = 18, kAreaFeather = 56;  // units of the settings
+
+struct AreaLook {
+  int least = 0, corner = 0, feather = 0;
+};
+inline AreaLook AreaLookFor(const OverlayParams& p, float scale) {
+  return {std::max(int(kAreaLeast * scale + 0.5f), 2), int(kAreaCorner * scale + 0.5f), int(kAreaFeather * scale * p.softness / 100.f)};
+}
+
+// (Again in linux/gnome-extension/effects.js.)
+inline AreaHole HoleForArea(const OverlayParams& p, int x0, int y0, int x1, int y1, float scale) {
+  const AreaLook l = AreaLookFor(p, scale);
+  AreaHole a;
+  a.shape.halfW = std::max((std::abs(x1 - x0) + 1) / 2, l.least);
+  a.shape.halfH = std::max((std::abs(y1 - y0) + 1) / 2, l.least);
+  a.x = x1 < x0 ? x0 - a.shape.halfW : x0 + a.shape.halfW;
+  a.y = y1 < y0 ? y0 - a.shape.halfH : y0 + a.shape.halfH;
+  const int inner = std::min(a.shape.halfW, a.shape.halfH);
+  a.shape.corner = std::min(l.corner, inner);
+  a.shape.feather = std::min(l.feather, inner * 2 / 3);
+  return a;
+}
+
+// Along the straight edges every pixel is like the one beside it. So a small tile does for an area of any size: its
+// corners as they are, and the pixels in its middle again and again.
+inline HoleShape SmallHole(HoleShape h) {
+  const int m = std::max(h.corner, h.feather) + 1;
+  h.halfW = std::min(h.halfW, m);
+  h.halfH = std::min(h.halfH, m);
+  return h;
+}
+// Which pixel of the small tile belongs to this one of the large one. Sizes of the whole tiles.
+inline int SmallAt(int i, int large, int small) {
+  return i < small / 2 ? i : i >= large - small / 2 ? i - (large - small) : small / 2;
+}
+
+// Where the area is, on the map of all screens: what Area says, one frame after the other.
+class AreaCorners {
+ public:
+  struct Point {
+    double x = 0, y = 0;
+  };
+  void Set(Area a) {
+    if (a == Area::Drag) begun_ = false;
+    is_ = a;
+  }
+  bool On() const { return is_ != Area::None; }
+  void Frame(Point p) {
+    if (!begun_) from_ = p;
+    if (!begun_ || is_ == Area::Drag) to_ = p;
+    begun_ = true;
+  }
+  void Forget() { begun_ = false; }
+  Point From() const { return from_; }  // its screen is the one that is dimmed
+  Point To() const { return to_; }      // may be on another one: the area ends at the edge then
+
+ private:
+  Area is_ = Area::None;
+  bool begun_ = false;
+  Point from_, to_;
+};
+
 // The hole is drawn into a tile a little larger than itself. Both sides are even.
 constexpr int kHolePad = 2;
 inline int HoleTileW(const HoleShape& h) { return 2 * h.halfW + 2 * kHolePad; }

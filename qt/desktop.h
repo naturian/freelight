@@ -89,6 +89,7 @@ class Desktop {
   // ---- what is shown
   virtual void SetLook(const Settings& s) = 0;
   virtual void SetEffect(Effect e) = 0;      // follows the pointer until None, which lets it fade out
+  virtual void SetArea(Area) {}              // see Platform
   virtual void HideCursor(bool hide) = 0;    // with the magnifier only while there is a lens to see
   virtual void RefreshLens() = 0;            // the slide may have changed. Nothing to do for a live one
   virtual void ClearInk() = 0;               // fades out
@@ -102,6 +103,8 @@ class Desktop {
 
   // ---- pointer, clicks and Esc
   virtual void PointerTo(int screen) = 0;    // into the middle of it
+  // The pointer, or at least the effect, does not leave this screen. -1: it may go everywhere.
+  virtual void KeepOn(int) {}
   // From the slide in the presenter view to the same place of the show. False: it is not on that, or nobody knows where that is.
   virtual bool IntoShow() { return false; }
   // A click, a drag or the wheel is about to be sent and has to reach what is below us. Call go once it would, now or

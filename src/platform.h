@@ -80,6 +80,9 @@ class Platform {
   virtual bool CanPan() = 0;       // would dragging pan here?
   virtual void Recenter() = 0;     // the pointer into the middle of the show
   virtual void IntoShow() {}       // ... out of the presenter view, to the same place of the slide
+  // With a show on one of several screens the pointer does not leave that one; if it is elsewhere, it is put into the middle.
+  // Said again and again while the button is held, until false.
+  virtual void KeepInShow(bool) {}
   virtual void HideCursor(bool hide) = 0;
   virtual void HoldPointerSpeed(int level) = 0;  // the button is held (0..9)
   virtual void ReleasePointerSpeed() = 0;
@@ -87,6 +90,9 @@ class Platform {
   // The effects and the clock.
   virtual void SetLook(const Settings& s) = 0;
   virtual void SetEffect(Effect e) = 0;
+  // Only for the squarelight: said before SetEffect, and again while it is shown. Drag: a new area begins where the pointer
+  // is, and its other corner follows. Stay: it remains as it is now.
+  virtual void SetArea(Area) {}
   virtual void Toast(const std::wstring& text) = 0;
   virtual void ClearInk() = 0;
   virtual bool HasInk() = 0;

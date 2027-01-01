@@ -195,7 +195,10 @@ yes "the magnifier" '[ $(small 830 520) = e6b428 ] && [ $(at 830 520) = e6b428 ]
 say latch magnifier; sleep 0.3
 xdotool mousemove $((48 + 480 * 200 / 1000)) $((90 + 540 * 220 / 1000)); say first laser; say light 1; sleep 0.3; s=$(state)
 yes "an effect that begins on the slide in the presenter view begins at the same place of the show" '[[ "$s" == *pointer=115[0-3],23[6-9]* ]]'
-say light 0
+xdotool mousemove 1200 500; sleep 0.1; xdotool mousemove 300 510; sleep 0.2; s=$(state)
+yes "while the button is held it stays on the show" '[[ "$s" == *pointer=960,510* ]]'
+say light 0; xdotool mousemove 300 510; sleep 0.2; s=$(state)
+yes "... and then it may leave" '[[ "$s" == *pointer=300,510* ]]'
 to 200 230; say first draw; say light 1
 for i in $(seq 30); do xdotool mousemove_relative -- 10 0; sleep 0.01; done; sleep 0.3; say light 0; sleep 0.4; shot presenter-ink
 yes "a drawing, too" '[ $(at 350 230) = ff3b30 ] && [ $(small 350 230) = ff3b30 ]'

@@ -69,6 +69,16 @@ void Image::Blit(const Image& src, int dx, int dy) {
     memcpy(px + size_t(dy + y) * w + (dx + sx0), src.px + size_t(y) * src.w + sx0, bytes);
 }
 
+void Image::BlitLarge(const Image& src, int dx, int dy, int dw, int dh) {
+  if (!px || !src.px) return;
+  const int x0 = std::max(dx, 0), y0 = std::max(dy, 0), x1 = std::min(dx + dw, w), y1 = std::min(dy + dh, h);
+  for (int y = y0; y < y1; ++y) {
+    const uint32_t* from = src.px + size_t(SmallAt(y - dy, dh, src.h)) * size_t(src.w);
+    uint32_t* to = px + size_t(y) * size_t(w);
+    for (int x = x0; x < x1; ++x) to[x] = from[SmallAt(x - dx, dw, src.w)];
+  }
+}
+
 void MakeHoleTile(Image& tile, const HoleShape& h, uint32_t dimPx) {
   if (tile.Create(HoleTileW(h), HoleTileH(h))) DrawHoleTile(tile.px, h, dimPx);
 }

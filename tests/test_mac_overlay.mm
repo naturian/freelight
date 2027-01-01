@@ -244,6 +244,42 @@ static void Dimming(const char* dir) {
     CHECK(bad == 0);
   }
 
+  // An area that is drawn: the small picture with its stretched middle is the same as a large one. Both ways of drawing it.
+  for (double scale : {1., 2.}) {
+    const ScreenBox b{0, 0, 640, 400, scale};
+    DimLayers d;
+    d.Set(b, look);
+    d.SetOpacity(1);
+    const double at[][4] = {{100, 300, 500, 80}, {500, 80, 100, 300}, {200, 200, 203, 201}, {-20, 410, 320, 200}, {0, 0, 640, 400}};
+    for (const auto& c : at) {
+      d.SetArea(c[0], c[1], c[2], c[3]);
+      const auto px = [&](double v, double end) { return int(std::floor(Clamp(v, 0., end) * scale + 0.5)); };
+      const AreaHole a = HoleForArea(look, px(c[0], 640), px(c[1], 400), px(c[2], 640), px(c[3], 400), float(scale));
+      const int w = HoleTileW(a.shape), t = HoleTileH(a.shape);
+      std::vector<uint32_t> want(size_t(w) * size_t(t));
+      DrawHoleTile(want.data(), a.shape, uint32_t(DimAlpha(look)) << 24);
+      const auto off = [&](const Bitmap& p) {
+        int most = 0;
+        for (int y = 0; y < p.h; ++y)
+          for (int x = 0; x < p.w; ++x) {
+            const int i = x - int(a.x) + w / 2, j = y - (p.h - int(a.y)) + t / 2;
+            const int is = i < 0 || j < 0 || i >= w || j >= t ? DimAlpha(look) : int(want[size_t(j) * size_t(w) + size_t(i)] >> 24);
+            most = std::max(most, std::abs(p.A(x, y) - is));
+          }
+        return most;
+      };
+      const int drawn = off(Render(b, {d.Root()}));
+      Bitmap g;
+      const int gpu = Gpu(b, {d.Root()}, &g) ? off(g) : 0;
+      printf("area %g,%g to %g,%g at %gx: off by at most %d, by the GPU %d\n", c[0], c[1], c[2], c[3], scale, drawn, gpu);
+      CHECK(drawn <= 2 && gpu <= 2);
+    }
+    d.SetShape(true);  // and the usual one again
+    d.MoveTo(320, 200);
+    const Bitmap p = Render(b, {d.Root()});
+    CHECK(p.A(p.w / 2, p.h / 2) == 0 && p.A(2, 2) == 183);
+  }
+
   // Half faded in, and a changed look.
   const ScreenBox b{0, 0, 640, 400, 2};
   DimLayers d;
