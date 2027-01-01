@@ -16,6 +16,7 @@ struct Recorder {
   int look = 0;  // of the clock, ClockLook + 10 if it is large
   int clockOn = -1;
   bool onSlide = false;  // the pointer is on the slide in the presenter view
+  int keptOn = -1;  // the screen that the pointer is to stay on
   bool escTaken = false, slow = false;  // slow: the answers come when the test calls them
   std::vector<std::function<void()>> open;
   DesktopHost* host = nullptr;
@@ -68,8 +69,9 @@ class RecordingDesktop : public Desktop {
     const DisplayBox& s = r_.screens[size_t(screen)];
     r_.x = s.x + s.w / 2, r_.y = s.y + s.h / 2;
   }
+  void KeepOn(int screen) override { r_.keptOn = screen; }
   bool IntoShow() override {
-    if (r_.onSlide) r_.log += " slide";
+    if (r_.onSlide) r_.log += " slide", r_.x = r_.screens.back().x + 100;  // where the show is in the tests
     return std::exchange(r_.onSlide, false);
   }
   void LetThrough(std::function<void()> go) override {

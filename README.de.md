@@ -31,6 +31,8 @@ Siehe [Danksagung](#danksagung).
   Einstellungen → Tasten in einer Liste, welchen du einstellst.
 - **Fünf Effekte**, solange du die Highlight-Taste hältst: Spotlight, Rechteck, Lupe, Laserpunkt
   und Stift. Beim Spotlight 2 haben leichter und fester Druck je einen eigenen.
+- **Bereich aufziehen**, wenn du magst (Einstellungen → Effekte → Rechteck): Taste halten und ziehen. Der
+  Bereich bleibt bis zum nächsten Druck hervorgehoben.
 - **Jede Taste frei belegbar**: kurz, doppelt und lang gedrückt, zum Beispiel mit erster Folie,
   Schwarzbild, Lautstärke oder einem anderen Halte-Effekt.
 - **Sehen, was passiert**: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, sobald
@@ -51,7 +53,8 @@ Siehe [Danksagung](#danksagung).
   und blinkt, denn der Spotlight 2 vibriert nur sanft.
 - **Alarme**: zu einer Uhrzeit und bei schwachem Akku.
 - **Zeiger**: Geschwindigkeit, bei jeder Folie zurück in die Mitte, oder ein Effekt, der nach dem
-  Loslassen stehen bleibt.
+  Loslassen stehen bleibt. Bei zwei Bildschirmen bleibt er auf dem mit der Präsentation, solange du die
+  Taste hältst. Das lässt sich abschalten.
 - **Durchatmen**: eine ruhige Minute vor dem Vortrag, geführt durch Vibration.
 - **Vibrationsstärke** (Spotlight 1) und **nötiger Druck** (Spotlight 2) sind einstellbar.
 - **Echter Laser** des Spotlight 2: Action-Taste halten. Das macht das Gerät selbst.

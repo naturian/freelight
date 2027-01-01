@@ -152,6 +152,7 @@ LRESULT CALLBACK App::WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 
 LONG WINAPI CrashFilter(EXCEPTION_POINTERS*) {
   syscursor::Restore();
+  ClipCursor(nullptr);
   pointerspeed::Release();
   return EXCEPTION_CONTINUE_SEARCH;
 }

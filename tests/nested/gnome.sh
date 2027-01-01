@@ -29,6 +29,16 @@ echo "--- one after the other"
 scale=1 wide=1920; before
 near spotlight spotlight 700 420
 near squarelight squarelight 700 420 60
+drawn() {  # NAME, and where it ends
+  js "move($2 - 400, $3 - 200); await wait(100)" >/dev/null
+  say area drag; say show squarelight
+  js "await wait(300); for (let i = 19; i >= 0; --i) { move($2 - i * 20, $3 - i * 10); await wait(20); } await wait(500)" >/dev/null
+  say area stay; js 'move(30, 30); await wait(300)' >/dev/null
+  shot "$1" false >/dev/null
+  is "an area that is drawn, and stays ($1)" '"$T" compare "$SHOTS/before.png" "$SHOTS/'$1'.png" $scale '"$2 $3"' squarelight area=1 stroke=20 wide=$wide' '*more than 24: 0*'
+  say show none; say area none; wait_ 350
+}
+drawn area 900 700
 near magnifier magnifier 700 420 900
 near magnifier-corner magnifier 20 30 900
 near laser laser 700 420 150
@@ -173,6 +183,12 @@ say light laser; say hold 200; wait_ 700  # soon after another one, else it begi
 js 'move(96 + 192, 90 + 124); await wait(100)' >/dev/null; say hold 1500; wait_ 600
 is "begins in the presenter view: the same place of the show" 'js "const {x, y} = tracker.get_pointer()[0]; return [Math.abs(x - 2304) < 8, Math.abs(y - 248) < 8]"' '\[true,true\]'
 wait_ 1700; say light spotlight
+js 'move(700, 600); await wait(100)' >/dev/null; say keep on; say show laser; wait_ 300
+is "kept on the presentation: it goes there" 'js "return tracker.get_pointer()[0].x >= 1920"' true
+is "... and does not leave it" 'js "move(2500, 600); await wait(100); move(1700, 610); await wait(300); const p = tracker.get_pointer()[0]; return [p.x, p.y].map(Math.round)"' '\[1920,610\]'
+say keep off
+is "... until it may" 'js "move(1700, 610); await wait(300); return Math.round(tracker.get_pointer()[0].x)"' 1700
+say show none; wait_ 350
 to 200 230; say show draw; js 'for (let i = 0; i <= 20; ++i) { move(1920 + 384 + 29 * i, 248); await wait(20); } await wait(200)' >/dev/null
 say show none; wait_ 400; shot p-ink false >/dev/null
 yes "a drawing, too" '[ "$(big p-ink 350 230)" = "#ff3b30" ] && [ "$(small p-ink 350 230)" = "#ff3b30" ]'
@@ -218,6 +234,7 @@ kill "$(pid notes)"; sleep 0.5
 js 'move(1000, 600); await wait(300)' >/dev/null; shot before false >/dev/null; scale=1.5
 near spotlight-mirrored-150 spotlight 400 300
 near squarelight-150 squarelight 401 301 100
+drawn area-150 701 501
 near magnifier-150 magnifier 401 300 30000 4000  # GNOME has a sharper picture of the window than the screen shows
 near laser-150 laser 401 301 300
 screens 0,0,1,0 1920,0,1,1 >/dev/null; wait_ 500
@@ -268,8 +285,9 @@ is "... and gone after 5 seconds" left "$NOTHING"
 "$B/freelight" --quit; gone "$(pid app)"
 yes "... and all of it was given back" none_left
 bg app "$B/freelight" --background --demo=magnifier
-wait_ 1500; kill -KILL "$(pgrep -P "$(pid app)")"; wait_ 500
+wait_ 1500; js "ours()._effects.setArea('stay')" >/dev/null; kill -KILL "$(pgrep -P "$(pid app)")"; wait_ 500
 is "killed in the middle: nothing is left" left "$NOTHING"
+is "... and the next one draws its own area" 'js "return ours()._effects._area.is"' none
 yes "... and all of it was given back" none_left
 gone "$(pid app)"
 grep -A6 'CRITICAL.*Extension\|JS ERROR' "$N/log/gnome.log" | grep -v 'a test' >"$N/log/errors.log"

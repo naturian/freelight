@@ -51,8 +51,7 @@ CALayer* PixelLayer() {
   return l;
 }
 
-id HoleImage(const OverlayParams& look, bool rect, double scale) {
-  const HoleShape h = HoleFor(look, rect, float(scale));
+id HoleImage(const OverlayParams& look, const HoleShape& h) {
   std::vector<uint32_t> px(size_t(HoleTileW(h)) * size_t(HoleTileH(h)));
   DrawHoleTile(px.data(), h, uint32_t(DimAlpha(look)) << 24);
   const FreeBitmap b{NewBitmap(px.data(), HoleTileW(h), HoleTileH(h))};
@@ -83,7 +82,7 @@ void DimLayers::Set(const ScreenBox& screen, const OverlayParams& look) {
   if (built_ && screen == screen_ && look == look_) return;
   screen_ = screen;
   look_ = look;
-  image_[0] = image_[1] = nil;
+  image_[0] = image_[1] = areaImage_ = nil;
   built_ = false;
 }
 
@@ -95,12 +94,34 @@ void DimLayers::SetShape(bool rect) {
 
 void DimLayers::Build() {
   id __strong& image = image_[rect_ ? 1 : 0];
-  if (!image) image = HoleImage(look_, rect_, screen_.scale);
   const HoleShape h = HoleFor(look_, rect_, float(screen_.scale));
+  if (!image) image = HoleImage(look_, h);
+  tile_.contentsCenter = CGRectMake(0, 0, 1, 1);
+  tile_.contents = image;
+  Place(h);
+  built_ = true;
+}
+
+void DimLayers::SetArea(double x0, double y0, double x1, double y1) {
+  const double s = screen_.scale;
+  const auto px = [s](double v, double end) { return int(std::floor(Clamp(v, 0., end) * s + 0.5)); };
+  const AreaHole a = HoleForArea(look_, px(x0, screen_.w), px(y0, screen_.h), px(x1, screen_.w), px(y1, screen_.h), float(s));
+  const HoleShape h = SmallHole(a.shape), &o = areaShape_;
+  if (!areaImage_ || h.halfW != o.halfW || h.halfH != o.halfH || h.corner != o.corner || h.feather != o.feather)
+    areaImage_ = HoleImage(look_, h), areaShape_ = h;
+  // The pixels in the middle are stretched, and there each is like the one beside it.
+  const double w = HoleTileW(h), t = HoleTileH(h);
+  tile_.contentsCenter = CGRectMake((w / 2 - 1) / w, (t / 2 - 1) / t, 2 / w, 2 / t);
+  tile_.contents = areaImage_;
+  Place(a.shape);
+  root_.position = CGPointMake(a.x / s, a.y / s);
+  built_ = false;  // the usual shapes begin anew
+}
+
+void DimLayers::Place(const HoleShape& h) {
   // The sides are even, so the middle is between two pixels and all edges are as well.
   const double w2 = HoleTileW(h) / 2 / screen_.scale, h2 = HoleTileH(h) / 2 / screen_.scale;
   tile_.contentsScale = screen_.scale;
-  tile_.contents = image;
   tile_.frame = CGRectMake(-w2, -h2, 2 * w2, 2 * h2);
   // Large enough to reach every edge of the screen with the hole in the opposite corner.
   const double W = std::ceil(screen_.w), H = std::ceil(screen_.h);
@@ -111,7 +132,6 @@ void DimLayers::Build() {
   CGColorRef dim = CGColorCreateSRGB(0, 0, 0, DimAlpha(look_) / 255.);
   for (CALayer* s : side_) s.backgroundColor = dim;
   CGColorRelease(dim);
-  built_ = true;
 }
 
 void DimLayers::MoveTo(double x, double y) {

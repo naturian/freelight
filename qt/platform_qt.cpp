@@ -220,6 +220,16 @@ void QtPlatform::IntoShow() {
   if (DisplayAt(places, x, y) == DisplayAt(places, w.x + w.w / 2, w.y + w.h / 2) && !desktop_->IntoShow()) Recenter();
 }
 
+void QtPlatform::KeepInShow(bool on) {
+  if (on == std::exchange(boxed_, on)) return;
+  const Abilities can = desktop_->Can();
+  const std::vector<DisplayBox> places = desktop_->Screens();
+  const int at = on && can.sees && places.size() > 1 ? Show().screen : -1;
+  double x = 0, y = 0;
+  if (at >= 0 && can.places && desktop_->Pointer(&x, &y) && DisplayAt(places, x, y) != at) desktop_->PointerTo(at);
+  desktop_->KeepOn(at);
+}
+
 // -------------------------------------------------------------------------- screen
 bool QtPlatform::CanShow(Effect e) {
   const Abilities can = desktop_->Can();

@@ -490,7 +490,7 @@ Frame Draw(const What& w, const Settings& s, double ms, bool still) {
           c.Oval(at.x, at.y, 4, 0xFF2020, 0.3f);
           c.Oval(at.x, at.y, 1.8f, 0xFF2020);
         }
-      } else if (holding || effect == Effect::Draw || s.freeze) {  // what is drawn stays
+      } else if (holding || effect == Effect::Draw || s.freeze || (effect == Effect::Squarelight && s.squareDraw)) {  // what is drawn stays
         ShowEffect(c, effect, s, held, at);
       }
     }

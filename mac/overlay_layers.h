@@ -47,11 +47,14 @@ class DimLayers {
   void Set(const ScreenBox& screen, const OverlayParams& look);
   void SetShape(bool rect);           // spotlight or squarelight
   void MoveTo(double x, double y);    // the middle of the hole, in points from the lower left
+  // Instead of these two: the area from one corner to the other, in points from the lower left.
+  void SetArea(double x0, double y0, double x1, double y1);
   void SetOpacity(float a) { root_.opacity = a; }
   void Shrunk();  // it is shown smaller than it is, in the presenter view
 
  private:
   void Build();
+  void Place(const HoleShape& h);
   CALayer* root_;
   CALayer* tile_;
   CALayer* side_[4];
@@ -59,6 +62,8 @@ class DimLayers {
   ScreenBox screen_;
   OverlayParams look_;
   bool rect_ = false, built_ = false;
+  id areaImage_ = nil;  // ... and of the last area
+  HoleShape areaShape_;
 };
 
 // The laser dot or the tip of the pen: one small picture that is moved.

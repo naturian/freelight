@@ -174,6 +174,7 @@ int Compare(const QStringList& a) {
   double units = 1 / scale;  // of the stage for each pixel
   long few = -1, enough = 0;
   QString save;
+  Area area = Area::None;
   for (const QString& o : a.mid(6)) {
     const QString name = o.section('=', 0, 0), value = o.section('=', 1);
     if (name == "spot") p.spotRadius = value.toInt();
@@ -188,12 +189,14 @@ int Compare(const QStringList& a) {
     if (name == "much") enough = value.toLong();
     if (name == "stroke") drawn = value.toInt();
     if (name == "save") save = value;
+    if (name == "area") area = Area::Drag;
   }
   Canvas c;
   Canvas::Place place;
   place.w = before.width() * units, place.h = before.height() * units, place.size = before.size(), place.unit = scale;
   c.SetPlaces({place});
   c.SetLook(p);
+  c.SetArea(area);
   c.SetEffect(EffectFromKey(a[5].toStdString(), Effect::None));
   double x = a[3].toDouble(), y = a[4].toDouble(), now = 1000;
   for (int i = 0; i < 40; ++i) {
@@ -333,6 +336,8 @@ class Driven : Links, public QtSession {
     if (what == "hold") holdUntil_ = Now() + atof(with.c_str());                // the light press, by its motion
     if (what == "light") s.keys[SPOTLIGHT_2].light = EffectFromKey(with, Effect::None), engine_.PrefsChanged();
     if (what == "latch") engine_.Latch(EffectFromKey(with, Effect::None));      // as from the settings
+    if (what == "keep") KeepInShow(with == "on");
+    if (what == "area") SetArea(with == "drag" ? Area::Drag : with == "stay" ? Area::Stay : Area::None);
     if (what == "show") SetEffect(EffectFromKey(with, Effect::None)), HideCursor(with != "none");  // past the engine: no message
     if (what == "message") Toast(Widen(with));
     if (what == "wipe") QtSession::ClearInk();

@@ -1094,6 +1094,7 @@ static void Menu() {
   NSMenu* light = Item(m, @"Spotlight 2: Leicht halten").submenu;
   CHECK(light.itemArray.count == 6 && Item(light, @"Spotlight").state);
   Choose(Item(light, @"Lupe"));
+  if (host.changes != 1 || host.s.keys[0].light != Effect::Magnifier) printf("  %d changes, light %d\n", host.changes, int(host.s.keys[0].light));
   CHECK(host.s.keys[0].light == Effect::Magnifier && host.changes == 1);
   Choose(Item(Item(m, @"Spotlight 2: Fest drücken").submenu, @"Nichts"));
   CHECK(host.s.keys[0].second == Effect::None);

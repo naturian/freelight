@@ -58,6 +58,12 @@ uint8_t Rep(uint16_t cid) {
   return it->second & 0x01;
 }
 
+// A busy computer may need longer than that for what the app does by itself.
+template <class F>
+void Until(F done, int ms = 3000) {
+  for (const double end = NowMs() + ms; !done() && NowMs() < end;) Pump(20);
+}
+
 uint16_t Remap(uint16_t cid) {
   std::lock_guard<std::mutex> lk(mock::m);
   auto it = mock::remaps.find(cid);
@@ -463,6 +469,7 @@ int main(int argc, char** argv) {
   mock::Press(60);  // light press: Freelight checks the setup straight away...
   if (motion) p.Activity();  // (the app sees the pointer move and says so)
   Pump(300);
+  if (!quirky) Until([] { return mock::ForceValue() == 200; });
   mock::Press(300);  // ...so pressing all the way still works
   Pump(150);
   mock::Press(0);
@@ -481,6 +488,7 @@ int main(int argc, char** argv) {
   mock::Press(60);
   if (motion) p.Activity();
   Pump(300);
+  Until([] { return Rep(0x01A8) == 1; });
   mock::Press(300);
   Pump(150);
   mock::Press(0);
@@ -498,6 +506,7 @@ int main(int argc, char** argv) {
     mock::reporting[0x00D8] = 0x01;  // (e.g. another program)
     p.Activity();
     Pump(400);
+    Until([] { return Rep(0x00D8) == 0; });
     CHECK(Rep(0x00D8) == 0);  // handed back, so...
     g_events.clear();
     mock::Press(300);  // ...the hard press keeps working
