@@ -32,6 +32,8 @@ void Canvas::SetPlaces(const std::vector<Place>& places) {
   fades_.Reset(n);
   hand_ = Hand();
   holeAt_.assign(n, QPoint());
+  drawn_.assign(n, HoleShape());
+  area_.Forget();
   seen_.assign(n, Seen());
   damage_.assign(n, QRegion());
   inked_.assign(n, QRegion());
@@ -45,6 +47,15 @@ void Canvas::SetPlaces(const std::vector<Place>& places) {
   picture_ = QImage();
   copy_ = shown_ = Copy();
   HideClock();
+}
+
+bool Canvas::KeepOn(int place, Point* p) const {
+  if (place < 0 || size_t(place) >= places_.size()) return false;
+  const Place& s = places_[size_t(place)];
+  const Point q{Clamp(p->x, s.x, s.x + s.w - 1), Clamp(p->y, s.y, s.y + s.h - 1)};
+  const bool out = p->x < s.x || p->y < s.y || p->x >= s.x + s.w || p->y >= s.y + s.h;
+  if (out) *p = q;
+  return out;
 }
 
 int Canvas::PlaceAt(Point p) const {
@@ -74,6 +85,7 @@ void Canvas::SetLook(const OverlayParams& look) {
   if (look == look_) return;
   look_ = look;
   hole_.kind = dot_.kind = frame_.kind = -1;
+  areaShape_ = HoleShape();
   all_ = true;
 }
 
@@ -89,6 +101,19 @@ const Canvas::Img& Canvas::Hole(size_t place) const {
     hole_.kind = rect_, hole_.unit = unit;
   }
   return hole_.img;
+}
+
+// For an area of any size, see SmallHole.
+const Canvas::Img& Canvas::AreaTile(const HoleShape& large) const {
+  const HoleShape h = SmallHole(large), &o = areaShape_;
+  if (h.halfW != o.halfW || h.halfH != o.halfH || h.corner != o.corner || h.feather != o.feather) {
+    Img& i = areaImg_;
+    i.w = HoleTileW(h), i.h = HoleTileH(h);
+    i.px.resize(size_t(i.w) * size_t(i.h));
+    DrawHoleTile(i.px.data(), h, uint32_t(DimAlpha(look_)) << 24);
+    areaShape_ = h;
+  }
+  return areaImg_;
 }
 
 const Canvas::Img& Canvas::Dot(size_t place) const {
@@ -121,7 +146,12 @@ const Canvas::Img& Canvas::Rim(size_t place) const {
 bool Canvas::Frame(double now, Point p, bool stalled) {
   if (places_.empty()) return hidden_ = false;
   const std::vector<Point> way = hand_.Frame(now, effect_, look_.steady, places_[size_t(PlaceAt(p))].h, std::exchange(trail_, {}), p);
-  const int at = PlaceAt(hand_.At());
+  int at = PlaceAt(hand_.At());
+  const bool draws = effect_ == Effect::Squarelight && area_.On();
+  if (draws) {  // its place is the one where it began
+    area_.Frame({hand_.At().x, hand_.At().y});
+    at = PlaceAt({area_.From().x, area_.From().y});
+  }
   Draw(way, p, at);
   if (effect_ == Effect::Magnifier && !live_ && wish_.Want(at, now)) ask_ = true, asked_ = at;
   Fades::Want want;
@@ -139,7 +169,17 @@ bool Canvas::Frame(double now, Point p, bool stalled) {
   const QPoint px(int(on.x), int(on.y));
   if (want.lens) lensAt_ = px;
   if (want.dot) dotAt_ = px;
-  if (fades_.Dim(size_t(at)) > 0.f && want.dim) holeAt_[size_t(at)] = px;
+  if (fades_.Dim(size_t(at)) > 0.f && want.dim) {
+    holeAt_[size_t(at)] = px;
+    drawn_[size_t(at)] = HoleShape();
+    if (draws) {
+      const Place& s = places_[size_t(at)];
+      const QPoint a = Pixel(size_t(at), {area_.From().x, area_.From().y}), b = Pixel(size_t(at), {area_.To().x, area_.To().y});
+      const AreaHole h = HoleForArea(look_, a.x(), a.y(), Clamp(b.x(), 0, s.size.width()), Clamp(b.y(), 0, s.size.height()), float(s.unit));
+      holeAt_[size_t(at)] = {h.x, h.y};
+      drawn_[size_t(at)] = h.shape;
+    }
+  }
   if (!fades_.HasInk()) DropSheets();
   if (effect_ != Effect::Magnifier && fades_.Lens() <= 0.f && (!wish_.Idle() || !picture_.isNull())) {
     wish_.Forget();
@@ -191,7 +231,8 @@ Canvas::Seen Canvas::Look(size_t i) const {
   Seen s;
   const int n = int(i);
   s.dim = Smooth01(fades_.Dim(i));
-  if (s.dim > 0.f) s.hole = Around(holeAt_[i], Hole(i).w, Hole(i).h);
+  if (const HoleShape& h = drawn_[i]; s.dim > 0.f && h.halfW) s.hole = Around(holeAt_[i], HoleTileW(h), HoleTileH(h));
+  else if (s.dim > 0.f) s.hole = Around(holeAt_[i], Hole(i).w, Hole(i).h);
   if (fades_.LensOn() == n && (s.lens = Smooth01(fades_.Lens())) > 0.f) s.lensAt = Around(lensAt_, Rim(i).w, Rim(i).h), s.lensNumber = lensNumber_;
   if (fades_.DotOn() == n && (s.dot = Smooth01(fades_.Dot())) > 0.f) s.dotAt = Around(dotAt_, Dot(i).w, Dot(i).h), s.dotKind = pen_;
   if (fades_.ToastOn() == n && (s.toast = Smooth01(fades_.Toast())) > 0.f) s.toastAt = toastAt_, s.toastNumber = toastNumber_;
@@ -459,11 +500,12 @@ void Canvas::PaintEffects(size_t place, const Seen& s, const QRect& part, uint32
   const uint32_t dim = ScalePx(uint32_t(DimAlpha(look_)) << 24, s.dim);
   for (int y = 0; y < part.height(); ++y) std::fill_n(out + ptrdiff_t(y) * stride, part.width(), dim);
   if (const QRect r = s.hole & part; !r.isEmpty()) {
-    const Img& h = Hole(place);
+    const Img& h = drawn_[place].halfW ? AreaTile(drawn_[place]) : Hole(place);
     for (int y = r.top(); y <= r.bottom(); ++y) {
-      const uint32_t* from = h.px.data() + size_t(y - s.hole.top()) * size_t(h.w) + (r.left() - s.hole.left());
+      const uint32_t* from = h.px.data() + size_t(SmallAt(y - s.hole.top(), s.hole.height(), h.h)) * size_t(h.w);
       uint32_t* to = out + ptrdiff_t(y - part.top()) * stride + (r.left() - part.left());
-      for (int x = 0; x < r.width(); ++x) to[x] = ScalePx(from[x], s.dim);
+      const int left = r.left() - s.hole.left();
+      for (int x = 0; x < r.width(); ++x) to[x] = ScalePx(from[SmallAt(left + x, s.hole.width(), h.w)], s.dim);
     }
   }
   if (fades_.HasInk()) {

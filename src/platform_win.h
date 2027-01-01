@@ -24,12 +24,14 @@ class WinPlatform : public Platform {
   bool CanPan() override;
   void Recenter() override;
   void IntoShow() override;
+  void KeepInShow(bool on) override;
   void HideCursor(bool hide) override;
   void HoldPointerSpeed(int level) override;
   void ReleasePointerSpeed() override;
 
   void SetLook(const Settings& s) override { overlay_.SetParams(OverlayParams::From(s)); }
   void SetEffect(Effect e) override { overlay_.SetEffect(e); }
+  void SetArea(Area a) override { overlay_.SetArea(a); }
   void Toast(const std::wstring& text) override { overlay_.Toast(text); }
   void ClearInk() override { overlay_.ClearInk(); }
   bool HasInk() override { return overlay_.HasInk(); }
@@ -44,4 +46,6 @@ class WinPlatform : public Platform {
   HWND hwnd_ = nullptr;  // the hidden window the timers belong to
   Overlay overlay_;
   TimerWindow timerWindow_;
+  bool boxed_ = false;  // the pointer stays in box_, if that is not empty
+  RECT box_{};
 };

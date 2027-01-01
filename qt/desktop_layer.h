@@ -37,6 +37,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
 
   void SetLook(const Settings& s) override;
   void SetEffect(Effect e) override;
+  void SetArea(Area a) override;
   void HideCursor(bool hide) override;
   void RefreshLens() override;
   void ClearInk() override;
@@ -47,6 +48,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   void Rest() override { resting_ = true; }
 
   void PointerTo(int screen) override;
+  void KeepOn(int screen) override;
   bool IntoShow() override;
   void LetThrough(std::function<void()> go) override;
   void LetThroughEnd() override;
@@ -84,6 +86,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   void Input();
   void Nudge();
   void At(double x, double y);
+  void JumpTo(double x, double y);
   void Known();
   bool Knows() const;
   void Wanted();
@@ -110,6 +113,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   Canvas canvas_;
   SlideCopy copy_{[this] { Soon(); }};
   Effect effect_ = Effect::None;
+  int keep_ = -1;  // the screen that the pointer is not to leave
   bool started_ = false;  // the canvas knows of the effect: before that we wait for the pointer
   bool more_ = false, dirty_ = false, posted_ = false;
   QTimer stalled_, tidy_, unknown_;
@@ -121,6 +125,7 @@ class LayerDesktop : public Desktop, private LayerWire::Host, private kwin::Link
   Canvas::Point at_;
   bool on_ = false;       // it is on a window of ours, which tells all about it
   bool told_ = false;     // the script of KWin tells whenever it moves
+  double jumped_ = -1e9;  // when we last moved it ourselves
   double atSince_ = -1e9; // when we last heard of it
   bool dragging_ = false; // the clock
   std::map<int, Canvas::Point> fingers_;  // where they came down

@@ -39,6 +39,7 @@ class Canvas {
 
   void SetLook(const OverlayParams& look);
   void SetEffect(Effect e) { effect_ = e; }
+  void SetArea(Area a) { area_.Set(a); }  // see Platform
   void HideCursor(bool hide) { hide_ = hide; }
   void Toast(const std::wstring& text, double now, Point pointer);
   void ClearInk() { fades_.ClearInk(); }
@@ -101,6 +102,8 @@ class Canvas {
   void DragClock(Point p);
   bool DropClock(int* x, int* y);
 
+  // Back to the nearest point of this place. False: it is there already, or there is no such place.
+  bool KeepOn(int place, Point* p) const;
   int PlaceAt(Point p) const;  // the nearest one, if it is on none; -1 without any
 
  private:
@@ -126,6 +129,7 @@ class Canvas {
   void InkLine(PenStroke::Point a, PenStroke::Point b);
   void DropSheets();
   const Img& Hole(size_t place) const;
+  const Img& AreaTile(const HoleShape& h) const;
   const Img& Dot(size_t place) const;
   const Img& Rim(size_t place) const;
   Seen Look(size_t place) const;
@@ -140,6 +144,8 @@ class Canvas {
   bool rect_ = false, pen_ = false;  // remembered shapes while they fade out
   Fades fades_;
   Hand hand_;
+  AreaCorners area_;
+  std::vector<HoleShape> drawn_;  // of each place: an area of this size. halfW = 0: the usual shape
   std::vector<QPoint> holeAt_;  // a place that the pointer has left fades out as it was
   QPoint lensAt_, dotAt_;
   std::vector<Seen> seen_;
@@ -179,4 +185,6 @@ class Canvas {
     int kind = -1;
   };
   mutable Cache hole_, dot_, frame_;
+  mutable Img areaImg_;
+  mutable HoleShape areaShape_;
 };

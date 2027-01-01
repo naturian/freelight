@@ -36,6 +36,8 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - **Both remotes**, Spotlight (1) and Spotlight 2, even at the same time.
 - **Five effects** while you hold the highlight button: Spotlight, Squarelight, Magnifier,
   laser dot and Draw. On the Spotlight 2, a light and a hard press each have their own.
+- **Draw an area**, if you want it (Settings → Effects → Squarelight): hold the button and drag. The
+  area stays lit until your next press.
 - **Every button is yours**: give each short, double and long press an action, such as first
   slide, black screen, volume, or another hold effect.
 - **See what it does**: Settings plays every action on a small screen as soon as you point at it, and
@@ -53,6 +55,7 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
   because the Spotlight 2 only vibrates softly.
 - **Alarms**: at a time of day, and when the battery runs low.
 - **Pointer**: speed, back to the middle on every slide, or an effect that stays after letting go.
+  With two screens it stays on the one with the show while you hold the button. That can be switched off.
 - **Breathing exercise**: a calm minute before the talk, guided by vibration.
 - **Vibration** strength (Spotlight 1) and **hard press force** (Spotlight 2) can be set.
 - **Real laser** of the Spotlight 2: hold its Action button. The remote does this itself.

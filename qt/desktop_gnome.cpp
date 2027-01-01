@@ -58,6 +58,8 @@ bool Installed() {
   return false;
 }
 
+const char* AreaKey(Area a) { return a == Area::Drag ? "drag" : a == Area::Stay ? "stay" : "none"; }
+
 QJsonArray Hole(const HoleShape& h) { return {h.halfW, h.halfH, h.corner, h.feather}; }
 QJsonObject Dot(const DotShape& d) {
   return {{"radius", d.radius}, {"halo", d.Halo()}, {"side", d.Side()}, {"glow", d.glow}, {"rgb", double(d.rgb)}};
@@ -76,8 +78,10 @@ QJsonObject GnomeDesktop::LookFor(const OverlayParams& p, const std::vector<Scre
   for (const Screen& s : screens) {
     const float unit = float(s.scale);
     const LensShape lens = LensFor(p, unit);
+    const AreaLook area = AreaLookFor(p, unit);
     places.append(QJsonObject{{"spot", Hole(HoleFor(p, false, unit))},
                               {"square", Hole(HoleFor(p, true, unit))},
+                              {"area", QJsonArray{area.least, area.corner, area.feather}},
                               {"laser", Dot(DotFor(p, false, unit))},
                               {"tip", Dot(DotFor(p, true, unit))},
                               {"lens", QJsonArray{lens.radius, lens.ring, lens.shadow}},
@@ -249,7 +253,9 @@ void GnomeDesktop::TellAll() {
   TellLook();
   TellPresenter();
   Tell("HidePointer", {hide_});
+  if (area_ != Area::None) Tell("SetArea", {AreaKey(area_)});
   Tell("SetEffect", {EffectKey(effect_)});
+  if (keep_ >= 0) Tell("KeepOn", {keep_});
   if (esc_) TakeEsc(true, [] {});
   if (clockOn_ >= 0) TellClock();
 }
@@ -461,6 +467,13 @@ void GnomeDesktop::SetEffect(Effect e) {
   Tell("SetEffect", {EffectKey(e)});
 }
 
+// An extension from before there were areas does not know this, and need not hear of it.
+void GnomeDesktop::SetArea(Area a) {
+  if (a == Area::None && area_ == a) return;
+  area_ = a;
+  Tell("SetArea", {AreaKey(a)});
+}
+
 void GnomeDesktop::HideCursor(bool hide) {
   if (hide == std::exchange(hide_, hide)) return;
   Tell("HidePointer", {hide});
@@ -501,6 +514,10 @@ void GnomeDesktop::PointerTo(int screen) {
   if (screen < 0 || size_t(screen) >= boxes_.size()) return;
   const DisplayBox& b = boxes_[size_t(screen)];
   Tell("MovePointer", {int(b.x + b.w / 2), int(b.y + b.h / 2)});
+}
+
+void GnomeDesktop::KeepOn(int screen) {
+  if (screen != std::exchange(keep_, screen)) Tell("KeepOn", {screen});
 }
 
 void GnomeDesktop::TakeEsc(bool take, std::function<void()> done) {

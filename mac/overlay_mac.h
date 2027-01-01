@@ -15,11 +15,14 @@ class MacOverlay {
   // shown, and needsScreenRecording says so.
   static bool CanShow(Effect) { return true; }
   static bool MayRecord();        // that permission. Never asks the user for it.
+  void SetArea(Area a);           // see Platform
   void SetEffect(Effect e);       // Effect::None hides
   void Toast(const std::wstring& text);  // an empty one ends it
   void ClearInk();                // it fades out
   bool HasInk() const;
   void RefreshLens();             // the screen has changed: take a new picture for the magnifier
+  // The effects do not leave this screen, as CGDisplayBounds has it. Empty: they go everywhere.
+  void KeepIn(double x, double y, double w, double h);
   void DisplayChanged();  // screens came, went or changed
 
   // Hides the mouse pointer while an effect shows, or brings it back. With the magnifier it only goes while there

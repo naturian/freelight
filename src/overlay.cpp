@@ -216,6 +216,7 @@ struct Overlay::Impl {
   // ---- shared with the UI thread (guarded by m)
   std::mutex m;
   Effect sEffect = Effect::None;
+  std::vector<Area> sAreas;  // all since the last frame: one may end and the next begin in between
   OverlayParams sParams;
   bool sParamsDirty = true;
   bool sClearInk = false;
@@ -228,13 +229,14 @@ struct Overlay::Impl {
   // ---- render thread only
   bool quit = false;
   Effect effect = Effect::None;
+  AreaCorners area;
   OverlayParams P;
   std::vector<Mon> mons;
   std::vector<std::unique_ptr<DimLayer>> dims;
   std::vector<std::unique_ptr<InkLayer>> inks;
   Layer lens, dot, toast;
   std::map<uint64_t, std::unique_ptr<Image>> tiles;
-  bool dimRect = false;  // remembered shape while fading out
+  bool dimRect = false, dimArea = false;  // remembered shape while fading out
   int dotKind = 0;       // 0 = laser dot, 1 = pen tip
   int dotSpriteKind = -1;
   Image laserSprite, penSprite;
@@ -297,6 +299,8 @@ struct Overlay::Impl {
     std::lock_guard<std::mutex> lk(m);
     quit = sQuit;
     effect = sEffect;
+    for (Area a : sAreas) area.Set(a);
+    sAreas.clear();
     if (sParamsDirty) {
       sParamsDirty = false;
       if (!(P == sParams)) {
@@ -485,8 +489,8 @@ struct Overlay::Impl {
   // ------------------------------------------------------------ dim (spotlight / squarelight)
   uint32_t DimPx() const { return Premul(0x000000, DimAlpha(P)); }
 
-  Image& Tile(bool rect, float scale, uint64_t& keyOut) {
-    const HoleShape h = HoleFor(P, rect, scale);
+  Image& Tile(bool rect, const HoleShape& h, uint64_t& keyOut) {
+    if (tiles.size() > 64) tiles.clear();  // while an area is small, each size has its own
     // The cache is flushed whenever the look changes, so geometry is enough for the key.
     keyOut = uint64_t(rect ? 1 : 0) | (uint64_t(h.halfW & 0xFFFF) << 1) |
              (uint64_t(h.halfH & 0xFFFF) << 17) | (uint64_t(h.feather & 0xFFFF) << 33) |
@@ -504,7 +508,16 @@ struct Overlay::Impl {
     return *dims[i];
   }
 
-  void UpdateDim(DimLayer& D, const Mon& M, POINT at, bool cursorHere) {
+  // The area that is drawn. to(POINT): from the desktop to the pixels of m.
+  template <class To>
+  AreaHole AreaOn(const Mon& M, To&& to) const {
+    const AreaCorners::Point a = area.From(), b = area.To();
+    const POINT p = to(a), q = to(b);
+    return HoleForArea(P, p.x, p.y, Clamp(q.x, M.rc.left, M.rc.right), Clamp(q.y, M.rc.top, M.rc.bottom), M.scale);
+  }
+
+  // drawn: this area, else the usual shape around `at`.
+  void UpdateDim(DimLayer& D, const Mon& M, POINT at, bool cursorHere, const AreaHole* drawn = nullptr) {
     const int w = M.rc.right - M.rc.left, h = M.rc.bottom - M.rc.top;
     const uint32_t dp = DimPx();
     if (!D.img.Valid() || D.img.w != w || D.img.h != h) {
@@ -523,17 +536,20 @@ struct Overlay::Impl {
     }
     if (!cursorHere && D.holeValid) return;
     uint64_t key = 0;
-    Image& t = Tile(dimRect, M.scale, key);
+    const HoleShape shape = drawn ? drawn->shape : HoleFor(P, dimRect, M.scale);
+    if (drawn) at = POINT{drawn->x, drawn->y};
+    Image& t = Tile(dimRect, drawn ? SmallHole(shape) : shape, key);
     if (!t.Valid()) return;
-    const int cx = at.x - M.rc.left, cy = at.y - M.rc.top;
-    const RECT nb{cx - t.w / 2, cy - t.h / 2, cx - t.w / 2 + t.w, cy - t.h / 2 + t.h};
+    const int cx = at.x - M.rc.left, cy = at.y - M.rc.top, tw = HoleTileW(shape), th = HoleTileH(shape);
+    const RECT nb{cx - tw / 2, cy - th / 2, cx - tw / 2 + tw, cy - th / 2 + th};
     if (D.holeValid && D.tileKey == key && EqualRect(&nb, &D.hole)) return;
     RECT dirty{};
     if (D.holeValid) {
       D.img.FillRect(D.hole.left, D.hole.top, D.hole.right, D.hole.bottom, dp);
       UnionRectInPlace(dirty, ClipRect(D.hole, w, h));
     }
-    D.img.Blit(t, nb.left, nb.top);
+    if (drawn) D.img.BlitLarge(t, nb.left, nb.top, tw, th);
+    else D.img.Blit(t, nb.left, nb.top);
     UnionRectInPlace(dirty, ClipRect(nb, w, h));
     D.hole = nb;
     D.holeValid = true;
@@ -908,7 +924,12 @@ struct Overlay::Impl {
       if (!SamePt(np, L.pos)) L.pos = np, L.posDirty = true;
     };
     const float sc = copy.m.scale;
-    if (wantDim) UpdateDim(copy.dim, copy.m, copy.at, true);
+    if (wantDim && dimArea) {
+      const AreaHole a = AreaOn(copy.m, [this](AreaCorners::Point p) { return ToCopy(float(p.x), float(p.y)); });
+      UpdateDim(copy.dim, copy.m, copy.at, true, &a);
+    } else if (wantDim) {
+      UpdateDim(copy.dim, copy.m, copy.at, true);
+    }
     if (wantDot) {
       if (copy.dotScale != sc) {
         MakeDotSprite(copy.laser, std::max(3.f, P.laserSize * sc), P.laserColor, true, false);
@@ -1064,13 +1085,19 @@ struct Overlay::Impl {
     wasOn = on;
     cur = POINT{steady.PixelX(), steady.PixelY()};
     curMon = MonitorIndexAt(cur);
+    const auto pixel = [](AreaCorners::Point p) { return POINT{LONG(p.x), LONG(p.y)}; };
+    const bool drawsArea = effect == Effect::Squarelight && area.On();
+    if (drawsArea) {  // its screen is the one where it began
+      area.Frame({double(cur.x), double(cur.y)});
+      curMon = MonitorIndexAt(pixel(area.From()));
+    }
     PlaceCopy();
 
     const bool wantDim = effect == Effect::Spotlight || effect == Effect::Squarelight;
     const bool wantLens = effect == Effect::Magnifier;
     const bool wantDot = effect == Effect::Laser || effect == Effect::Draw;
     const bool penDown = effect == Effect::Draw;
-    if (wantDim) dimRect = effect == Effect::Squarelight;
+    if (wantDim) dimRect = effect == Effect::Squarelight, dimArea = drawsArea;
     if (wantDot) dotKind = penDown ? 1 : 0;
 
     if (hasPendingToast) {
@@ -1085,11 +1112,17 @@ struct Overlay::Impl {
       CaptureForLens(curMon);
 
     // Spotlight / squarelight: only the monitor under the pointer is dimmed.
+    const int dimOn = dimArea ? MonitorIndexAt(pixel(area.From())) : curMon;
     for (size_t i = 0; i < mons.size(); ++i) {
-      const bool here = int(i) == curMon;
+      const bool here = int(i) == dimOn;
       const float target = (wantDim && here) ? 1.f : 0.f;
       if (target > 0.f || (dims[i] && dims[i]->alpha > 0.f)) {
-        UpdateDim(Dim(i), mons[i], cur, here);
+        if (dimArea && here) {
+          const AreaHole a = AreaOn(mons[i], pixel);
+          UpdateDim(Dim(i), mons[i], cur, here, &a);
+        } else {
+          UpdateDim(Dim(i), mons[i], cur, here);
+        }
         dims[i]->target = target;
       }
     }
@@ -1283,6 +1316,15 @@ void Overlay::SetEffect(Effect e) {
     std::lock_guard<std::mutex> lk(impl_->m);
     if (impl_->sEffect == e) return;
     impl_->sEffect = e;
+  }
+  SetEvent(impl_->wake);
+}
+
+void Overlay::SetArea(Area a) {
+  if (!impl_) return;
+  {
+    std::lock_guard<std::mutex> lk(impl_->m);
+    impl_->sAreas.push_back(a);
   }
   SetEvent(impl_->wake);
 }

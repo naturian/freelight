@@ -154,6 +154,29 @@ void WinPlatform::IntoShow() {
   if (GetCursorPos(&p) && overlay_.View().IntoShow(p)) SetCursorPos(p.x, p.y);
 }
 
+// Windows forgets this whenever another window comes to the front, so it is done again as long as it is wanted.
+void WinPlatform::KeepInShow(bool on) {
+  if (on && !boxed_) {
+    boxed_ = true;
+    box_ = RECT{};
+    const HWND show = GetSystemMetrics(SM_CMONITORS) > 1 ? SlideShow() : nullptr;
+    MONITORINFO mi{sizeof mi};
+    if (!show || !GetMonitorInfoW(MonitorFromWindow(show, MONITOR_DEFAULTTONEAREST), &mi)) return;
+    box_ = mi.rcMonitor;
+    POINT p;
+    if (GetCursorPos(&p) && !PtInRect(&box_, p)) Recenter();
+  }
+  const bool any = !IsRectEmpty(&box_);
+  if (on && any) {
+    RECT is;
+    if (!GetClipCursor(&is) || !EqualRect(&is, &box_)) ClipCursor(&box_);
+  } else if (!on) {
+    boxed_ = false;
+    if (any) ClipCursor(nullptr);
+    box_ = RECT{};
+  }
+}
+
 void WinPlatform::HideCursor(bool hide) { hide ? syscursor::Hide() : syscursor::Restore(); }
 void WinPlatform::HoldPointerSpeed(int level) { pointerspeed::Hold(level); }
 void WinPlatform::ReleasePointerSpeed() { pointerspeed::Release(); }
