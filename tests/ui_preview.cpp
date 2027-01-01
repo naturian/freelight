@@ -133,7 +133,12 @@ static void TestInput(FakeHost& host) {
   printf("Spotlight 1\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
   s = Settings();
-  click(67, 144);
+  auto choose = [&](WPARAM arrow) {  // in the list of remotes; the open list reads these keys
+    PostMessageW(h, WM_KEYDOWN, arrow, 0);
+    PostMessageW(h, WM_KEYDOWN, VK_RETURN, 0);
+    click(110, 144);
+  };
+  choose(VK_UP);
   CHECK(s.model == SPOTLIGHT_1);
   click(350, 380);
   CHECK(s.keys[0].second == Effect::Laser);  // no hard press here: nothing changed
@@ -145,7 +150,7 @@ static void TestInput(FakeHost& host) {
   key(VK_RIGHT);
   CHECK(s.keys[1].act[G_BACK_HOLD] == KeyAction::LastSlide);
   CHECK(s.keys[0].act[G_BACK_HOLD] == KeyAction::FirstSlide);
-  click(153, 144);
+  choose(VK_DOWN);
   CHECK(s.model == SPOTLIGHT_2);
   printf("own key\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
@@ -432,6 +437,30 @@ static void TestMenu(FakeHost& host, const std::wstring& dir) {
     WithMenu(h, 600, 549, {[&](HWND m) { SendMessageW(m, WM_LBUTTONDOWN, 0, MAKELPARAM(-40, 20)); }});  // beside it
     WithMenu(h, 600, 549, {[&](HWND) { SendMessageW(g_menuOwner, WM_KILLFOCUS, 0, 0); }});
     CHECK(s.keys[SPOTLIGHT_2].act[G_TAP2] == KeyAction::MouseClick);
+  }
+  for (int dark = 0; dark < 2; ++dark) {  // Which remote is set up: a list of names, if both are there.
+    s = Settings();
+    s.model = SPOTLIGHT_2;
+    HWND h = UiPreviewSetup(0, Effect::Spotlight, 96, false, dark == 1);
+    WithMenu(h, 110, 144, {[&](HWND m) {
+      tick();
+      CHECK(!UiPreviewShown());  // no press, so no demo
+      Save(m, dir + (dark ? L"\\liste-dunkel.png" : L"\\liste-hell.png"));
+      key(VK_RIGHT);  // there is only one column
+      key(VK_UP);
+      key(VK_RETURN);
+    }});
+    CHECK(s.model == SPOTLIGHT_1);
+    WithMenu(h, 110, 144, {[&](HWND) { key(VK_DOWN); key(VK_ESCAPE); }});
+    CHECK(s.model == SPOTLIGHT_1);
+    WithMenu(h, 110, 144, {[&](HWND m) { SendMessageW(m, WM_LBUTTONUP, 0, MAKELPARAM(60, 52)); }});
+    CHECK(s.model == SPOTLIGHT_2);
+    SendMessageW(h, WM_KEYDOWN, VK_TAB, 0);  // the keyboard is on it: without opening it
+    SendMessageW(h, WM_KEYDOWN, VK_LEFT, 0);
+    CHECK(s.model == SPOTLIGHT_1);
+    SendMessageW(h, WM_KEYDOWN, VK_RIGHT, 0);
+    SendMessageW(h, WM_KEYDOWN, VK_RIGHT, 0);
+    CHECK(s.model == SPOTLIGHT_2);
   }
   {  // In a small, scrolled window the menu looks the same, and what is pointed at is what is seen.
     s = Settings();
