@@ -839,6 +839,10 @@ int wmain(int argc, wchar_t** argv) {
       Save(h, dir + (de ? L"\\docs-settings.de.png" : L"\\docs-settings.png"));
       UiPreviewDemo(demo::What(), 0);
     }
+  host.s.spotForm = int(Form::Angular);
+  shot(L"docs-effects", 1, Effect::Spotlight, 144, false, false);
+  shot(L"docs-effects.de", 1, Effect::Spotlight, 144, false, true);
+  host.s.spotForm = int(Form::Round);
   host.breath = 6200;
   shot(L"docs-talk", 3, Effect::Spotlight, 144, false, false);
   shot(L"docs-talk.de", 3, Effect::Spotlight, 144, false, true);

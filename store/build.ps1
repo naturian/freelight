@@ -6,7 +6,7 @@ param(
   [string]$Name = 'Freelight.Test',
   [string]$Publisher = 'CN=Freelight Test',
   [string]$PublisherDisplayName = 'Freelight Test',
-  [string]$Version = '1.1.0',
+  [string]$Version = '1.2.0',
   [string]$Exe = "$PSScriptRoot\..\dist\Freelight.exe",
   [string]$Out = "$PSScriptRoot\..\dist\Freelight.msix",
   [string[]]$Also = @()  # more files to pack, for the test

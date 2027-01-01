@@ -209,6 +209,17 @@ jobs:
         run: cmake -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" && cmake --build build -j4 -- -k
       - name: Tests
         run: ctest --test-dir build --output-on-failure -j4 --timeout 300
+      # For the READMEs, and to look at.
+      - name: Pictures of the settings window
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: mkdir pictures && AKTIV=1 build/test_mac_settings pictures
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: pictures-mac
+          path: pictures/
+          if-no-files-found: ignore
       # Zipped here: the artifact itself would lose the permission to run it.
       - name: Check and pack Freelight.app
         run: |

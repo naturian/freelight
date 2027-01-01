@@ -25,6 +25,12 @@ Siehe [Danksagung](#danksagung).
 
 ![Spotlight](docs/spotlight.png)
 
+| Spotlight, eckig | Lupe |
+|---|---|
+| ![](docs/squarelight.png) | ![](docs/magnifier.png) |
+| **Laserpunkt** | **Stift** |
+| ![](docs/laser.png) | ![](docs/draw.png) |
+
 ## Funktionen
 
 - **Beide Geräte**, Spotlight (1) und Spotlight 2, auch gleichzeitig. Sind beide verbunden, wählst du unter
@@ -65,9 +71,11 @@ Siehe [Danksagung](#danksagung).
   über Bluetooth.
 - Deutsch und Englisch, hell und dunkel, mehrere Monitore mit verschiedener Skalierung.
 
-| Tasten (Windows) | Vortrag (Windows) | Tasten (macOS) |
-|---|---|---|
-| ![](docs/settings.de.png) | ![](docs/talk.de.png) | ![](docs/settings-mac.de.png) |
+| Tasten (Windows) | Effekte (Windows) |
+|---|---|
+| ![](docs/settings.de.png) | ![](docs/effects.de.png) |
+| **Vortrag (Windows)** | **Tasten (macOS)** |
+| ![](docs/talk.de.png) | ![](docs/settings-mac.de.png) |
 
 ## Unter Windows installieren
 
@@ -186,9 +194,9 @@ ist, bleibt auf jedem Rechner, wie es ist.
 
 | | Mit echten Geräten erprobt | Bisher nur automatisch getestet |
 |---|---|---|
-| **Windows 11** | Spotlight 1 und 2 am USB-Empfänger, mit PowerPoint: Effekte, Tasten, Halten und Bewegen, eigene Tasten, Zeigertempo, Vibration, Durchatmen, Uhr auf dem eigenen Bildschirm. Beide auch über Bluetooth | Akku-Alarm, die blinkende Uhr am Vortragsende |
-| **macOS 27** | Spotlight 2 am USB-Empfänger, mit PowerPoint: alle Tasten, Spotlight, Lupe, ausgeblendeter Mauszeiger, Zeigertempo. Spotlight 1, und beide über Bluetooth | Stift, Uhr mit zwei Bildschirmen, Start beim Anmelden, ältere macOS-Versionen |
-| **Linux** | Spotlight 1 und 2 am USB-Empfänger und über Bluetooth, in virtuellen Maschinen mit Ubuntu 26.04 (GNOME 50) und Fedora 45 (Plasma 6.8): Blättern, Spotlight, Laserpunkt, Lupe, Stift, Zeigertempo, Einstellungen | Wie flüssig es auf einem echten Rechner läuft, X11, Uhr mit zwei Bildschirmen, andere Versionen von GNOME (46, 48 und 51 ohne Bildschirm) und Plasma (5.27 ohne Bildschirm) |
+| **Windows 11** | Spotlight 1 und 2 am USB-Empfänger, mit PowerPoint: Effekte, Formen, Bereich aufziehen, Tasten, Halten und Bewegen, eigene Tasten, Zeigertempo, Vibration, Durchatmen, Uhr auf dem eigenen Bildschirm. Beide auch über Bluetooth | Akku-Alarm, die blinkende Uhr am Vortragsende |
+| **macOS 27** | Spotlight 2 am USB-Empfänger, mit PowerPoint: alle Tasten, Spotlight, Lupe, ausgeblendeter Mauszeiger, Zeigertempo. Spotlight 1, und beide über Bluetooth | Formen, Bereich aufziehen, das neue Durchatmen, Stift, Uhr mit zwei Bildschirmen, Start beim Anmelden, ältere macOS-Versionen |
+| **Linux** | Spotlight 1 und 2 am USB-Empfänger und über Bluetooth, in virtuellen Maschinen mit Ubuntu 26.04 (GNOME 50) und Fedora 45 (Plasma 6.8): Blättern, Spotlight, Laserpunkt, Lupe, Stift, Zeigertempo, Einstellungen | Formen, Bereich aufziehen, das neue Durchatmen, wie flüssig es auf einem echten Rechner läuft, X11, Uhr mit zwei Bildschirmen, andere Versionen von GNOME (46, 48 und 51 ohne Bildschirm) und Plasma (5.27 ohne Bildschirm) |
 
 Technische Einzelheiten und die Bauanleitung stehen in der [englischen Fassung](README.md).
 

@@ -66,9 +66,11 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 - Works with the USB receivers, including a shared Logi Bolt receiver, and over Bluetooth.
 - English and German, light and dark, several monitors with different scaling.
 
-| Buttons (Windows) | Talk (Windows) | Buttons (macOS) |
-|---|---|---|
-| ![](docs/settings.png) | ![](docs/talk.png) | ![](docs/settings-mac.png) |
+| Buttons (Windows) | Effects (Windows) |
+|---|---|
+| ![](docs/settings.png) | ![](docs/effects.png) |
+| **Talk (Windows)** | **Buttons (macOS)** |
+| ![](docs/talk.png) | ![](docs/settings-mac.png) |
 
 ## Install on Windows
 
@@ -182,9 +184,9 @@ there, load here. Starting at login, a pause and an alarm that is set stay as th
 
 | | Tried with real remotes | Only automatic tests so far |
 |---|---|---|
-| **Windows 11** | Spotlight 1 and 2 on their USB receivers, with PowerPoint: effects, buttons, hold and move, own keys, pointer speed, vibration, breathing, the clock on your own screen. Both over Bluetooth, too | Battery alarm, the blinking clock at the end of a talk |
-| **macOS 27** | Spotlight 2 on its USB receiver, with PowerPoint: all buttons, spotlight, magnifier, hidden pointer, pointer speed. Spotlight 1, and both over Bluetooth | Pen, the clock with two screens, start at login, older macOS versions |
-| **Linux** | Spotlight 1 and 2 on their USB receivers and over Bluetooth, in virtual machines with Ubuntu 26.04 (GNOME 50) and Fedora 45 (Plasma 6.8): paging, spotlight, laser dot, magnifier, pen, pointer speed, settings window | How smooth it is on a real computer, X11, the clock with two screens, other versions of GNOME (46, 48 and 51 without a screen) and Plasma (5.27 without a screen) |
+| **Windows 11** | Spotlight 1 and 2 on their USB receivers, with PowerPoint: effects, shapes, drawing an area, buttons, hold and move, own keys, pointer speed, vibration, breathing, the clock on your own screen. Both over Bluetooth, too | Battery alarm, the blinking clock at the end of a talk |
+| **macOS 27** | Spotlight 2 on its USB receiver, with PowerPoint: all buttons, spotlight, magnifier, hidden pointer, pointer speed. Spotlight 1, and both over Bluetooth | Shapes, drawing an area, the new breathing exercise, pen, the clock with two screens, start at login, older macOS versions |
+| **Linux** | Spotlight 1 and 2 on their USB receivers and over Bluetooth, in virtual machines with Ubuntu 26.04 (GNOME 50) and Fedora 45 (Plasma 6.8): paging, spotlight, laser dot, magnifier, pen, pointer speed, settings window | Shapes, drawing an area, the new breathing exercise, how smooth it is on a real computer, X11, the clock with two screens, other versions of GNOME (46, 48 and 51 without a screen) and Plasma (5.27 without a screen) |
 
 Reports are welcome.
 

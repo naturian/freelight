@@ -26,14 +26,16 @@ Spotlight, magnifier, laser dot and drawing for the Logitech Spotlight and Spotl
 
 Freelight needs a Logitech Spotlight or Spotlight 2 presentation remote, with its USB receiver or over Bluetooth. It is an independent app, not made, endorsed or supported by Logitech. Quit Logi Options+ or Logitech Presentation while you use it: both would try to control the remote.
 
-Hold the highlight button and show your audience where to look: with a spotlight, a rectangle, a magnifier, a laser dot or a pen. Freelight is small, runs quietly next to the clock and never goes online. No account, no telemetry, no advertising.
+Hold the highlight button and show your audience where to look: with a spotlight, a magnifier, a laser dot or a pen. Freelight is small, runs quietly next to the clock and never goes online. No account, no telemetry, no advertising.
 
-• Five effects. On the Spotlight 2, a light and a hard press each have their own.
+• Four effects. On the Spotlight 2, a light and a hard press each have their own.
+• Round or angular: choose the shape of the spotlight and the magnifier, or draw the lit area yourself.
 • Every button is yours: give each short, double and long press an action, such as first slide, black screen, volume or a key of your choice.
 • See what it does: Settings plays every action on a small screen before you choose it.
 • Magnifier with a live picture, if you want it: videos go on in the lens.
 • Stabilizer against a trembling hand.
 • Talk timer: the remote vibrates before the end and at the end. With a second screen you see the time left.
+• Settings as a file, to take them to another computer.
 • Alarms at a time of day and when the battery of the remote runs low.
 • Pointer speed, vibration and the force of the hard press can be set.
 • A calm breathing exercise before the talk, guided by vibration.
@@ -59,12 +61,14 @@ Freelight braucht einen Presenter Logitech Spotlight oder Spotlight 2, mit USB-E
 
 Halte die Highlight-Taste und zeig deinem Publikum, wo es hinschauen soll: mit Spotlight, Lupe, Laserpunkt oder Stift. Freelight ist klein, läuft unauffällig neben der Uhr und geht nie ins Internet. Kein Konto, keine Telemetrie, keine Werbung.
 
-• Fünf Effekte. Beim Spotlight 2 haben leichtes und festes Drücken je einen eigenen.
+• Vier Effekte. Beim Spotlight 2 haben leichtes und festes Drücken je einen eigenen.
+• Rund oder eckig: Wähle die Form von Spotlight und Lupe, oder zieh den Bereich selbst auf.
 • Jede Taste gehört dir: Kurz, doppelt und lang drücken bekommen je eine Aktion, zum Beispiel erste Folie, schwarzer Bildschirm, Lautstärke oder eine eigene Taste.
 • Sehen, was passiert: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, bevor du sie auswählst.
 • Lupe auf Wunsch mit Livebild: Videos laufen in der Lupe weiter.
 • Stabilisator gegen eine zittrige Hand.
 • Vortrags-Timer: Der Presenter vibriert vor dem Ende und am Ende. Mit zweitem Bildschirm siehst du die Restzeit.
+• Einstellungen als Datei sichern und auf einem anderen Rechner laden.
 • Alarm zu einer Uhrzeit und bei schwachem Akku des Presenters.
 • Zeigertempo, Vibration und der nötige Druck für festes Drücken sind einstellbar.
 • Eine ruhige Atemübung vor dem Vortrag, geführt durch Vibration.
