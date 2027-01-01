@@ -33,7 +33,7 @@ install(FILES ${CMAKE_BINARY_DIR}/freelight.1.gz DESTINATION share/man/man1)
 
 set(CPACK_PACKAGE_NAME freelight)
 set(CPACK_PACKAGE_VERSION ${FREELIGHT_VERSION})
-set(CPACK_PACKAGE_VENDOR naturian)
+set(CPACK_PACKAGE_VENDOR "Feierabend Software")
 set(CPACK_PACKAGE_CONTACT "naturian <87489324+naturian@users.noreply.github.com>")
 set(CPACK_PACKAGE_HOMEPAGE_URL https://github.com/naturian/freelight)
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Spotlight, magnifier and pen for the Logitech Spotlight remotes")

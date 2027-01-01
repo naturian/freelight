@@ -6,7 +6,7 @@ Target amd64-unicode
 !include "MUI2.nsh"
 
 !define APPNAME "Freelight"
-!define VERSION "1.0.0"
+!define VERSION "1.1.0"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Freelight"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -17,7 +17,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "Freelight ${VERSION}"
 
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.1.0.0"
 VIAddVersionKey "ProductName" "Freelight"
 VIAddVersionKey "FileDescription" "Freelight setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -55,7 +55,7 @@ Section "Freelight" SecMain
 
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "Freelight"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "naturian"
+  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "Feierabend Software"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\Freelight.exe"
   WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
