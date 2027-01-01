@@ -570,11 +570,13 @@ void Build() {
     segmented(Tr(L"Vibrate", L"Vibrieren"), L"",
               VibrateNames(),
               false, [&s] { return int(s.haptics); }, [&s](int i) { s.haptics = HapticMode(i); });
-    // The Spotlight 2 only vibrates softly even at full strength: nothing to choose there.
     if (!single || one) {
       slider(StrengthSlider());
       if (!single) ws.back().sub = Tr(L"Spotlight 1 only", L"Nur Spotlight 1");
     }
+    if (!single || !one)
+      segmented(Tr(L"Strength", L"Stärke"), StepSub(single), StepNames(), false, [&s] { return s.hapticStep; },
+                [&s](int i) { s.hapticStep = i; });
     slider({Tr(L"Alarm at a time of day", L"Alarm zu einer Uhrzeit"), 0, kAlarmSteps, &Settings::alarmAt, AlarmText, Effect::None, 1});
     ws.back().sub = Tr(L"Vibrates four times, once", L"Vibriert viermal, danach wieder aus");
     ws.back().get = [&s] { return AlarmStep(s.alarmAt); };

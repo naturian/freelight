@@ -126,7 +126,9 @@ static void TestInput(FakeHost& host) {
   CHECK(!s.recenter);
   click(558, 94);
   CHECK(s.pane == 4);
-  click(680, 561);
+  click(393, 304);
+  CHECK(s.hapticStep == 0);
+  click(680, 619);
   CHECK(host.resets == 1);
   printf("Spotlight 1\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);
