@@ -113,10 +113,19 @@ struct Settings {
     for (KeyPrefs& k : keys) k.act[G_BACK_HOLD] = KeyAction::FirstSlide;
   }
 
-  void Load();
-  void Save() const;
+  void Load() { LoadFrom(Path()); }
+  void Save() const { SaveTo(Path()); }
+  // To take the settings to another computer: a file the user chooses, the same on every system. What only matters here stays as
+  // it is when one is loaded: paused or not, an alarm that is set, and what the window showed last.
+  // False: it could not be written, or it is no settings file, and nothing has changed.
+  bool Export(const std::wstring& file) const;
+  bool Import(const std::wstring& file);
   void Sanitize();
   static std::wstring Path();
+
+ private:
+  void LoadFrom(const std::wstring& p);
+  void SaveTo(const std::wstring& p) const;
 };
 
 // First start: take over the settings of Limelight, which this app grew out of.

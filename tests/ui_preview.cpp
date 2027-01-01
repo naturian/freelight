@@ -60,6 +60,9 @@ struct FakeHost : UiHost {
     RefreshSettingsWindow();
   }
   void ResetSettings(HWND) override { ++resets; }
+  int saves = 0, loads = 0;
+  void SaveSettingsFile(HWND) override { ++saves; }
+  void LoadSettingsFile(HWND) override { ++loads; }
   bool Autostart() override { return true; }
   void SetAutostartPref(bool) override {}
 };
@@ -127,7 +130,11 @@ static void TestInput(FakeHost& host) {
   CHECK(s.pane == 4);
   click(393, 304);
   CHECK(s.hapticStep == 0);
+  click(560, 619);
+  CHECK(host.saves == 1 && host.loads == 0);
   click(680, 619);
+  CHECK(host.saves == 1 && host.loads == 1);
+  click(680, 675);
   CHECK(host.resets == 1);
   printf("Spotlight 1\n");
   UiPreviewSetup(0, Effect::Spotlight, 96, false, false);

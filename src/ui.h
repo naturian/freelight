@@ -28,6 +28,8 @@ struct UiHost {
   virtual double BreathMs() = 0;                  // time into the breathing exercise, < 0 = off
   virtual void ToggleBreath() = 0;
   virtual void ResetSettings(HWND owner) = 0;     // asks first
+  virtual void SaveSettingsFile(HWND owner) = 0;  // asks where to
+  virtual void LoadSettingsFile(HWND owner) = 0;  // asks for it
   virtual bool Autostart() = 0;
   virtual void SetAutostartPref(bool on) = 0;
 };

@@ -187,8 +187,7 @@ static void PutColor(const wchar_t* sec, const wchar_t* key, uint32_t v, const s
   WritePrivateProfileStringW(sec, key, b, path.c_str());
 }
 
-void Settings::Load() {
-  const std::wstring p = Path();
+void Settings::LoadFrom(const std::wstring& p) {
   Settings d;  // defaults
   static const wchar_t* sections[] = {L"Buttons", L"Spotlight1"};
   for (int m = 0; m < MODEL_COUNT; ++m) {
@@ -299,8 +298,7 @@ void Settings::Sanitize() {
   steady = Clamp(steady, 0, 3);
 }
 
-void Settings::Save() const {
-  const std::wstring p = Path();
+void Settings::SaveTo(const std::wstring& p) const {
   static const wchar_t* sections[] = {L"Buttons", L"Spotlight1"};
   for (int m = 0; m < MODEL_COUNT; ++m) {
     const wchar_t* sec = sections[m];
@@ -354,6 +352,76 @@ void Settings::Save() const {
   PutInt(L"Talk", L"ClockY", clockY, p);
 
   WritePrivateProfileStringW(L"Laser", nullptr, nullptr, p.c_str());  // of versions up to 1.0
+}
+
+// ---------------------------------------------------------------- to another computer
+static FILE* OpenFile(const std::wstring& file, bool write) {
+#ifdef _WIN32
+  return _wfopen(file.c_str(), write ? L"wb" : L"rb");
+#else
+  return fopen(Narrow(file).c_str(), write ? "wb" : "rb");
+#endif
+}
+static void DropFile(const std::wstring& file) {
+#ifdef _WIN32
+  DeleteFileW(file.c_str());
+#else
+  unlink(Narrow(file).c_str());
+#endif
+}
+static bool ReadAll(const std::wstring& file, std::string* all) {
+  FILE* f = OpenFile(file, false);
+  if (!f) return false;
+  char buf[4096];
+  for (size_t n; all->size() < 1024 * 1024 && (n = fread(buf, 1, sizeof buf, f)) > 0;) all->append(buf, n);
+  const bool ok = !ferror(f) && feof(f);  // ours have a few kilobytes
+  fclose(f);
+  return ok;
+}
+static bool WriteAll(const std::wstring& file, const std::string& all) {
+  FILE* f = OpenFile(file, true);
+  if (!f) return false;
+  const bool ok = fwrite(all.data(), 1, all.size(), f) == all.size();
+  return fclose(f) == 0 && ok;
+}
+// The functions for .ini files read and write the file once per key: they get one of our own, not one on a stick or in a cloud.
+static std::wstring CopyPath() { return Settings::Path() + L".copy"; }
+
+bool Settings::Export(const std::wstring& file) const {
+  const std::wstring copy = CopyPath();
+  Settings s = *this;
+  s.paused = false;
+  s.alarmAt = -1;
+  DropFile(copy);
+  s.SaveTo(copy);
+  std::string all;
+  const bool ok = ReadAll(copy, &all) && !all.empty() && WriteAll(file, all);
+  DropFile(copy);
+  return ok;
+}
+
+bool Settings::Import(const std::wstring& file) {
+  std::string all;
+  if (!ReadAll(file, &all)) return false;
+  // Windows does not find the first section behind the mark that some editors put there.
+  if (all.compare(0, 3, "\xEF\xBB\xBF") == 0) all.erase(0, 3);
+  const std::wstring copy = CopyPath();
+  DropFile(copy);
+  Settings s;
+  bool ok = WriteAll(copy, all);
+  if (ok) {
+    ok = !GetStr(L"Buttons", L"LightPress", "", copy).empty() && !GetStr(L"Look", L"SpotlightSize", "", copy).empty();
+    s.LoadFrom(copy);
+  }
+  DropFile(copy);
+  if (!ok) return false;
+  s.paused = paused;
+  s.alarmAt = alarmAt;
+  s.welcomed = welcomed;
+  s.pane = pane;
+  s.model = model;
+  *this = s;
+  return true;
 }
 
 #ifdef _WIN32

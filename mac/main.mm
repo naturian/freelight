@@ -107,6 +107,7 @@ class App : Remotes, public MacSession, public MacUiHost {
   double BreathMs() override { return engine_.BreathMs(); }
   void ToggleBreath() override { engine_.ToggleBreath(); }
   void ResetSettings() override { engine_.ResetToDefaults(); }
+  void ReplaceSettings(const Settings& s) override { engine_.Replace(s); }
   bool Autostart() override { return LoginEnabled(); }
   void SetAutostartPref(bool on) override {
     if (!SetLogin(on)) Log("app: could not change starting at login");

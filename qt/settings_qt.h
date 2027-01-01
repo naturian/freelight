@@ -32,6 +32,7 @@ struct QtUiHost {
   virtual double BreathMs() = 0;                  // time into the breathing exercise, < 0 = off
   virtual void ToggleBreath() = 0;
   virtual void ResetSettings() = 0;               // the window has asked already
+  virtual void ReplaceSettings(const Settings& s) = 0;  // by the ones from a file
   virtual bool Autostart() = 0;
   virtual void SetAutostartPref(bool on) = 0;
   virtual bool HasTray() { return true; }         // false: there is no icon, so the window has to offer what is only there

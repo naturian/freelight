@@ -160,6 +160,9 @@ stays in memory. The whole [privacy policy](PRIVACY.md).
 These are the defaults. You can change everything except the real laser in **Settings → Buttons**,
 and **Settings → General → Factory settings** brings the defaults back.
 
+To take your settings to another computer, also between Windows, Mac and Linux, use **General → Settings as a file**: save
+there, load here. Starting at login, a pause and an alarm that is set stay as they are on each computer.
+
 ## Troubleshooting
 
 - **A button does not react:** *Settings → Buttons* shows every button that arrives, and what it does. If one is

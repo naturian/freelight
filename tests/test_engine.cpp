@@ -1496,6 +1496,99 @@ void SettingsSaved() {
   d.Is("and holding shows the usual effect", "e", "spotlight@0");
 }
 
+FILE* OpenHere(const wchar_t* name, const char* mode) {
+#ifdef _WIN32
+  return _wfopen(name, Widen(mode).c_str());
+#else
+  return fopen(Narrow(name).c_str(), mode);
+#endif
+}
+std::string Bytes(const wchar_t* name) {
+  std::string all;
+  if (FILE* f = OpenHere(name, "rb")) {
+    for (int c; (c = fgetc(f)) != EOF;) all += char(c);
+    fclose(f);
+  }
+  return all;
+}
+void Write(const wchar_t* name, const std::string& all) {
+  if (FILE* f = OpenHere(name, "wb")) fwrite(all.data(), 1, all.size(), f), fclose(f);
+}
+
+// A file for another computer. In the folder where the test runs.
+void SettingsFile() {
+  printf("settings as a file\n");
+  const wchar_t* const name = L"Einstellungen für Köln.ini";
+  Desk d;
+  Settings s;
+  s.keys[S2].act[G_NEXT] = KeyAction::Custom;
+  s.keys[S2].chord[G_NEXT] = CHORD_CTRL | CHORD_SHIFT | VK_F5;
+  s.keys[S2].second = Effect::Draw;
+  s.keys[S1].act[G_TAP2] = KeyAction::BlackScreen;
+  s.laserColor = 0x12AB9F;
+  s.talkMinutes = 47;
+  s.clockX = -120;
+  s.freeze = true;
+  s.paused = true;
+  s.alarmAt = 600;
+  Write(name, "something longer than the settings, which must be gone" + std::string(9000, 'x'));
+  d.Yes("it is written", s.Export(name));
+  const std::string all = Bytes(name);
+  d.Yes("... in place of what was there", all.find("xxx") == std::string::npos);
+  auto taken = [&](const Settings& r) {
+    return r.keys[S2].act[G_NEXT] == KeyAction::Custom && r.keys[S2].chord[G_NEXT] == (CHORD_CTRL | CHORD_SHIFT | VK_F5) &&
+           r.keys[S2].second == Effect::Draw && r.keys[S1].act[G_TAP2] == KeyAction::BlackScreen && r.laserColor == 0x12AB9F &&
+           r.talkMinutes == 47 && r.clockX == -120 && r.freeze;
+  };
+  Settings there;
+  there.alarmAt = 800;
+  there.welcomed = true;
+  there.pane = 4;
+  there.model = S1;
+  const Settings before = there;
+  d.Yes("... and read", there.Import(name) && taken(there));
+  d.Yes("what only matters there stays", !there.paused && there.alarmAt == 800 && there.welcomed && there.pane == 4 && there.model == S1);
+
+  // As the other systems and some editors write it.
+  std::string lf, crlf;
+  for (const char c : all)
+    if (c != '\r') lf += c, crlf += c == '\n' ? "\r\n" : std::string(1, c);
+  for (const std::string& text : {lf, crlf, "\xEF\xBB\xBF" + lf, "\xEF\xBB\xBF" + crlf}) {
+    Write(name, text);
+    Settings r;
+    d.Yes("the line ends and marks of other systems", r.Import(name) && taken(r));
+  }
+  // From a newer version: what is not known here is left out, and no value is out of bounds.
+  std::string newer = lf;
+  newer.replace(newer.find("Next=custom"), 11, "Next=teleport");
+  newer.replace(newer.find("Minutes=47"), 10, "Minutes=99999\nNew=1");
+  Write(name, newer);
+  Settings r;
+  d.Yes("one of a newer version", r.Import(name) && r.keys[S2].act[G_NEXT] == KeyAction::Default && r.talkMinutes == 120 && r.freeze);
+
+  r = before;
+  for (const std::string& text : {std::string(), std::string("[Look]\nSize=3\n"), std::string(3000, '\0'), std::string(2 << 20, 'a') + "\n" + lf}) {
+    Write(name, text);
+    d.Yes("no settings file: nothing changes", !r.Import(name) && r.talkMinutes == before.talkMinutes && !r.freeze && r.alarmAt == 800);
+  }
+#ifdef _WIN32
+  _wremove(name);
+#else
+  remove(Narrow(name).c_str());
+#endif
+  d.Yes("no file", !r.Import(name) && !s.Export(L"no such folder/x.ini"));
+
+  d.Press(S1, BTN_DOUBLETAP);
+  d.Wait(1000);
+  d.Forget();
+  d.e.Replace(there);
+  d.Wait(1000);
+  d.Is("what was loaded is saved", "s", "saved@400");
+  d.Yes("... all of it", taken(d.os.saved));
+  d.Buttons(S1, BTN_SOFT);
+  d.Is("and holding shows the effect of the file", "e", "spotlight@0");
+}
+
 // A desktop where we may not type and click (yet): then those buttons have to stay with the remote.
 void NotAllowed() {
   printf("not allowed to type and click\n");
@@ -1712,6 +1805,7 @@ int main() {
   Pointer();
   Status();
   SettingsSaved();
+  SettingsFile();
   NotAllowed();
   NotBuilt();
   ActionOnce();

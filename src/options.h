@@ -165,6 +165,36 @@ inline ToggleOption PauseToggle() {
              L"Der Spotlight verhält sich dann wie ohne Freelight"), &Settings::paused};
 }
 
+// The settings as a file, for another computer: see Settings::Export.
+inline const wchar_t* FileName() { return Tr(L"Settings as a file", L"Einstellungen als Datei"); }
+inline const wchar_t* FileSub() {
+  return Tr(L"For another computer. Loading replaces yours", L"Für einen anderen Rechner. Laden ersetzt deine jetzigen");
+}
+inline const wchar_t* FileSave() { return Tr(L"Save…", L"Sichern …"); }
+inline const wchar_t* FileLoad() { return Tr(L"Load…", L"Laden …"); }
+inline const wchar_t* FileSaveTitle() { return Tr(L"Save the settings", L"Einstellungen sichern"); }
+inline const wchar_t* FileLoadTitle() { return Tr(L"Load settings", L"Einstellungen laden"); }
+inline const wchar_t* FileKind() { return Tr(L"Settings of Freelight", L"Freelight-Einstellungen"); }
+inline const wchar_t* FileProposal() { return Tr(L"Freelight settings.ini", L"Freelight-Einstellungen.ini"); }
+// What to say afterwards: a headline and a line below it.
+struct FileMessage {
+  const wchar_t *title, *text;
+  bool good;
+};
+inline FileMessage FileNotSaved() {
+  return {Tr(L"The settings could not be saved", L"Die Einstellungen ließen sich nicht sichern"),
+          Tr(L"Choose another folder, or look whether there is room left.", L"Wähle einen anderen Ordner oder sieh nach, ob noch Platz ist."), false};
+}
+inline FileMessage FileNotLoaded() {
+  return {Tr(L"These are no settings of Freelight", L"Das sind keine Einstellungen von Freelight"),
+          Tr(L"Choose a file that Freelight has saved. Nothing has changed.", L"Wähle eine Datei, die Freelight gesichert hat. Es hat sich nichts geändert."),
+          false};
+}
+inline FileMessage FileLoaded() {
+  return {Tr(L"Settings loaded", L"Einstellungen geladen"),
+          Tr(L"Buttons, effects and everything else are now as in the file.", L"Tasten, Effekte und alles andere sind jetzt wie in der Datei."), true};
+}
+
 inline std::vector<std::wstring> PressureNames() {
   return {Tr(L"Lightest", L"Sehr leicht"), Tr(L"Soft", L"Leicht"), Tr(L"Medium", L"Mittel"), Tr(L"Firm", L"Fest")};
 }

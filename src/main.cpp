@@ -12,6 +12,7 @@
 
 #include "cursor.h"
 #include "engine.h"
+#include "options.h"
 #include "platform_win.h"
 #include "presenter.h"
 #include "settings.h"
@@ -98,6 +99,8 @@ class App : public UiHost, public WinPlatform {
   double BreathMs() override { return engine_.BreathMs(); }
   void ToggleBreath() override { engine_.ToggleBreath(); }
   void ResetSettings(HWND owner) override;
+  void SaveSettingsFile(HWND owner) override;
+  void LoadSettingsFile(HWND owner) override;
   bool Autostart() override { return Packaged() ? StartupTaskEnabled() : AutostartEnabled(); }
   void SetAutostartPref(bool on) override;
 
@@ -339,6 +342,53 @@ void App::ResetSettings(HWND owner) {
   int pressed = 0;
   if (FAILED(TaskDialogIndirect(&c, &pressed, nullptr, nullptr)) || pressed != IDYES) return;
   engine_.ResetToDefaults();
+}
+
+// The dialog of Windows for choosing a file. Empty: cancelled. Messages go on, so the remote keeps working.
+static std::wstring ChooseFile(HWND owner, bool save) {
+  std::wstring file;
+  IFileDialog* d = nullptr;
+  if (FAILED(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                              save ? IID_IFileSaveDialog : IID_IFileOpenDialog, reinterpret_cast<void**>(&d))))
+    return file;
+  const COMDLG_FILTERSPEC kinds[] = {{FileKind(), L"*.ini"}, {Tr(L"All files", L"Alle Dateien"), L"*.*"}};
+  d->SetFileTypes(2, kinds);
+  d->SetDefaultExtension(L"ini");
+  d->SetTitle(save ? FileSaveTitle() : FileLoadTitle());
+  if (save) d->SetFileName(FileProposal());
+  FILEOPENDIALOGOPTIONS o = 0;
+  d->GetOptions(&o);
+  d->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
+  IShellItem* item = nullptr;
+  if (SUCCEEDED(d->Show(owner)) && SUCCEEDED(d->GetResult(&item))) {
+    PWSTR path = nullptr;
+    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+      file = path;
+      CoTaskMemFree(path);
+    }
+    item->Release();
+  }
+  d->Release();
+  return file;
+}
+
+static void Say(HWND owner, const FileMessage& m) {
+  TaskDialog(IsWindow(owner) ? owner : nullptr, nullptr, APP_NAME, m.title, m.text, TDCBF_OK_BUTTON,
+             m.good ? TD_INFORMATION_ICON : TD_WARNING_ICON, nullptr);
+}
+
+void App::SaveSettingsFile(HWND owner) {
+  const std::wstring file = ChooseFile(owner, true);
+  if (!file.empty() && !s_.Export(file)) Say(owner, FileNotSaved());
+}
+
+void App::LoadSettingsFile(HWND owner) {
+  const std::wstring file = ChooseFile(owner, false);
+  if (file.empty()) return;
+  Settings s = s_;
+  const bool ok = s.Import(file);
+  if (ok) engine_.Replace(s);
+  Say(owner, ok ? FileLoaded() : FileNotLoaded());
 }
 
 Source App::Classify(HANDLE dev) {
