@@ -134,7 +134,7 @@ const Canvas::Img& Canvas::Rim(size_t place) const {
   if (frame_.kind != 0 || frame_.unit != unit) {
     const LensShape s = LensFor(look_, float(unit));
     Img& i = frame_.img;
-    i.w = i.h = s.Side();
+    i.w = s.W(), i.h = s.H();
     i.px.resize(size_t(i.w) * size_t(i.h));
     DrawLensFrame(i.px.data(), s);
     frame_.kind = 0, frame_.unit = unit;
@@ -398,17 +398,16 @@ void Canvas::PaintLens(size_t place, const QRect& part, uint32_t* out, int strid
   if (live_ || picture_.isNull()) return Lay(f.px.data(), f.w, f.h, at.topLeft(), v.opacity, part, out, stride);
   const int sw = picture_.width(), sh = picture_.height(), step = int(picture_.bytesPerLine() / 4);
   const uint32_t* px = reinterpret_cast<const uint32_t*>(picture_.constBits());
-  const float inv = float(1 / v.zoom), ctr = float(f.w) * 0.5f, R = float(v.shape.radius);
+  const float inv = float(1 / v.zoom), cx = float(f.w) * 0.5f, cy = float(f.h) * 0.5f;
   for (int y = r.top(); y <= r.bottom(); ++y) {
-    const float dy = float(y - at.top()) + 0.5f - ctr, sy = float(v.y) + dy * inv - 0.5f;
+    const float dy = float(y - at.top()) + 0.5f - cy, sy = float(v.y) + dy * inv - 0.5f;
     const int vy = int(std::floor(sy));
     const uint32_t fy = uint32_t((sy - float(vy)) * 256.f);
     const uint32_t *r0 = px + ptrdiff_t(Clamp(vy, 0, sh - 1)) * step, *r1 = px + ptrdiff_t(Clamp(vy + 1, 0, sh - 1)) * step;
     for (int x = r.left(); x <= r.right(); ++x) {
       uint32_t p = f.px[size_t(y - at.top()) * size_t(f.w) + size_t(x - at.left())];
-      const float dx = float(x - at.left()) + 0.5f - ctr;
-      const float d2 = dx * dx + dy * dy;
-      if (d2 < (R + 0.5f) * (R + 0.5f)) {
+      const float dx = float(x - at.left()) + 0.5f - cx;
+      if (const float cover = v.shape.Cover(dx, dy); cover > 0.f) {
         const float sx = float(v.x) + dx * inv - 0.5f;
         const int vx = int(std::floor(sx));
         const uint32_t fx = uint32_t((sx - float(vx)) * 256.f);
@@ -419,7 +418,6 @@ void Canvas::PaintLens(size_t place, const QRect& part, uint32_t* out, int strid
           const uint32_t top = ch(r0[xa]) * (256 - fx) + ch(r0[xb]) * fx, bottom = ch(r1[xa]) * (256 - fx) + ch(r1[xb]) * fx;
           c |= ((top * (256 - fy) + bottom * fy) >> 16) << sh8;
         }
-        const float cover = d2 < (R - 0.5f) * (R - 0.5f) ? 1.f : Clamp(R + 0.5f - std::sqrt(d2), 0.f, 1.f);
         p = cover >= 1.f ? c : Over(ScalePx(c, cover), p);
       }
       if (!p) continue;

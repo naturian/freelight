@@ -198,7 +198,7 @@ void TestLens() {
     s.c.PictureCame(number, slide);
     s.Frame(12);
     CHECK(s.c.PointerHidden() && s.c.Shown(0) && s.Same());
-    const int cx = w.left + w.side / 2, cy = w.top + w.side / 2, R = LensFor({}, float(w.scale)).radius;
+    const int cx = w.left + w.side / 2, cy = w.top + w.side / 2, R = LensFor({}, float(w.scale)).glass.halfW;
     int off = 0, content = 0;
     for (int i = 0; i < int(w.below.size()); ++i) {  // from where the picture ends
       off = std::max(off, std::abs(s.Alpha(cx, cy + R + i) - w.below[size_t(i)]));
@@ -238,6 +238,51 @@ void TestLens() {
   int place, number;
   CHECK(x.c.Shown(0) && x.c.LensAt(0, &v) && v.x == 700 && v.zoom == 2.5 && v.opacity == 1.f && !x.c.WantsPicture(&place, &number));
   CHECK(x.At(700, 420) == 0xFFFFFFFF && x.more);
+}
+
+// Not round: half as wide and high as said, with the corners cut, and in the glass the slide is enlarged up to the edge.
+void TestForms() {
+  printf("square and wide\n");
+  for (const Form form : {Form::Square, Form::Wide})
+    for (const int scale : {1, 2}) {
+      const bool wide = form == Form::Wide;
+      OverlayParams look;
+      look.spotForm = look.lensForm = int(form);
+      look.softness = 0;
+      Screen s({Place(0, 1280, 800, scale)});
+      s.c.SetLook(look);
+      s.c.SetEffect(Effect::Spotlight);
+      s.Frame(12);
+      const int cx = 700 * scale, cy = 420 * scale;
+      const auto half = [&](int size) { return wide ? QSize(size * scale * 3 / 2, size * scale * 3 / 4) : QSize(size * scale, size * scale); };
+      QSize h = half(look.spotRadius);
+      CHECK(!s.Alpha(cx + h.width() - 1, cy) && !s.Alpha(cx - h.width(), cy) && !s.Alpha(cx, cy + h.height() - 1) && !s.Alpha(cx, cy - h.height()));
+      CHECK(s.Alpha(cx + h.width(), cy) == 183 && s.Alpha(cx - h.width() - 1, cy) == 183 && s.Alpha(cx, cy + h.height()) == 183 &&
+            s.Alpha(cx, cy - h.height() - 1) == 183);
+      CHECK(s.Alpha(cx + h.width() - 1, cy + h.height() - 1) == 183 && !s.Alpha(cx + h.width() - 8 * scale, cy + h.height() - 8 * scale));
+      s.Save(wide ? "spotlight-wide" : "spotlight-square");
+
+      QImage slide(s.shown[0].size(), QImage::Format_RGB32);
+      for (int y = 0; y < slide.height(); ++y)
+        for (int x = 0; x < slide.width(); ++x) slide.setPixel(x, y, qRgb(x / scale / 8, y / scale / 8, 7));
+      s.c.SetEffect(Effect::Magnifier);
+      int place, number;
+      s.Frame(20);
+      CHECK(s.c.WantsPicture(&place, &number));
+      s.c.PictureCame(number, slide);
+      s.Frame(20);
+      h = half(look.lensRadius);
+      int off = 0;
+      for (const double x : {-0.95, -0.4, 0., 0.4, 0.95})
+        for (const double y : {-0.9, 0., 0.9}) {
+          const int dx = int(h.width() * x), dy = int(h.height() * y);
+          off = std::max(off, Differ(s.At(cx + dx, cy + dy), qRgb(int((700 + dx / scale / 2.5) / 8), int((420 + dy / scale / 2.5) / 8), 7)));
+        }
+      CHECK(off <= 1);
+      CHECK(s.At(cx + h.width() + 1, cy) == 0xFFFFFFFF && s.At(cx, cy - h.height() - 1) == 0xFFFFFFFF);  // the ring
+      CHECK(s.Alpha(cx + h.width() + 30 * scale, cy) == 0 && s.Alpha(cx, cy + h.height() + 30 * scale) == 0 && s.Same());
+      s.Save(wide ? "magnifier-wide" : "magnifier-square");
+    }
 }
 
 void TestInk() {
@@ -525,7 +570,7 @@ void TestAnything() {
       }
       case 4: s.c.HideClock(); break;
       case 5: s.c.RefreshLens(); break;
-      case 6: look.dimPercent = 50 + any(40), look.steady = any(4), s.c.SetLook(look); break;
+      case 6: look.dimPercent = 50 + any(40), look.steady = any(4), look.spotForm = any(3), look.lensForm = any(3), s.c.SetLook(look); break;
       case 7: s.x = any(1200), s.y = any(420) - 10; break;
       default: s.x = Clamp(s.x + any(61) - 30, 0., 1200.), s.y = Clamp(s.y + any(61) - 30, 0., 420.);
     }
@@ -574,6 +619,7 @@ int main(int argc, char** argv) {
   TestArea();
   TestDots();
   TestLens();
+  TestForms();
   TestInk();
   TestSteady();
   TestCopy();

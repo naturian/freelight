@@ -158,7 +158,7 @@ void DrawShapes(const std::vector<demo::Shape>& shapes, NSRect r) {
         break;
       case Shape::Clip:
         [now saveGraphicsState];
-        [[NSBezierPath bezierPathWithOvalInRect:b] addClip];
+        [Round(b, s.r) addClip];
         break;
       case Shape::Unclip: [now restoreGraphicsState]; break;
     }

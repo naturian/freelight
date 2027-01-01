@@ -375,6 +375,48 @@ static void AtOnce(F&& f) {
   f();
 }
 
+// Not round: the slide fills the glass up to its edge, around it is the ring, and the corners are free.
+static void Forms(const char* dir) {
+  for (const Form form : {Form::Square, Form::Wide})
+    for (const int scale : {1, 2}) {
+      const bool wide = form == Form::Wide;
+      const ScreenBox b{0, 0, 1280, 800, double(scale)};
+      OverlayParams look;
+      look.spotForm = look.lensForm = int(form), look.softness = 0;
+      const int cx = 700 * scale, cy = (800 - 420) * scale;
+      DimLayers d;
+      d.Set(b, look);
+      d.SetShape(false);
+      d.SetOpacity(1);
+      d.MoveTo(700, 420);
+      const Bitmap dim = Render(b, {d.Root()});
+      int w = look.spotRadius * scale * (wide ? 6 : 4) / 4, h = look.spotRadius * scale * (wide ? 3 : 4) / 4;
+      CHECK(!dim.A(cx + w - 1, cy) && !dim.A(cx, cy - h) && dim.A(cx + w, cy) == 183 && dim.A(cx, cy - h - 1) == 183 && dim.A(cx + w - 1, cy + h - 1) == 183);
+      LensLayer l;
+      l.Set(b, look);
+      l.SetOpacity(1);
+      CGImageRef slide = SlideImage(b, kCGColorSpaceSRGB);
+      l.SetPicture(screenpicture::Compose(slide, {}));
+      CGImageRelease(slide);
+      AtOnce([&] { l.MoveTo(700, 420); });
+      Bitmap p;
+      if (!Gpu(b, {l.Root()}, &p)) {
+        printf("no GPU here: the picture in the lens is not checked\n");
+        continue;
+      }
+      w = look.lensRadius * scale * (wide ? 6 : 4) / 4, h = look.lensRadius * scale * (wide ? 3 : 4) / 4;
+      int off = 0;
+      for (int y = -h + 2; y < h - 2; ++y)
+        for (int x = -w + 2; x < w - 2; ++x)
+          if (std::abs(x) < w - 20 * scale || std::abs(y) < h - 20 * scale)
+            off = std::max(off, Differ(p.At(cx + x, cy + y), Enlarged(b, cx, cy, x + 0.5, y + 0.5, look.zoomTenths / 10.)));
+      printf("%s lens at %dx: differs from the slide by at most %d of 255\n", wide ? "wide" : "square", scale, off);
+      CHECK(off <= 6 && Differ(p.At(cx + w + 1, cy), 0xFFFFFFFF) <= 1 && Differ(p.At(cx, cy - h - 2), 0xFFFFFFFF) <= 1);
+      CHECK(!p.A(cx + w + 30 * scale, cy) && !p.A(cx, cy + h + 30 * scale));
+      Save(dir, (std::string(wide ? "magnifier-wide-" : "magnifier-square-") + std::to_string(scale) + "x").c_str(), p);
+    }
+}
+
 static void Lens(const char* dir) {
   for (const WindowsLens& w : kLenses) {
     const ScreenBox b{0, 0, 1280, 800, double(w.scale)};
@@ -382,7 +424,7 @@ static void Lens(const char* dir) {
     LensLayer l;
     l.Set(b, look);
     l.SetOpacity(1);
-    CHECK(LensFor(look, float(w.scale)).Side() == w.side);
+    CHECK(LensFor(look, float(w.scale)).W() == w.side);
     CGImageRef slide = SlideImage(b, kCGColorSpaceSRGB);
     const double start = NowMs();
     l.SetPicture(screenpicture::Compose(slide, {}));
@@ -968,6 +1010,7 @@ int main(int argc, char** argv) {
     Dimming(dir);
     Dots(dir);
     Lens(dir);
+    Forms(dir);
     Ink(dir);
     Toasts(dir);
     Speed();

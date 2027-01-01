@@ -124,60 +124,62 @@ void MakeDotSprite(Image& s, float radius, uint32_t rgb, bool glow, bool outline
   }
 }
 
-void PrepareLens(LensCache& c, int radius, int ringW, int shadow, uint32_t ringRgb) {
-  const int L = 2 * (radius + ringW + shadow) + 4;
-  if (c.L == L && c.R == radius && c.ring == ringRgb && c.frame.Valid()) return;
-  c.L = L;
-  c.R = radius;
+void PrepareLens(LensCache& c, const Outline& glass, int ringW, int shadow, uint32_t ringRgb) {
+  const int w = 2 * (glass.halfW + ringW + shadow) + 4, h = 2 * (glass.halfH + ringW + shadow) + 4;
+  const Outline& o = c.glass;
+  if (c.w == w && c.h == h && o.halfW == glass.halfW && o.halfH == glass.halfH && o.corner == glass.corner && c.ring == ringRgb && c.frame.Valid())
+    return;
+  c.w = w;
+  c.h = h;
+  c.glass = glass;
   c.ring = ringRgb;
-  c.frame.Create(L, L);
-  c.mask.assign(size_t(L) * L, 0);
-  const float ctr = L * 0.5f;
-  const float outer = float(radius + ringW);
+  c.frame.Create(w, h);
+  c.mask.assign(size_t(w) * h, 0);
+  const float cx = w * 0.5f, cy = h * 0.5f;
   const float shadowOff = shadow * 0.18f;  // light from above
-  for (int y = 0; y < L; ++y) {
-    for (int x = 0; x < L; ++x) {
-      const float dx = x + 0.5f - ctr, dy = y + 0.5f - ctr;
-      const float d = std::sqrt(dx * dx + dy * dy);
-      const float sdy = dy - shadowOff;
-      const float sd = std::sqrt(dx * dx + sdy * sdy);
+  // How far outside of the glass, or of the ring around it.
+  const auto outside = [&glass](float x, float y, int ring) {
+    return FarFrom(x, y, float(glass.halfW + ring), float(glass.halfH + ring), float(glass.corner + ring));
+  };
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
       uint32_t p = 0;
       if (shadow > 0) {
-        float t = 1.f - (sd - outer) / float(shadow);
-        t = Clamp(t, 0.f, 1.f);
+        const float t = Clamp(1.f - outside(dx, dy - shadowOff, ringW) / float(shadow), 0.f, 1.f);
         p = Premul(0x000000, int(0.34f * t * t * 255.f));
       }
-      const float ringCov = Clamp(outer + 0.5f - d, 0.f, 1.f);
+      const float ringCov = Clamp(0.5f - outside(dx, dy, ringW), 0.f, 1.f);
       if (ringCov > 0) p = Over(Premul(ringRgb, int(ringCov * 255.f + 0.5f)), p);
-      c.frame.px[size_t(y) * L + x] = p;
-      c.mask[size_t(y) * L + x] = uint8_t(Clamp(radius + 0.5f - d, 0.f, 1.f) * 255.f + 0.5f);
+      c.frame.px[size_t(y) * w + x] = p;
+      c.mask[size_t(y) * w + x] = uint8_t(Clamp(0.5f - outside(dx, dy, 0), 0.f, 1.f) * 255.f + 0.5f);
     }
   }
 }
 
 void RenderLensFrame(Image& out, const LensCache& c) {
-  if (!out.Create(c.L, c.L) || !c.frame.Valid()) return;
+  if (!out.Create(c.w, c.h) || !c.frame.Valid()) return;
   for (size_t i = 0; i < c.mask.size(); ++i)
     out.px[i] = c.mask[i] == 0 ? c.frame.px[i] : c.mask[i] == 255 ? 0 : ScalePx(c.frame.px[i], 1.f - c.mask[i] / 255.f);
 }
 
 void RenderLens(Image& out, const LensCache& c, const Image& snap, int snapX, int snapY, int cx,
                 int cy, float zoom) {
-  if (!out.Create(c.L, c.L) || !snap.Valid() || !c.frame.Valid()) return;
-  memcpy(out.px, c.frame.px, size_t(c.L) * c.L * 4);
-  const int L = c.L;
-  const float ctr = L * 0.5f;
+  if (!out.Create(c.w, c.h) || !snap.Valid() || !c.frame.Valid()) return;
+  memcpy(out.px, c.frame.px, size_t(c.w) * c.h * 4);
+  const int L = c.w;
+  const float ctr = L * 0.5f, middle = c.h * 0.5f;
   const float inv = 1.f / std::max(zoom, 1.f);
   const int sw = snap.w, sh = snap.h;
   const int32_t du = int32_t(inv * 65536.f);
-  for (int y = 0; y < L; ++y) {
+  for (int y = 0; y < c.h; ++y) {
     const uint8_t* m = &c.mask[size_t(y) * L];
-    // find the span of this row that touches the disc
+    // find the span of this row that touches the glass
     int x0 = 0, x1 = L - 1;
     while (x0 < L && !m[x0]) ++x0;
     if (x0 >= L) continue;
     while (x1 > x0 && !m[x1]) --x1;
-    const float v = float(cy - snapY) + (y + 0.5f - ctr) * inv - 0.5f;
+    const float v = float(cy - snapY) + (y + 0.5f - middle) * inv - 0.5f;
     int vy = int(std::floor(v));
     const uint32_t fy = uint32_t((v - vy) * 256.f);
     const int y0 = Clamp(vy, 0, sh - 1), y1 = Clamp(vy + 1, 0, sh - 1);

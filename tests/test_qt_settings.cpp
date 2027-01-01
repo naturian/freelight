@@ -556,6 +556,13 @@ static void Dragging() {
   host = FakeHost();
   host.there[1] = false;
   Pane(PANE_EFFECTS);
+  Use(Get("fx.squarelight"));
+  CHECK(!Get("form"));
+  Use(Get("fx.magnifier"));
+  Use(Get("form"), 2);
+  CHECK(host.s.lensForm == int(Form::Wide) && host.s.spotForm == int(Form::Round));
+  Use(Get("reseteffect"));
+  CHECK(host.s.lensForm == int(Form::Round));
   Use(Get("fx.spotlight"));
   QPointer<QWidget> s = Get("slider.0");
   const int y = s->height() / 2;

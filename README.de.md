@@ -33,6 +33,8 @@ Siehe [Danksagung](#danksagung).
   und Stift. Beim Spotlight 2 haben leichter und fester Druck je einen eigenen.
 - **Bereich aufziehen**, wenn du magst (Einstellungen → Effekte → Rechteck): Taste halten und ziehen. Der
   Bereich bleibt bis zum nächsten Druck hervorgehoben.
+- **Rund, Quadrat oder Rechteck**: Die Form von Spotlight und Lupe lässt sich wählen (Einstellungen → Effekte).
+  Das Rechteck passt gut zu Textzeilen und Tabellen.
 - **Jede Taste frei belegbar**: kurz, doppelt und lang gedrückt, zum Beispiel mit erster Folie,
   Schwarzbild, Lautstärke oder einem anderen Halte-Effekt.
 - **Sehen, was passiert**: Die Einstellungen spielen jede Aktion auf einem kleinen Bildschirm vor, sobald

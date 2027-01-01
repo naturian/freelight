@@ -73,7 +73,7 @@ class Canvas {
   void RefreshLens() { wish_.Refresh(); }
   void PictureCame(int number, const QImage& picture);  // of the whole place, in any size
 
-  // The live one: where the lens is on this place, or false. Paint has drawn the rim and a white disc.
+  // The live one: where the lens is on this place, or false. Paint has drawn the rim and a white plate.
   struct LensView {
     double x = 0, y = 0;  // its middle, in pixels of the window
     LensShape shape;

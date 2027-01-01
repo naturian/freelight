@@ -528,6 +528,8 @@ void Build() {
     plain(W::Section, (std::wstring(EffectName(fx)) + L" · " + EffectUse(s, fx, single ? int(model) : -1)).c_str());
     plain(W::CardBegin);
     if (const ColorOption c = EffectColors(fx); c.field) swatches(c);
+    if (const ChoiceOption c = EffectForms(fx); c.field)
+      segmented(c.label, L"", c.names, false, [&s, f = c.field] { return s.*f; }, [&s, f = c.field](int i) { s.*f = i; });
     for (const SliderOption& o : EffectSliders(fx)) slider(o);
     for (const ToggleOption& o : EffectToggles(fx)) toggle(o);
     if (const wchar_t* note = EffectNote(fx); *note) plain(W::Note, note);
@@ -1029,7 +1031,7 @@ void DrawShapes(Graphics& g, const std::vector<demo::Shape>& shapes, RectF r) {
         break;
       case Shape::Clip:
         inside = g.Save();
-        p.AddEllipse(b);
+        RoundPath(p, b, s.r);
         g.SetClip(&p, Gdiplus::CombineModeIntersect);
         break;
       case Shape::Unclip:

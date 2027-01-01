@@ -173,6 +173,21 @@ int main() {
   Gone();
   CHECK(Near(At(inView(950, 900)), RGB(240, 240, 240)));
 
+  // As a flat rectangle it reaches further to the side, and less far down.
+  s.spotForm = int(Form::Wide);
+  o.SetParams(OverlayParams::From(s));
+  o.SetEffect(Effect::Spotlight);
+  Run(700);
+  {
+    const POINT m = inShow(500, 230);
+    const int r = OutlineFor(0, int(80 * GetDpiForSystem() / 96.f + 0.5f), 1).halfW;
+    CHECK(Near(At({m.x + r * 5 / 4, m.y}), RGB(240, 240, 240)) && Near(At({m.x, m.y + r * 7 / 8}), RGB(48, 48, 48)));
+  }
+  o.SetEffect(Effect::None);
+  s.spotForm = int(Form::Round);
+  o.SetParams(OverlayParams::From(s));
+  Gone();
+
   // An area that is drawn from one corner to the other: in the copy, too, and it stays when the pointer goes.
   to(inShow(200, 200));
   Run(50);

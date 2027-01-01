@@ -411,26 +411,37 @@ std::vector<Point> Drawn(double held) {
 constexpr float kPixel = kH / 1080;
 float Seen(int pixels, float larger) { return std::min(pixels * kPixel * larger, std::max(36.f, pixels * kPixel)); }
 
+// As OutlineFor, of which the corners are too fine here.
+struct Half {
+  float w, h, r;
+};
+Half HalfFor(int form, float size) {
+  return form == int(Form::Square) ? Half{size, size, 2.5f} : form == int(Form::Wide) ? Half{size * 1.5f, size * 0.75f, 2.5f} : Half{size, size, size};
+}
+
 void ShowEffect(Scene& c, Effect e, const Settings& s, double held, Point p) {
   if (e == Effect::Spotlight || e == Effect::Squarelight) {
-    const bool round = e == Effect::Spotlight;
-    const float w = round ? Seen(s.spotRadius, 1.4f) : Seen(s.squareWidth / 2, 1.4f), h = round ? w : w * 0.5625f;
-    const float soft = std::min(w, h) * s.softness / 100.f * (round ? 0.45f : 0.35f);
+    const bool spot = e == Effect::Spotlight, round = spot && s.spotForm == int(Form::Round);
+    const float wide = Seen(s.squareWidth / 2, 1.4f);
+    const auto [w, h, r] = spot ? HalfFor(s.spotForm, Seen(s.spotRadius, 1.4f)) : Half{wide, wide * 0.5625f, 1.5f};
+    const float soft = std::min(w, h) * s.softness / 100.f * (spot ? 0.45f : 0.35f);
     // The soft edge: several times a little darker.
     const int n = soft < 0.4f ? 1 : 6;
     const float a = 1 - std::pow(1 - s.dimPercent / 100.f, 1.f / n);
     for (int i = 0; i < n; ++i) {
       const float d = n == 1 ? 0 : soft * (float(i) / (n - 1) - 0.5f);
-      c.Add(Shape::Dim, p.x - w - d, p.y - h - d, 2 * (w + d), 2 * (h + d), 0x000000, a).r = round ? w + d : 1.5f + soft / 2;
+      c.Add(Shape::Dim, p.x - w - d, p.y - h - d, 2 * (w + d), 2 * (h + d), 0x000000, a).r = round ? w + d : r + soft / 2;
     }
   } else if (e == Effect::Magnifier) {
-    const float r = Seen(s.lensRadius, 1.7f), z = s.zoomTenths / 10.f;
-    c.Add(Shape::Clip, p.x - r, p.y - r, 2 * r, 2 * r, 0, 1);
+    const auto [w, h, r] = HalfFor(s.lensForm, Seen(s.lensRadius, 1.7f));
+    const float z = s.zoomTenths / 10.f;
+    c.Add(Shape::Clip, p.x - w, p.y - h, 2 * w, 2 * h, 0, 1).r = r;
     c.At(p.x - p.x * z, p.y - p.y * z, z);
     c.Slide(kHere);
     c.At(0, 0, 1);
     c.Add(Shape::Unclip, 0, 0, 0, 0, 0, 1);
-    c.Oval(p.x, p.y, r, kTitle).stroke = 1.8f;
+    Shape& ring = c.Add(Shape::Box, p.x - w, p.y - h, 2 * w, 2 * h, kTitle, 1);
+    ring.r = r, ring.stroke = 1.8f;
   } else if (e == Effect::Laser) {
     const float r = 1.6f + s.laserSize / 8.f;
     if (Pale(s.laserColor)) c.Oval(p.x, p.y, r + 1, kTitle, 0.6f);

@@ -34,12 +34,12 @@ CGContextRef NewBitmap(void* px, int w, int h) {
   return c;
 }
 
-// A square picture of its own, drawn by draw(pixels).
+// A picture of its own, drawn by draw(pixels).
 template <class Draw>
-id SquareImage(int side, Draw&& draw) {
-  std::vector<uint32_t> px(size_t(side) * size_t(side));
+id ImageOf(int w, int h, Draw&& draw) {
+  std::vector<uint32_t> px(size_t(w) * size_t(h));
   draw(px.data());
-  const FreeBitmap b{NewBitmap(px.data(), side, side)};
+  const FreeBitmap b{NewBitmap(px.data(), w, h)};
   return b.c ? CFBridgingRelease(CGBitmapContextCreateImage(b.c)) : nil;  // has its own copy
 }
 
@@ -52,10 +52,7 @@ CALayer* PixelLayer() {
 }
 
 id HoleImage(const OverlayParams& look, const HoleShape& h) {
-  std::vector<uint32_t> px(size_t(HoleTileW(h)) * size_t(HoleTileH(h)));
-  DrawHoleTile(px.data(), h, uint32_t(DimAlpha(look)) << 24);
-  const FreeBitmap b{NewBitmap(px.data(), HoleTileW(h), HoleTileH(h))};
-  return b.c ? CFBridgingRelease(CGBitmapContextCreateImage(b.c)) : nil;  // has its own copy
+  return ImageOf(HoleTileW(h), HoleTileH(h), [&](uint32_t* px) { DrawHoleTile(px, h, uint32_t(DimAlpha(look)) << 24); });
 }
 }  // namespace
 
@@ -150,7 +147,7 @@ void DotLayer::Set(bool pen, const ScreenBox& screen, const OverlayParams& look)
   const DotShape s = DotFor(look, pen, float(screen.scale));
   side_ = s.Side();
   layer_.contentsScale = screen.scale;
-  layer_.contents = SquareImage(side_, [&](uint32_t* px) { DrawDot(px, s); });
+  layer_.contents = ImageOf(side_, side_, [&](uint32_t* px) { DrawDot(px, s); });
   layer_.bounds = CGRectMake(0, 0, side_ / screen.scale, side_ / screen.scale);
 }
 
@@ -164,36 +161,38 @@ void DotLayer::MoveTo(double x, double y) {
 // -------------------------------------------------------------------------- magnifier
 LensLayer::LensLayer() : root_(PixelLayer()) {
   root_.opacity = 0;
-  root_.allowsGroupOpacity = YES;  // the white disc below the picture must not shine through a fade
-  disc_ = [CALayer layer];
-  disc_.masksToBounds = YES;
-  disc_.contentsGravity = kCAGravityResize;
-  disc_.magnificationFilter = kCAFilterLinear;
-  [root_ addSublayer:disc_];
+  root_.allowsGroupOpacity = YES;  // the white plate below the picture must not shine through a fade
+  glass_ = [CALayer layer];
+  glass_.masksToBounds = YES;
+  glass_.contentsGravity = kCAGravityResize;
+  glass_.magnificationFilter = kCAFilterLinear;
+  [root_ addSublayer:glass_];
 }
 
 void LensLayer::Set(const ScreenBox& screen, const OverlayParams& look) {
   if (built_ && screen == screen_ && look == look_) return;
   screen_ = screen, look_ = look, built_ = true;
   shape_ = LensFor(look, float(screen.scale));
-  const double side = shape_.Side() / screen.scale, r = shape_.radius / screen.scale;
-  root_.contentsScale = disc_.contentsScale = screen.scale;
-  root_.contents = SquareImage(shape_.Side(), [&](uint32_t* px) { DrawLensFrame(px, shape_); });
-  root_.bounds = CGRectMake(0, 0, side, side);
-  disc_.frame = CGRectMake(side / 2 - r, side / 2 - r, 2 * r, 2 * r);
-  disc_.cornerRadius = r;
+  const double w = shape_.W() / screen.scale, h = shape_.H() / screen.scale;
+  const double halfW = shape_.glass.halfW / screen.scale, halfH = shape_.glass.halfH / screen.scale;
+  root_.contentsScale = glass_.contentsScale = screen.scale;
+  root_.contents = ImageOf(shape_.W(), shape_.H(), [&](uint32_t* px) { DrawLensFrame(px, shape_); });
+  root_.bounds = CGRectMake(0, 0, w, h);
+  glass_.frame = CGRectMake(w / 2 - halfW, h / 2 - halfH, 2 * halfW, 2 * halfH);
+  glass_.cornerRadius = shape_.glass.corner / screen.scale;
 }
 
 void LensLayer::SetPicture(id surface) {
-  if (disc_.contents != surface) disc_.contents = surface;
+  if (glass_.contents != surface) glass_.contents = surface;
 }
 
 void LensLayer::MoveTo(double x, double y) {
   const CGPoint p = CGPointMake(SnapToPixel(x, screen_.scale), SnapToPixel(y, screen_.scale));
   root_.position = p;
   // The point below the pointer stays where it is, everything around it moves outwards.
-  const double zoom = std::max(look_.zoomTenths / 10., 1.), r = shape_.radius / screen_.scale / zoom;
-  disc_.contentsRect = CGRectMake((p.x - r) / screen_.w, (p.y - r) / screen_.h, 2 * r / screen_.w, 2 * r / screen_.h);
+  const double zoom = std::max(look_.zoomTenths / 10., 1.);
+  const double w = shape_.glass.halfW / screen_.scale / zoom, h = shape_.glass.halfH / screen_.scale / zoom;
+  glass_.contentsRect = CGRectMake((p.x - w) / screen_.w, (p.y - h) / screen_.h, 2 * w / screen_.w, 2 * h / screen_.h);
 }
 
 // -------------------------------------------------------------------------- ink

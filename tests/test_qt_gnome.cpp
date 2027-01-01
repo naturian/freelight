@@ -63,6 +63,9 @@ void TestWords() {
   const OverlayParams p = OverlayParams::From(Settings());
   const QJsonObject look = GnomeDesktop::LookFor(p, screens);
   const QJsonArray places = look["places"].toArray();
+  OverlayParams wide = p;
+  wide.lensForm = int(Form::Wide);
+  CHECK(GnomeDesktop::LookFor(wide, screens)["places"].toArray()[0].toObject()["glass"].toArray()[1].toInt() == LensFor(wide, float(screens[0].scale)).glass.halfH);
   CHECK(places.size() == 2);
   for (int i = 0; i < 2; ++i) {
     const float unit = float(screens[size_t(i)].scale);
@@ -70,7 +73,7 @@ void TestWords() {
     const HoleShape spot = HoleFor(p, false, unit), square = HoleFor(p, true, unit);
     CHECK(o["spot"].toArray() == QJsonArray({spot.halfW, spot.halfH, spot.corner, spot.feather}));
     CHECK(o["square"].toArray() == QJsonArray({square.halfW, square.halfH, square.corner, square.feather}));
-    CHECK(o["lens"].toArray()[0].toInt() == LensFor(p, unit).radius && o["laser"].toObject()["side"].toInt() == DotFor(p, false, unit).Side());
+    CHECK(o["lens"].toArray()[0].toInt() == LensFor(p, unit).glass.halfW && o["laser"].toObject()["side"].toInt() == DotFor(p, false, unit).Side());
     CHECK(o["ink"].toObject()["half"].toDouble() == p.penWidth * unit / 2 && uint32_t(o["ink"].toObject()["rgb"].toDouble()) == p.penColor);
   }
   CHECK(look["dim"].toInt() == DimAlpha(p) && look["zoom"].toDouble() == 2.5 && look["steady"].toInt() == p.steady);
@@ -182,6 +185,7 @@ int Compare(const QStringList& a) {
     if (name == "soft") p.softness = value.toInt();
     if (name == "dim") p.dimPercent = value.toInt();
     if (name == "lens") p.lensRadius = value.toInt();
+    if (name == "form") p.spotForm = p.lensForm = value.toInt();
     if (name == "zoom") p.zoomTenths = value.toInt();
     if (name == "pen") p.penWidth = value.toInt();
     if (name == "units") units = value.toDouble();
@@ -356,7 +360,7 @@ class Driven : Links, public QtSession {
       sscanf(with.c_str(), "%31s %d", name, &v);
       const std::string n = name;
       (n == "spot" ? s.spotRadius : n == "soft" ? s.softness : n == "dim" ? s.dimPercent : n == "square" ? s.squareWidth : n == "lens" ? s.lensRadius
-       : n == "zoom" ? s.zoomTenths : n == "pen" ? s.penWidth : n == "steady" ? s.steady : s.laserSize) = v;
+       : n == "spotform" ? s.spotForm : n == "lensform" ? s.lensForm : n == "zoom" ? s.zoomTenths : n == "pen" ? s.penWidth : n == "steady" ? s.steady : s.laserSize) = v;
       engine_.PrefsChanged();
     }
     if (what == "crash") _exit(3);

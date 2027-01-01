@@ -84,7 +84,7 @@ class DotLayer {
   int side_ = 0;
 };
 
-// The magnifier: shadow and rim, and in them a round window onto the picture of the screen. Following
+// The magnifier: shadow and rim, and in them a window onto the picture of the screen. Following
 // the pointer moves the layer and the part of the picture that shows. The GPU enlarges it, between
 // pixels and beyond the edges of the screen just as the Windows version does.
 class LensLayer {
@@ -99,7 +99,7 @@ class LensLayer {
 
  private:
   CALayer* root_;
-  CALayer* disc_;
+  CALayer* glass_;
   ScreenBox screen_;
   OverlayParams look_;
   LensShape shape_;

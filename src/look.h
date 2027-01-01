@@ -11,6 +11,7 @@ struct OverlayParams {
   uint32_t laserColor = 0xFF2E2E, penColor = 0xFF3B30;
   int steady = 2;
   int live = 0;  // the magnifier
+  int spotForm = 0, lensForm = 0;
   static OverlayParams From(const Settings& s) {
     OverlayParams p;
     p.spotRadius = s.spotRadius;
@@ -25,6 +26,8 @@ struct OverlayParams {
     p.penColor = s.penColor;
     p.steady = s.steady;
     p.live = s.liveLens;
+    p.spotForm = s.spotForm;
+    p.lensForm = s.lensForm;
     return p;
   }
   bool operator==(const OverlayParams& o) const { return memcmp(this, &o, sizeof o) == 0; }
@@ -58,6 +61,27 @@ inline uint32_t ScalePx(uint32_t p, float c) {
 // How dark the screen around the circle gets, 0..255.
 inline int DimAlpha(const OverlayParams& p) { return p.dimPercent * 255 / 100; }
 
+// The outline of an effect, in pixels: a rounded rectangle. A circle is halfW == halfH == corner.
+struct Outline {
+  int halfW = 0, halfH = 0, corner = 0;
+};
+constexpr float kFormCorner = 18;  // units of the settings
+
+// size: half the width of the round one, and of the square. The wide one has about the same area, twice as wide as high.
+inline Outline OutlineFor(int form, int size, float scale) {
+  const int corner = int(kFormCorner * scale + 0.5f);
+  if (form == int(Form::Square)) return {size, size, std::min(corner, size)};
+  if (form == int(Form::Wide)) return {size * 3 / 2, size * 3 / 4, std::min(corner, size * 3 / 4)};
+  return {size, size, size};
+}
+
+// How far a point is outside of a rounded rectangle, < 0: inside. x, y: from its middle.
+inline float FarFrom(float x, float y, float halfW, float halfH, float corner) {
+  const float qx = std::fabs(x) - (halfW - corner), qy = std::fabs(y) - (halfH - corner);
+  if (qx <= 0.f || qy <= 0.f) return std::max(qx, qy) - corner;
+  return std::sqrt(qx * qx + qy * qy) - corner;
+}
+
 // The clear shape in the dimmed screen, in pixels: a rounded rectangle. A circle is
 // halfW == halfH == corner. The dimming fades in over the outer `feather` pixels.
 struct HoleShape {
@@ -68,8 +92,9 @@ struct HoleShape {
 inline HoleShape HoleFor(const OverlayParams& p, bool rect, float scale) {
   HoleShape h;
   if (!rect) {
-    h.halfW = h.halfH = h.corner = Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100);
-    h.feather = int(h.halfW * (p.softness / 100.f) * 0.45f);
+    const Outline o = OutlineFor(p.spotForm, Clamp(int(p.spotRadius * scale + 0.5f), 20, 1100), scale);
+    h.halfW = o.halfW, h.halfH = o.halfH, h.corner = o.corner;
+    h.feather = int(std::min(h.halfW, h.halfH) * (p.softness / 100.f) * 0.45f);
   } else {
     h.halfW = Clamp(int(p.squareWidth * scale * 0.5f + 0.5f), 40, 1400);
     h.halfH = Clamp(int(h.halfW * 0.5625f + 0.5f), 24, 1000);

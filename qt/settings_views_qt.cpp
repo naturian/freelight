@@ -150,7 +150,7 @@ void DrawScreen(QPainter& p, const std::vector<demo::Shape>& shapes, const QRect
         break;
       case Shape::Clip:
         p.save(), ++inside;
-        path.addEllipse(b);
+        path.addRoundedRect(b, s.r, s.r);
         p.setClipPath(path, Qt::IntersectClip);
         break;
       case Shape::Unclip:

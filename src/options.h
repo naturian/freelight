@@ -55,6 +55,11 @@ struct ColorOption {
   std::vector<uint32_t> colors;
   uint32_t Settings::*field = nullptr;
 };
+struct ChoiceOption {
+  const wchar_t* label = L"";
+  std::vector<std::wstring> names;
+  int Settings::*field = nullptr;
+};
 struct ToggleOption {
   const wchar_t* label;
   const wchar_t* sub;
@@ -89,6 +94,12 @@ inline ColorOption EffectColors(Effect fx) {
   return {};
 }
 
+inline ChoiceOption EffectForms(Effect fx) {
+  if (fx != Effect::Spotlight && fx != Effect::Magnifier) return {};
+  return {Tr(L"Shape", L"Form"), {Tr(L"Round", L"Rund"), Tr(L"Square", L"Quadrat"), Tr(L"Rectangle", L"Rechteck")},
+          fx == Effect::Spotlight ? &Settings::spotForm : &Settings::lensForm};
+}
+
 inline std::vector<ToggleOption> EffectToggles(Effect fx) {
   if (fx == Effect::Magnifier)
     return {{Tr(L"Live picture", L"Livebild"), Tr(L"Videos go on in the lens. Takes more power", L"Videos laufen in der Lupe weiter. Braucht mehr Leistung"),
@@ -112,6 +123,7 @@ inline void ResetEffect(Settings& s, Effect fx) {
   const Settings d;
   for (const SliderOption& o : EffectSliders(fx)) s.*o.field = d.*o.field;
   if (const auto field = EffectColors(fx).field) s.*field = d.*field;
+  if (const auto field = EffectForms(fx).field) s.*field = d.*field;
   for (const ToggleOption& o : EffectToggles(fx)) s.*o.field = d.*o.field;
 }
 
