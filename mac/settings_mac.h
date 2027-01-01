@@ -35,6 +35,7 @@ struct MacUiHost {
   virtual double BreathMs() = 0;                  // time into the breathing exercise, < 0 = off
   virtual void ToggleBreath() = 0;
   virtual void ResetSettings() = 0;               // the window has asked already
+  virtual void ReplaceSettings(const Settings& s) = 0;  // by the ones from a file
   virtual bool Autostart() = 0;
   virtual void SetAutostartPref(bool on) = 0;
   virtual std::wstring AutostartNote() = 0;       // why it does not work although it is on, or empty

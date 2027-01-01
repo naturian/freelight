@@ -4,6 +4,7 @@
 #include "settings_qt.h"
 
 #include <QtCore/QPointer>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtGui/QClipboard>
 #include <QtGui/QFontDatabase>
@@ -14,6 +15,7 @@
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QFileDialog>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
@@ -1113,13 +1115,8 @@ void TalkPage(Page& p) {
   p.End();
 }
 
-void AskForReset() {
-  auto* a = new QMessageBox(QMessageBox::NoIcon, g_ui->window->windowTitle(), Tr("Go back to the factory settings?", "Auf Werkseinstellungen zurücksetzen?"),
-                            QMessageBox::NoButton, g_ui->window);
-  a->setInformativeText(Tr("Your buttons, effects, colours, timer and vibration are lost. This cannot be undone.",
-                           "Deine Tasten, Effekte, Farben, der Timer und die Vibration gehen verloren. Das lässt sich nicht rückgängig machen."));
-  a->setAttribute(Qt::WA_DeleteOnClose);
-  // Our own sign: without the icons of a desktop Qt has a very coarse one.
+// Our own sign: without the icons of a desktop Qt has a very coarse one.
+QPixmap WarnSign() {
   const int size = Px(40);
   QPixmap sign(QSize(size, size) * g_ui->window->devicePixelRatioF());
   sign.setDevicePixelRatio(g_ui->window->devicePixelRatioF());
@@ -1127,8 +1124,16 @@ void AskForReset() {
   QPainter p(&sign);
   p.setRenderHint(QPainter::Antialiasing);
   DrawSign(p, QRectF(0, 0, size, size), Sign::Warn, Tint(g_ui->window));
-  p.end();
-  a->setIconPixmap(sign);
+  return sign;
+}
+
+void AskForReset() {
+  auto* a = new QMessageBox(QMessageBox::NoIcon, g_ui->window->windowTitle(), Tr("Go back to the factory settings?", "Auf Werkseinstellungen zurücksetzen?"),
+                            QMessageBox::NoButton, g_ui->window);
+  a->setInformativeText(Tr("Your buttons, effects, colours, timer and vibration are lost. This cannot be undone.",
+                           "Deine Tasten, Effekte, Farben, der Timer und die Vibration gehen verloren. Das lässt sich nicht rückgängig machen."));
+  a->setAttribute(Qt::WA_DeleteOnClose);
+  a->setIconPixmap(WarnSign());
   QPushButton* reset = a->addButton(Tr("Reset", "Zurücksetzen"), QMessageBox::DestructiveRole);
   QPushButton* cancel = a->addButton(Tr("Cancel", "Abbrechen"), QMessageBox::RejectRole);
   reset->setObjectName("reset.yes");
@@ -1142,6 +1147,40 @@ void AskForReset() {
     if (g_ui) Refresh();
   });
   a->open();  // the app goes on: the remote keeps working
+}
+
+void Say(const FileMessage& m) {
+  auto* a = new QMessageBox(QMessageBox::NoIcon, g_ui->window->windowTitle(), Qs(m.title), QMessageBox::NoButton, g_ui->window);
+  a->setInformativeText(Qs(m.text));
+  a->setAttribute(Qt::WA_DeleteOnClose);
+  if (!m.good) a->setIconPixmap(WarnSign());
+  QPushButton* ok = a->addButton("OK", QMessageBox::AcceptRole);
+  ok->setMinimumWidth(std::max(Px(80), ok->sizeHint().width() + Px(12)));
+  a->open();
+}
+
+void SaveOrLoad(bool save) {
+  auto* d = new QFileDialog(g_ui->window, Qs(save ? FileSaveTitle() : FileLoadTitle()), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                            Qs(FileKind()) + " (*.ini);;" + Tr("All files", "Alle Dateien") + " (*)");
+  d->setAttribute(Qt::WA_DeleteOnClose);
+  d->setAcceptMode(save ? QFileDialog::AcceptSave : QFileDialog::AcceptOpen);
+  d->setFileMode(save ? QFileDialog::AnyFile : QFileDialog::ExistingFile);
+  d->setDefaultSuffix("ini");
+  if (save) d->selectFile(Qs(FileProposal()));
+  QObject::connect(d, &QFileDialog::fileSelected, d, [save](const QString& file) {
+    if (!g_ui || file.isEmpty()) return;
+    Settings s = g_ui->host->Prefs();
+    if (save) {
+      if (!s.Export(file.toStdWString())) Say(FileNotSaved());
+      return;
+    }
+    const bool ok = s.Import(file.toStdWString());
+    if (ok) g_ui->host->ReplaceSettings(s);
+    if (!g_ui) return;
+    Refresh();
+    Say(ok ? FileLoaded() : FileNotLoaded());
+  });
+  d->open();  // the app goes on here, too
 }
 
 void GeneralPage(Page& p, bool single) {
@@ -1174,6 +1213,21 @@ void GeneralPage(Page& p, bool single) {
              h->SetAutostartPref(on);
              if (g_ui) Refresh();
            });
+  QPushButton *save = p.Button(FileSave(), [] { SaveOrLoad(true); }), *load = p.Button(FileLoad(), [] { SaveOrLoad(false); });
+  QWidget* both = nullptr;
+  if (!p.dry) {
+    both = new QWidget;
+    auto* row = new QHBoxLayout(both);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(Px(10));
+    row->addWidget(save);
+    row->addWidget(load);
+  }
+  p.Row(FileName(), FileSub(), both, L"");
+  if (!p.dry) {
+    Page::Name(save, FileSaveTitle(), L"", L"savefile");
+    Page::Name(load, FileLoadTitle(), FileSub(), L"loadfile");
+  }
   QPushButton* reset = p.Button(Tr(L"Reset…", L"Zurücksetzen …"), AskForReset);
   p.Row(Tr(L"Factory settings", L"Werkseinstellungen"),
         Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"), reset, L"reset");

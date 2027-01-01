@@ -192,6 +192,13 @@ void Engine::ResetToDefaults() {
   PrefsChanged();
 }
 
+void Engine::Replace(const Settings& s) {
+  s_ = s;
+  for (Remote& r : r_) r.holdFx = Effect::None;
+  Log("app: settings taken from a file");
+  PrefsChanged();
+}
+
 // -------------------------------------------------------------------------- effects
 Effect Engine::Desired(const Remote** by, bool* hard) const {
   if (s_.paused) return Effect::None;

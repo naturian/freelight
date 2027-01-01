@@ -71,6 +71,7 @@ class App : Remotes, public QtSession, public QtUiHost {
   double BreathMs() override { return engine_.BreathMs(); }
   void ToggleBreath() override { engine_.ToggleBreath(); }
   void ResetSettings() override { engine_.ResetToDefaults(); }
+  void ReplaceSettings(const Settings& s) override { engine_.Replace(s); }
   bool Autostart() override { return AutostartEnabled(); }
   void SetAutostartPref(bool on) override {
     SetAutostart(on);

@@ -3,6 +3,7 @@
 // the simulated remote plugged into the kernel.
 //   test_linux [path of virtual_remote]
 #include <signal.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -139,6 +140,26 @@ static void TestSettings(const std::string& home) {
 #endif
   SetAutostart(false);
   CHECK(!AutostartEnabled());
+}
+
+// No room left while the file for another computer is made: that is said, and what was there stays.
+static void TestNoRoom(const std::string& home) {
+  printf("no room for the file\n");
+  const std::wstring file = Widen(home + "/there.ini");
+  Settings s;
+  s.talkMinutes = 47;
+  CHECK(s.Export(file));
+  rlimit was{};
+  getrlimit(RLIMIT_FSIZE, &was);
+  rlimit small = was;
+  small.rlim_cur = 1100;
+  signal(SIGXFSZ, SIG_IGN);
+  setrlimit(RLIMIT_FSIZE, &small);
+  const bool written = Settings().Export(file);
+  setrlimit(RLIMIT_FSIZE, &was);
+  CHECK(!written);
+  Settings r;
+  CHECK(r.Import(file) && r.talkMinutes == 47);
 }
 
 static void TestDescriptor() {
@@ -312,6 +333,7 @@ int main(int argc, char** argv) {
   TestText();
   TestSettings(home);
   TestSquarelight(home);
+  TestNoRoom(home);
   TestDescriptor();
   TestOldLog(home);
 #ifdef __linux__

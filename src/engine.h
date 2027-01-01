@@ -46,6 +46,7 @@ class Engine {
   void PrefsChanged();   // ... or changed by the user: saves them, too
   void SaveSoon();       // something changed that only needs to be saved
   void ResetToDefaults();
+  void Replace(const Settings& s);  // by the ones from a file, see Settings::Import
   void TogglePause();
   void Latch(Effect e);  // switches an effect on or off
   Effect Latched() const { return latched_; }
