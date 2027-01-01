@@ -30,6 +30,7 @@ void ForgetPressure();    // the remote lost its pressure setting (nobody told t
 void ForgetHardPress();   // the remote stopped reporting the hard press (nobody told the host)
 void ForgetSetup();
 void AnnounceReconnect();
+void WaveOver(uint8_t wave);  // a long vibration has ended
 void SetReceiverMode(bool on);
 void SetOutOfRange(bool on);  // behind a receiver
 void SetSpotlight1(bool on);  // on its own receiver

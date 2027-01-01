@@ -559,8 +559,8 @@ void Build() {
     plain(W::Section, Tr(L"Take a breath", L"Durchatmen"));
     plain(W::CardBegin);
     buttons(Tr(L"Calm down before the talk", L"Vor dem Vortrag zur Ruhe kommen"),
-            Tr(L"75 seconds. Two pulses: breathe in, one: out.",
-               L"75 Sekunden. Zweimal vibrieren: einatmen, einmal: aus."),
+            Tr(L"In, a little more, then out slowly. Four times, guided by vibration.",
+               L"Einatmen, noch etwas mehr, lang ausatmen. Viermal, mit Vibration."),
             {h->BreathMs() >= 0 ? Tr(L"Stop", L"Stoppen") : Tr(L"Start", L"Starten")},
             [h](int) { h->ToggleBreath(); });
     ws.back().type = W::Breathe;
@@ -1320,7 +1320,7 @@ void Paint(HDC dc, const RECT* only = nullptr) {
         const RectF o = Px(RectF(lx, w.y + 8, 84, 84));
         const float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2;
         // Without animations the circle only changes between breathing in and out.
-        const float full = Animations() ? b.size : b.phase == Breath::In || b.phase == Breath::Hold ? 1.f : 0.f;
+        const float full = Animations() ? b.size : b.Filling() ? 1.f : 0.f;
         const float rad = (14 + 28 * full) * k;
         Pen edge(t.track, 1.5f * k);
         g.DrawEllipse(&edge, o);
@@ -1329,7 +1329,7 @@ void Paint(HDC dc, const RECT* only = nullptr) {
         g.FillEllipse(&core, cx - rad * .72f, cy - rad * .72f, 1.44f * rad, 1.44f * rad);
         const wchar_t* now = b.phase == Breath::Ready ? Tr(L"Get ready…", L"Gleich geht es los …")
                              : b.phase == Breath::In   ? Tr(L"Breathe in", L"Einatmen")
-                             : b.phase == Breath::Hold ? Tr(L"Hold", L"Halten")
+                             : b.phase == Breath::More ? Tr(L"A little more", L"Noch etwas mehr")
                              : b.phase == Breath::Out  ? Tr(L"Breathe out", L"Ausatmen") : w.label.c_str();
         const float tx = lx + 104, room = w.parts[0].X - tx - 8, ty = w.y + w.h / 2 - 21;
         Text(g, now, ms >= 0 ? *fSection : *fBody, Px(RectF(tx, ty, room, 22)), t.text);

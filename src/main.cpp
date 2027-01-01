@@ -2,6 +2,7 @@
 // Freelight: tray app that turns the Logitech Spotlight 2 highlight button into
 // smooth on-screen effects, without Logi Options+.
 #include "common.h"
+#include "breathwin.h"
 
 #include <commctrl.h>
 #include <dbt.h>
@@ -103,7 +104,10 @@ class App : public UiHost, public WinPlatform {
 
   // Platform, as far as it is about this window
   void StatusChanged() override { UpdateTray(); }
-  void LiveChanged() override { RepaintSettingsWindow(); }
+  void LiveChanged() override {
+    RepaintSettingsWindow();
+    if (breathBegins_(engine_.BreathMs()) && !PresentationRunning()) breathWindow_.Open();  // never over the slides
+  }
   void Pressed(const demo::What& w) override { SettingsWindowPressed(w); }
   void Notify(const wchar_t* title, const wchar_t* text) override { Balloon(title, text); }
 
@@ -128,6 +132,8 @@ class App : public UiHost, public WinPlatform {
   Presenter p_[MODEL_COUNT] = {Presenter(SPOTLIGHT_2), Presenter(SPOTLIGHT_1)};
   Engine engine_{*this, p_[SPOTLIGHT_2], p_[SPOTLIGHT_1]};
   Settings& s_ = engine_.Prefs();
+  BreathWindow breathWindow_;
+  breath::Start breathBegins_;
   const wchar_t* otherApp_ = nullptr;
   bool otherAppWarned_ = false;
   Effect demo_ = Effect::None;
@@ -202,6 +208,11 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
     p_[m].Configure(engine_.PresenterConfig(m));
     p_[m].Start(hwnd_);
   }
+  breathWindow_.time = [this] { return engine_.BreathMs(); };
+  breathWindow_.mayShow = [this] { return !PresentationRunning(); };
+  breathWindow_.stop = [this] {
+    if (engine_.BreathMs() >= 0) engine_.ToggleBreath();
+  };
   timerWindow_.moved = [this](int x, int y) {
     s_.clockX = x;
     s_.clockY = y;
@@ -247,6 +258,7 @@ int App::Run(HINSTANCE inst, bool background, Effect demo) {
   CloseSettingsWindow();
   engine_.Shutdown();
   timerWindow_.Hide();
+  breathWindow_.Close();
   syscursor::Restore();
   pointerspeed::Release();
   for (Presenter& p : p_) p.Stop();

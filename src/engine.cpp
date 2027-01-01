@@ -651,8 +651,9 @@ void Engine::OnBreathTick() {
   const Breath::Phase p = Breath::At(NowMs() - breathStart_).phase;
   if (p != breathPhase_) {
     breathPhase_ = p;
-    if (p == Breath::In) Buzz(2);
-    if (p == Breath::Out) Buzz(1);
+    if (p != Breath::Ready)
+      for (Remote& r : r_)
+        if (r.p.Connected()) r.p.PlayBreath(p == Breath::In ? 0 : p == Breath::More ? 1 : p == Breath::Out ? 2 : 3);
     if (p == Breath::Done) {
       Buzz(1, kWaveSubtle);
       breathStart_ = -1;
