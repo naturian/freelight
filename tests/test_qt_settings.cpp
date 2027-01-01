@@ -1179,9 +1179,8 @@ static void Keyboard() {
   CHECK(Get("remote")->accessibleName().contains("Leichter Druck: gedrückt"));
   host.now = 0;
   host.escapes = 0;
-  Type(Qt::Key_Escape, KEY_ESC);  // closes, and ends an effect that was switched on here
-  CHECK(!win && host.escapes == 1 && !SettingsWindowOpen());
-  Open();
+  Type(Qt::Key_Escape, KEY_ESC);  // ends an effect that was switched on here, and the window stays
+  CHECK(win && host.escapes == 1 && SettingsWindowOpen());
   Type(Qt::Key_W, KEY_W, Qt::ControlModifier);
   CHECK(!win && host.escapes == 1);
   Open();

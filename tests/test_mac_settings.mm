@@ -952,11 +952,9 @@ static void Keyboard() {
   host.now = 0;
   NSWindow* old = win;
   host.escapes = 0;
-  Type(Key(0x35, @"\033"));  // Esc closes, and ends an effect that was switched on here
+  Type(Key(0x35, @"\033"));  // Esc ends an effect that was switched on here, and the window stays
   Spin();
-  win = MakeSettingsWindow(&host);
-  CHECK(win != old && host.escapes == 1);
-  old = win;
+  CHECK(SettingsWindowOpen() && MakeSettingsWindow(&host) == old && host.escapes == 1);
   Type(Key(FindLetter('W').code, @"w", NSEventModifierFlagCommand));
   Spin();
   win = MakeSettingsWindow(&host);

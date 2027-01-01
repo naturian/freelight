@@ -1505,9 +1505,8 @@ void Window::keyPressEvent(QKeyEvent* e) {
     close();
   } else if (ctrl && e->key() == Qt::Key_Q) {
     g_ui->host->Quit();
-  } else if (e->key() == Qt::Key_Escape) {  // as on the other systems it also ends an effect that was switched on here
+  } else if (e->key() == Qt::Key_Escape) {  // ends an effect that was switched on here; the window stays
     g_ui->host->Escape();
-    close();
   } else {
     QWidget::keyPressEvent(e);
   }
