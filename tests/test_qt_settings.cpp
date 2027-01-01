@@ -492,6 +492,23 @@ static void Rows() {
   CHECK(Get("speed") && !Get("speed")->isEnabled());
   Pane(PANE_BUTTONS);
   CHECK(Get("model") && !Get("act.0")->isEnabled() && Get("light.draw")->isEnabled());
+  host.there[0] = host.there[1] = true;  // both: a list to choose from
+  RefreshSettingsWindow();
+  auto* list = dynamic_cast<QComboBox*>(Get("model"));
+  CHECK(list && list->count() == 2 && list->itemText(0) == "Spotlight 1" && list->itemText(1) == "Spotlight 2");
+  for (const int i : {1, 0, 1}) {
+    Use(Get("model"), i);
+    list = dynamic_cast<QComboBox*>(Get("model"));
+    CHECK(list && list->currentIndex() == i && host.s.model == (i ? SPOTLIGHT_2 : SPOTLIGHT_1) && !Get("second.laser") == !i);
+  }
+  QPointer<QWidget> still = list;  // one goes while the list is open: the list stays until it is closed
+  list->showPopup();
+  host.there[1] = false;
+  RefreshSettingsWindow();
+  CHECK(still && Get("model") == still);
+  list->hidePopup();
+  Spin();
+  CHECK(!Get("model") && host.s.model == SPOTLIGHT_2);
 }
 
 // What the desktop cannot do, and what to do about it.
@@ -1132,7 +1149,7 @@ static void Keyboard() {
       if (reached.count(b)) n += b->isChecked() ? 1 : 100;
     return n == 1;
   };
-  CHECK(has(Get("key")) && has(Get("pressure")) && has(Get("model")) && has(Get("light.spotlight")->parentWidget()));
+  CHECK(has(Get("key")) && has(Get("pressure")) && reached.count(Get("model")) && has(Get("light.spotlight")->parentWidget()));
   // The picture: a click on a button shows its settings.
   auto* r = static_cast<RemoteView*>(Get("remote"));
   std::vector<QPoint> spot[3];

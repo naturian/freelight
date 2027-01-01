@@ -511,6 +511,21 @@ class Page {
     sync.push_back(show);
     return c;
   }
+  // A plain list to choose from. The page stays as it is while it is open.
+  Menu* List(const std::vector<std::wstring>& names, std::function<int()> get, std::function<void(int)> set) {
+    for (const std::wstring& n : names) Note(n);
+    if (dry) return nullptr;
+    auto* c = new Menu;
+    for (size_t i = 0; i < names.size(); ++i) c->addItem(Qs(names[i]), int(i));
+    c->open = [](bool open) { Hold(open); };
+    QObject::connect(c, &QComboBox::activated, c, [set, get](int i) {
+      if (g_ui && i != get()) set(i);
+    });
+    auto show = [c, get] { c->setCurrentIndex(get()); };
+    show();
+    sync.push_back(show);
+    return c;
+  }
   QPushButton* Button(const std::wstring& title, std::function<void()> click) {
     Note(title);
     return dry ? nullptr : Push(title, std::move(click));
@@ -830,12 +845,11 @@ void ButtonsPage(Page& p, bool single) {
   }
 
   // Left: the remote, live.
-  if (Segments* c = single ? nullptr : p.Choose({L"Spotlight 1", L"Spotlight 2"}, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), true,
-                                                [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
-                                                  s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
-                                                  g_ui->told = demo::What();
-                                                  Changed();
-                                                })) {
+  if (Menu* c = single ? nullptr : p.List({L"Spotlight 1", L"Spotlight 2"}, [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
+        s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
+        g_ui->told = demo::What();
+        Changed();
+      })) {
     Page::Name(c, Tr(L"Remote to set up", L"Spotlight, den du einstellst"), L"", L"model");
     left->addWidget(c);
   }
@@ -1191,7 +1205,7 @@ void HelpPage(Page& p) {
 Page BuildPage(bool dry) {
   Ui& u = *g_ui;
   Page p(dry);
-  // Only one remote is there: show that one. The switch is for both, or none yet.
+  // Only one remote is there: show that one. The list is for both, or none yet.
   const bool has1 = u.host->RemoteConnected(SPOTLIGHT_1), has2 = u.host->RemoteConnected(SPOTLIGHT_2);
   const bool single = has1 != has2;
   if (single) u.model = has1 ? SPOTLIGHT_1 : SPOTLIGHT_2;

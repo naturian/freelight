@@ -135,7 +135,7 @@ struct Widget {
   std::vector<std::wstring> options;  // segments / buttons / menu entries
   std::vector<uint32_t> colors;       // swatches
   std::vector<Effect> effects;        // tiles
-  std::vector<KeyAction> actions;     // menu entries of a pop-up button
+  std::vector<KeyAction> actions;     // menu entries of a pop-up button, empty: a plain list without pictures
   bool stacked = false;               // label above the control instead of beside it
   std::wstring shown;                 // pop-up button: this instead of the chosen entry
   int minV = 0, maxV = 100;
@@ -416,7 +416,7 @@ void Build() {
     add(w);
   };
 
-  // Only one remote is there: show that one. The switch is for both, or none yet.
+  // Only one remote is there: show that one. The list is for both, or none yet.
   const bool has1 = h->RemoteConnected(SPOTLIGHT_1), has2 = h->RemoteConnected(SPOTLIGHT_2);
   const bool single = has1 != has2;
   if (single) u.model = has1 ? SPOTLIGHT_1 : SPOTLIGHT_2;
@@ -434,9 +434,8 @@ void Build() {
     col = 1;
     if (!single) {
       Widget w;
-      w.type = W::Segmented;
+      w.type = W::Popup;
       w.options = {L"Spotlight 1", L"Spotlight 2"};
-      w.stacked = true;
       w.get = [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; };
       w.set = [&s, h](int i) {
         s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
@@ -655,7 +654,7 @@ void Layout(Graphics& g) {
       case W::Toggle: w.h = w.sub.empty() ? 48.f : 52.f; break;
       case W::Info: w.h = 32; break;
       case W::Head: w.h = 36; break;
-      case W::Popup: w.h = 44; break;
+      case W::Popup: w.h = w.col == 1 ? 42.f : 44.f; break;
       case W::Note: w.h = 32; break;
       case W::Buttons: w.h = 56; break;
       case W::Breathe: w.h = 100; break;
@@ -683,7 +682,7 @@ void Layout(Graphics& g) {
         break;
       }
       case W::Popup:
-        w.ctrl = RectF(right - 236, cy - 16, 236, 32);
+        w.ctrl = w.col == 1 ? RectF(w.x, y, w.w, 32) : RectF(right - 236, cy - 16, 236, 32);
         w.parts.push_back(w.ctrl);
         break;
       case W::Slider:
@@ -1359,7 +1358,7 @@ void Paint(HDC dc, const RECT* only = nullptr) {
         break;
     }
 
-    if (w.type == W::Popup || (w.type == W::Info && w.press >= 0)) {  // a picture of what it is set to
+    if ((w.type == W::Popup && !w.actions.empty()) || (w.type == W::Info && w.press >= 0)) {  // a picture of what it is set to
       const RectF r = Px(RectF(w.x + w.w - kPad - 236 - 60, w.y + w.h / 2 - 13.5f, 48, 27));
       const demo::What d = w.type == W::Popup && MenuOpen(w.press) ? DemoOfMenu() : DemoOf(id, -1);
       const std::vector<demo::Shape> picture = demo::Picture(d, u.host->Prefs(), t.dark);
@@ -1666,16 +1665,23 @@ int MenuGroup(KeyAction a) {
          : a <= KeyAction::Breathe ? 3 : a <= KeyAction::PlayPause ? 4 : a <= KeyAction::MovePan ? 5 : 6;
 }
 
+bool NewGroup(const Widget& w, int i) {  // a line above this entry
+  return i > 0 && !w.actions.empty() && MenuGroup(w.actions[size_t(i)]) != MenuGroup(w.actions[size_t(i - 1)]);
+}
+
+// Where the text of an entry begins: beside its picture, or beside the tick of the chosen one.
+float MenuTextX(const Widget& w) { return w.actions.empty() ? 30.f : 58.f; }
+
 // Two columns if there is much to choose from, with groups kept together.
 void LayoutMenu(Menu& m, float roomH) {
   const Widget& w = *m.w;
   const int n = int(w.options.size());
-  constexpr float kPadM = 6, kLine = 9, kPic = 40;
+  constexpr float kPadM = 6, kLine = 9;
   int split = n;
   if (n > 12) {
     int best = n;
     for (int i = 1; i < n; ++i)
-      if (MenuGroup(w.actions[size_t(i)]) != MenuGroup(w.actions[size_t(i - 1)]) && std::max(i, n - i) < best) {
+      if (NewGroup(w, i) && std::max(i, n - i) < best) {
         best = std::max(i, n - i);
         split = i;
       }
@@ -1690,11 +1696,11 @@ void LayoutMenu(Menu& m, float roomH) {
     const int to = from == 0 ? split : n;
     float textW = 0;
     for (int i = from; i < to; ++i) textW = std::max(textW, MeasureW(g, w.options[size_t(i)], *font) / K());
-    float colW = std::ceil(8 + kPic + 10 + textW + 14);
+    float colW = std::ceil(MenuTextX(w) + textW + 14);
     if (split == n) colW = std::max(colW, w.ctrl.Width - 2 * kPadM);
     float y = kPadM;
     for (int i = from; i < to; ++i) {
-      if (i > from && MenuGroup(w.actions[size_t(i)]) != MenuGroup(w.actions[size_t(i - 1)])) {
+      if (i > from && NewGroup(w, i)) {
         m.lines.push_back(RectF(x + 8, y + kLine / 2 - 0.5f, colW - 16, 1));
         y += kLine;
       }
@@ -1733,6 +1739,12 @@ void PaintMenu(HDC to) {
       const RectF& r = m.items[i];
       const bool hot = int(i) == u.menuEntry, now = int(i) == m.now;
       if (hot) FillRound(g, Fix(r), 5 * k, over);
+      const float tx = MenuTextX(*m.w);
+      Text(g, m.w->options[i], now ? *bold : *font, Fix(RectF(r.X + tx, r.Y, r.Width - tx - 4, r.Height)), t.text);
+      if (m.w->actions.empty()) {
+        if (now) DrawTick(g, Fix(RectF(r.X + 16, 0, 0, 0)).X, Fix(RectF(0, r.Y + r.Height / 2, 0, 0)).Y, 6 * k, t.accent, t.accentText);
+        continue;
+      }
       // As in the rows of the settings, a little smaller.
       const float size = std::min(1.f, (r.Height - 6) / 22.5f), pw = 40 * size, ph = 22.5f * size;
       const RectF pic = Fix(RectF(r.X + 8 + (40 - pw) / 2, r.Y + (r.Height - ph) / 2, pw, ph));
@@ -1751,7 +1763,6 @@ void PaintMenu(HDC to) {
         StrokeRound(g, Grow(pic, 1.5f * k), 5 * k, t.accent, 2 * k);
         DrawTick(g, pic.X + pic.Width, pic.Y + pic.Height, 6 * k, t.accent, t.accentText);
       }
-      Text(g, m.w->options[i], now ? *bold : *font, Fix(RectF(r.X + 58, r.Y, r.Width - 62, r.Height)), t.text);
     }
   }
   BitBlt(to, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
@@ -1878,7 +1889,7 @@ void MenuLetter(wchar_t c) {
 int PlainMenu(const Widget& w, POINT pt) {
   HMENU m = CreatePopupMenu();
   for (int i = 0; i < int(w.options.size()); ++i) {
-    if (i > 0 && MenuGroup(w.actions[size_t(i)]) != MenuGroup(w.actions[size_t(i - 1)])) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    if (NewGroup(w, i)) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(m, MF_STRING | (i == w.get() ? MF_CHECKED : 0), UINT_PTR(i + 1), w.options[size_t(i)].c_str());
   }
   const int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g_ui->hwnd, nullptr);
@@ -2055,7 +2066,7 @@ bool StepFocused(int dir) {
   }
   if (w.type == W::Popup) {
     const int next = Clamp(w.get() + dir, 0, int(w.options.size()) - 1);
-    if (w.actions[size_t(next)] == KeyAction::Custom) return true;  // needs the menu: a key is asked for
+    if (!w.actions.empty() && w.actions[size_t(next)] == KeyAction::Custom) return true;  // needs the menu: a key is asked for
     w.set(next);
     if (g_ui) Rebuild();
     return true;

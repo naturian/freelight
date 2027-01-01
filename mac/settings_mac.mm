@@ -511,6 +511,23 @@ class Page {
     sync.push_back(show);
     return c;
   }
+  // A plain list to choose from. The page stays as it is while it is open.
+  FLPopUp* List(const std::vector<std::wstring>& names, CGFloat width, std::function<int()> get, std::function<void(int)> set) {
+    for (const std::wstring& n : names) Note(n);
+    if (dry) return nil;
+    FLPopUp* c = [[FLPopUp alloc] initWithFrame:NSMakeRect(0, 0, width, 26) pullsDown:NO];
+    for (size_t i = 0; i < names.size(); ++i) [c.menu addItemWithTitle:Ns(names[i]) action:nil keyEquivalent:@""].tag = NSInteger(i);
+    c.menu.delegate = c;
+    c.frame = NSMakeRect(0, 0, width, ceil(c.intrinsicContentSize.height));
+    c.open = ^(BOOL open) {
+      Hold(open);
+    };
+    auto show = [c, get] { [c selectItemWithTag:get()]; };
+    Act(c, [c, set] { set(int(c.selectedTag)); });
+    show();
+    sync.push_back(show);
+    return c;
+  }
   NSButton* Button(const std::wstring& title, std::function<void()> click) {
     Note(title);
     if (dry) return nil;
@@ -820,9 +837,9 @@ void ButtonsPage(Page& p, bool single) {
   const wchar_t* hold = Tr(L"Hold", L"Halten");
   const CGFloat top = p.y;
 
-  NSSegmentedControl* remotes = nil;
+  FLPopUp* remotes = nil;
   if (!single)
-    remotes = p.Segments({L"Spotlight 1", L"Spotlight 2"}, kLeftCol, [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
+    remotes = p.List({L"Spotlight 1", L"Spotlight 2"}, kLeftCol, [] { return g_ui->model == SPOTLIGHT_1 ? 0 : 1; }, [&s](int i) {
       s.model = g_ui->model = i == 0 ? SPOTLIGHT_1 : SPOTLIGHT_2;
       Changed();
     });
@@ -1124,7 +1141,7 @@ void HelpPage(Page& p) {
 Page BuildPage(bool dry) {
   Ui& u = *g_ui;
   Page p(dry);
-  // Only one remote is there: show that one. The switch is for both, or none yet.
+  // Only one remote is there: show that one. The list is for both, or none yet.
   const bool has1 = u.host->RemoteConnected(SPOTLIGHT_1), has2 = u.host->RemoteConnected(SPOTLIGHT_2);
   const bool single = has1 != has2;
   if (single) u.model = has1 ? SPOTLIGHT_1 : SPOTLIGHT_2;

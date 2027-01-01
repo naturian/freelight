@@ -33,7 +33,8 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 
 ## Features
 
-- **Both remotes**, Spotlight (1) and Spotlight 2, even at the same time.
+- **Both remotes**, Spotlight (1) and Spotlight 2, even at the same time. With both connected, a list in
+  Settings → Buttons chooses which one you set up.
 - **Five effects** while you hold the highlight button: Spotlight, Squarelight, Magnifier,
   laser dot and Draw. On the Spotlight 2, a light and a hard press each have their own.
 - **Every button is yours**: give each short, double and long press an action, such as first
