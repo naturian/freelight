@@ -765,7 +765,8 @@ static void RealPress() {
   CHECK(Shows(G_NEXT, KeyAction::Default) && !f.buttons && f.ring < 0 && f.swayX == 0 && !f.shapes.empty());
   Wait(2600 - (NowMs() - from));
   CHECK(Shows(G_NEXT, KeyAction::Default));
-  Wait(3200 - (NowMs() - from));
+  // It is gone after 3000 ms, and what the pointer is on waits another 120 and two ticks: not much was left of 200 on a busy Mac.
+  Wait(3600 - (NowMs() - from));
   CHECK(Shows(demo::kLight, Effect::Laser) && !Remote().show.told);  // where the pointer is
   Leave();
 
