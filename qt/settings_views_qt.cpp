@@ -849,7 +849,7 @@ void BreathView::paintEvent(QPaintEvent*) {
   const Breath b = Breath::At(ms_);
   // Without animations the circle only changes between breathing in and out.
   const bool still = style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this) == 0;
-  const double full = still ? (b.phase == Breath::In || b.phase == Breath::Hold ? 1 : 0) : double(b.size);
+  const double full = still ? (b.Filling() ? 1 : 0) : double(b.size);
   const double most = width() / 2. - 1, r = most * (14 + 28 * full) / 42;
   const QPointF m(width() / 2., height() / 2.);
   Circle(p, m, most, With(t.text, 0.18), 1.5);

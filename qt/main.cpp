@@ -24,6 +24,7 @@
 #include "../linux/input_linux.h"
 #include "../src/presenter.h"
 #include "app_qt.h"
+#include "breath_qt.h"
 #include "guard_linux.h"
 #include "seat_qt.h"
 #include "session_qt.h"
@@ -89,7 +90,16 @@ class App : Remotes, public QtSession, public QtUiHost {
     tray_.Refresh();
     RefreshSettingsWindow();
   }
-  void LiveChanged() override { RepaintSettingsWindow(); }
+  void LiveChanged() override {
+    RepaintSettingsWindow();
+    if (!breathBegins_(engine_.BreathMs()) || PresentationRunning()) return;  // never over the slides
+    breath_.time = [this] { return engine_.BreathMs(); };
+    breath_.mayShow = [this] { return !PresentationRunning(); };
+    breath_.stop = [this] {
+      if (engine_.BreathMs() >= 0) engine_.ToggleBreath();
+    };
+    breath_.Open(!AnimationsOn());
+  }
   void Pressed(const demo::What& w) override { SettingsWindowPressed(w); }
   bool SeesMotion(Model m) override {
     if (m == SPOTLIGHT_1) return input_.Hears(Source::Spotlight1);
@@ -101,6 +111,8 @@ class App : Remotes, public QtSession, public QtUiHost {
   }
 
  private:
+  BreathWindow breath_;
+  breath::Start breathBegins_;
   void Press(uint16_t chord, ShowApp front) override {
     typed_ = Now();
     QtSession::Press(chord, front);
@@ -175,6 +187,7 @@ void App::Start(bool background, Effect demo) {
 void App::Stop() {
   if (!running_) return;
   guard::Leaving();
+  breath_.Close();
   CloseSettingsWindow();  // a slider may still show its preview
   End();
 }

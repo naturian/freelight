@@ -131,6 +131,35 @@ int main(int argc, char** argv) {
         if (q[2] == 20 && (q[3] >> 4) == 2) level = q[5], loudest = std::max(loudest, level);
     }
     CHECK(loudest == 100 && level == 60);
+    // One waveform for a whole breath; the next one waits until the remote has finished it.
+    auto sent = [&](int fn, int value, double ms) {
+      int count = 0;
+      for (const double end = NowMs() + ms; NowMs() < end; Pump(10)) {
+        std::lock_guard<std::mutex> lk(mock::m);
+        for (; from < mock::fromHost.size(); ++from)
+          if (const auto& q = mock::fromHost[from]; q[2] == 20 && (q[3] >> 4) == fn && q[4] == value) ++count;
+      }
+      return count;
+    };
+    s.PlayBreath(0);
+    CHECK(sent(4, 17, 2500) == 1);
+    s.PlayBreath(1);
+    s.PlayBreath(2);
+    s.PlayBreath(0);
+    CHECK(sent(4, 17, 1500) == 0);
+    mock::WaveOver(17);
+    CHECK(sent(4, 17, 1500) == 1);
+    s.StopAlarm();
+    CHECK(sent(6, 0xFF, 1500) == 1);
+    s.PlayAlarm(1);
+    CHECK(sent(4, 14, 1800) == 1);
+    // Stopped while the remote has not even answered yet.
+    Pump(1500);
+    s.PlayBreath(0);
+    int asked = 0;
+    for (int i = 0; i < 300 && !asked; ++i) asked = sent(4, 17, 10);
+    s.StopAlarm();
+    CHECK(asked == 1 && sent(6, 0xFF, 2500) == 1);
     CHECK(s.Battery() == 83);
     CHECK(Rep(0x01A8) == 1);
     CHECK(mock::ForceValue() == 200);
@@ -209,6 +238,28 @@ int main(int argc, char** argv) {
     Pump(600);
     s.StopAlarm();
     CHECK(alarm(1, 1000) == 1);
+    // Breathing: on and on, softer on the way out, until it is over.
+    auto hum = [&](int step, double ms) {
+      size_t at;
+      {
+        std::lock_guard<std::mutex> lk(mock::m);
+        at = mock::fromHost.size();
+      }
+      s.PlayBreath(step);
+      Pump(ms);
+      int count = 0, level = 0;
+      std::lock_guard<std::mutex> lk(mock::m);
+      for (; at < mock::fromHost.size(); ++at)
+        if (const auto& q = mock::fromHost[at]; q[2] == 9 && (q[3] >> 4) == 1) ++count, level = q[6];
+      return count * 1000 + level;
+    };
+    Pump(500);
+    const int in = hum(0, 1100), more = hum(1, 900), out = hum(2, 1100), over = hum(3, 600);
+    printf("in %d, more %d, out %d, over %d\n", in, more, out, over);
+    CHECK(in / 1000 >= 4 && in / 1000 <= 6 && in % 1000 == 75);
+    CHECK(more / 1000 >= 2 && more / 1000 <= 3 && more % 1000 == 75);
+    CHECK(out / 1000 >= 4 && out / 1000 <= 6 && out % 1000 == 64);
+    CHECK(over == 0);
     // A press during an alarm is felt at once, not after it.
     {
       std::lock_guard<std::mutex> lk(mock::m);

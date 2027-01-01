@@ -902,8 +902,8 @@ std::wstring Says(const What& w, const Settings& s) {
                                      L"Der Timer beginnt von vorn. Bei zwei Bildschirmen siehst nur du ihn.")
                               : Tr(L"The timer starts over. A short vibration confirms it.",
                                    L"Der Timer beginnt von vorn. Kurzes Vibrieren bestätigt es.");
-    case KeyAction::Breathe: return Tr(L"Calm breathing: two vibrations for in, one for out.",
-                                        L"Ruhig atmen: zweimal vibrieren heißt ein, einmal aus.");
+    case KeyAction::Breathe: return Tr(L"Calm breathing, guided by vibration.",
+                                        L"Ruhig atmen, geführt durch Vibration.");
     case KeyAction::VolumeUp:
       return IsHold(w.press) ? Tr(L"Louder until you let go.", L"Wird lauter, bis du loslässt.") : Tr(L"A little louder.", L"Ein Stück lauter.");
     case KeyAction::VolumeDown:

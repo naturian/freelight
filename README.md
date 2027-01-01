@@ -53,7 +53,7 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
   because the Spotlight 2 only vibrates softly.
 - **Alarms**: at a time of day, and when the battery runs low.
 - **Pointer**: speed, back to the middle on every slide, or an effect that stays after letting go.
-- **Breathing exercise**: 75 calm seconds before the talk, guided by vibration.
+- **Breathing exercise**: a calm minute before the talk, guided by vibration.
 - **Vibration** strength (Spotlight 1) and **hard press force** (Spotlight 2) can be set.
 - **Real laser** of the Spotlight 2: hold its Action button. The remote does this itself.
 - Works with the USB receivers, including a shared Logi Bolt receiver, and over Bluetooth.

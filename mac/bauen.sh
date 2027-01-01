@@ -64,7 +64,7 @@ echo "built $BUNDLE $VERSION ($(lipo -archs "$BUNDLE/Contents/MacOS/Freelight"))
 if [ "${1:-}" = "test" ]; then
   T=build/mac/tests
   mkdir -p "$T"
-  MAC="mac mac_overlay mac_wiring mac_clock mac_settings"
+  MAC="mac mac_overlay mac_wiring mac_clock mac_breath mac_settings"
   compile tests/test_*.mm tests/test_{presenter,nav,steady,engine,linux,rules}.cpp tests/mock_hid.cpp
   FRONT="$CORE $LOGIC $(ls mac/*.mm | grep -v main.mm)"
   for t in $MAC; do clang++ $FLAGS $(objects tests/test_$t.mm $FRONT) $LIBS -o "$T/$t"; done

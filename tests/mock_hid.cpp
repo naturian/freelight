@@ -370,6 +370,15 @@ void ForgetSetup() {
   speed = 0x14;
 }
 
+void WaveOver(uint8_t wave) {
+  std::vector<uint8_t> r(20, 0);
+  r[0] = 0x11;
+  r[1] = receiver ? Slot() : 0xFF;
+  r[2] = 20;
+  r[3] = 0x10;
+  r[4] = wave;
+  Push(r);
+}
 void AnnounceReconnect() {
   if (receiver) {  // the receiver reports the link coming up (short 0x41 notification)
     std::vector<uint8_t> r(7, 0);
