@@ -376,7 +376,8 @@ static void Rows() {
   RefreshSettingsWindow();
   CHECK(Get("model") == list);
   [list menuDidClose:list.menu];
-  Spin();
+  // The page is made anew a little later, by way of the main queue: one short turn is not always enough on a busy Mac.
+  for (const double until = NowMs() + 2000; Get("model") && NowMs() < until;) Spin();
   CHECK(!Get("model") && host.s.model == SPOTLIGHT_2);
   host.there[0] = false;
   RefreshSettingsWindow();
