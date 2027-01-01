@@ -269,10 +269,17 @@ static void Dimming(const char* dir) {
         return most;
       };
       const int drawn = off(Render(b, {d.Root()}));
+      DimLayers fresh;
+      fresh.Set(b, look);
+      fresh.SetOpacity(1);
+      fresh.SetArea(c[0], c[1], c[2], c[3]);
       Bitmap g;
-      const int gpu = Gpu(b, {d.Root()}, &g) ? off(g) : 0;
-      printf("area %g,%g to %g,%g at %gx: off by at most %d, by the GPU %d\n", c[0], c[1], c[2], c[3], scale, drawn, gpu);
-      CHECK(drawn <= 2 && gpu <= 2);
+      double ms = 0;
+      const int once = Gpu(b, {d.Root()}, &g) ? off(g) : 0, often = Gpu(b, {d.Root()}, &g, &ms) ? off(g) : 0;
+      const int anew = Gpu(b, {fresh.Root()}, &g) ? off(g) : 0;
+      printf("area %g,%g to %g,%g at %gx: off by at most %d, by the GPU %d, when it draws more than once %d, with new layers %d\n", c[0], c[1],
+             c[2], c[3], scale, drawn, once, often, anew);
+      CHECK(drawn <= 2 && often <= 2 && anew <= 2);
     }
     d.SetShape(true);  // and the usual one again
     d.MoveTo(320, 200);
