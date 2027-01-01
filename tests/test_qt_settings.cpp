@@ -401,7 +401,8 @@ static void AllOptions() {
     CHECK(!Has(L"Esc auf der Tastatur") && Has(L"Highlight"));
     host.esc = true;
     Pane(PANE_GENERAL), Pane(PANE_HELP);
-    CHECK(Has(L"naturian") && Has(L"github.com/naturian/freelight") && Has(L"Limelight von raganapa"));
+    CHECK(Has(L"Feierabend Software (naturian)") && Has(L"github.com/naturian/freelight") && Has(L"Limelight von raganapa, ") &&
+          Has(L"https://github.com/raganapa/limelight"));
   }
   Spin();
   printf("%d options are there\n", n);

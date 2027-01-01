@@ -1187,16 +1187,20 @@ void HelpPage(Page& p) {
   p.End();
   p.Section(Tr(L"About Freelight", L"Über Freelight"));
   p.Begin();
-  p.Info(Tr(L"Author", L"Autor"), L"naturian", 250);
-  if (QLabel* l = p.Info(Tr(L"Project", L"Projekt"), L"github.com/naturian/freelight", 250)) {
+  p.Info(Tr(L"Author", L"Autor"), L"Feierabend Software (naturian)", 250);
+  // before: what stands in front of the address.
+  const auto link = [&p](const std::wstring& label, const std::wstring& before, const QString& address, const char* name) {
+    QLabel* l = p.Info(label, before + address.toStdWString(), 250);
+    if (!l) return;
     l->setTextFormat(Qt::RichText);
-    l->setText("<a href=\"https://github.com/naturian/freelight\">github.com/naturian/freelight</a>");
-    l->setAccessibleName("github.com/naturian/freelight");
-    l->setObjectName("project");
+    l->setText(Qs(before).toHtmlEscaped() + "<a href=\"https://" + address + "\">" + address + "</a>");
+    l->setAccessibleName(Qs(before) + address);
+    l->setObjectName(name);
     l->setTextInteractionFlags(Qt::TextBrowserInteraction);
     l->setOpenExternalLinks(true);
-  }
-  p.Info(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa", L"Limelight von raganapa"), 250);
+  };
+  link(Tr(L"Project", L"Projekt"), L"", "github.com/naturian/freelight", "project");
+  link(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa, ", L"Limelight von raganapa, "), "github.com/raganapa/limelight", "limelight");
   p.End();
 }
 

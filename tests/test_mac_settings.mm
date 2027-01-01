@@ -283,6 +283,16 @@ static void Buttons() {
   host.note = L"";
   Pane(PANE_HELP);
   CHECK(!Get("log"));
+  CHECK(Has(L"Feierabend Software (naturian)") && Has(L"Limelight von raganapa, github.com/raganapa/limelight"));
+  int links = 0;
+  Walk(win.contentView, [&](NSView* v) {
+    if (![v isKindOfClass:NSTextField.class]) return;
+    NSAttributedString* s = ((NSTextField*)v).attributedStringValue;
+    if (s.length == 0) return;
+    NSURL* to = [s attribute:NSLinkAttributeName atIndex:s.length - 1 effectiveRange:nil];
+    if (to) links += [s.string hasSuffix:[to.absoluteString substringFromIndex:8]] ? 1 : 100;
+  });
+  CHECK(links == 2);
   // The factory reset asks first, Return does not do it, Esc cancels.
   NSAlert* a = SettingsResetQuestion();
   CHECK(a.buttons.count == 2 && a.buttons[0].keyEquivalent.length == 0 && [a.buttons[1].keyEquivalent isEqual:@"\033"]);

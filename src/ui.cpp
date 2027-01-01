@@ -405,6 +405,18 @@ void Build() {
     w.sub = std::move(text);
     add(w);
   };
+  // address: without https://, shown as it is. before: what stands in front of it.
+  auto link = [&](const wchar_t* label, std::wstring before, const wchar_t* address) {
+    Widget w;
+    w.type = W::Info;
+    w.label = label;
+    w.sub = std::move(before);
+    w.options = {address};
+    w.click = [address](int) {
+      ShellExecuteW(g_ui->hwnd, L"open", (std::wstring(L"https://") + address).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    };
+    add(w);
+  };
   auto buttons = [&](const wchar_t* label, const wchar_t* sub, std::vector<std::wstring> options,
                      std::function<void(int)> click) {
     Widget w;
@@ -607,9 +619,9 @@ void Build() {
     plain(W::CardEnd);
     plain(W::Section, Tr(L"About Freelight", L"Über Freelight"));
     plain(W::CardBegin);
-    info(Tr(L"Author", L"Autor"), L"naturian");
-    info(Tr(L"Project", L"Projekt"), L"github.com/naturian/freelight");
-    info(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa", L"Limelight von raganapa"));
+    info(Tr(L"Author", L"Autor"), L"Feierabend Software (naturian)");
+    link(Tr(L"Project", L"Projekt"), L"", L"github.com/naturian/freelight");
+    link(Tr(L"Based on", L"Baut auf"), Tr(L"Limelight by raganapa,", L"Limelight von raganapa,"), L"github.com/raganapa/limelight");
     plain(W::CardEnd);
   }
   u.ws = std::move(ws);
@@ -634,7 +646,7 @@ std::vector<RectF> RemoteKeys(const Widget& w) {
 void Layout(Graphics& g) {
   Ui& u = *g_ui;
   float ys[3] = {kTop, kTop, kTop};
-  auto font = MakeFont(kFont, 13.f);
+  auto font = MakeFont(kFont, 13.f), body = MakeFont(kFont, 14.f);
   for (auto& w : u.ws) {
     float& y = ys[w.col];
     w.x = w.col == 2 ? kMargin + kLeftCol + kColGap : kMargin;
@@ -714,6 +726,10 @@ void Layout(Graphics& g) {
       }
       case W::Info:
         if (w.press >= 0) w.parts.push_back(RectF(w.x + 6, y, w.w - 12, w.h));  // only for its demo
+        if (!w.options.empty()) {
+          const float x = left + 280 + (w.sub.empty() ? 0.f : MeasureW(g, w.sub, *body) / K());
+          w.parts.push_back(RectF(x, y + 4, std::min(MeasureW(g, w.options[0], *body) / K() + 1, right - x), w.h - 8));
+        }
         break;
       default:
         break;
@@ -1301,6 +1317,12 @@ void Paint(HDC dc, const RECT* only = nullptr) {
           const float at = w.col == 2 ? lw - 236 + 12 : 280.f;
           Text(g, w.label, *fBody, Px(RectF(lx, w.y, at - 10, w.h)), t.text);
           Text(g, w.sub, *fBody, Px(RectF(lx + at, w.y, lw - at, w.h)), t.sub);
+          if (!w.options.empty()) {
+            const RectF r = Px(w.parts[0]);
+            auto fLink = MakeFont(kFont, 14.f, Gdiplus::FontStyleUnderline);
+            Text(g, w.options[0], *fLink, r, hoverHere ? t.text : t.sub);
+            if (focused(id, 0)) ring(r, 4 * k);
+          }
         }
         break;
       case W::Head:
@@ -2006,6 +2028,7 @@ void Activate(int idx, int part) {
     }
     case W::Breathe:
     case W::Buttons: w.click(part); break;
+    case W::Info: if (w.click) w.click(part); break;
     case W::Popup: OpenPopup(w); break;
     case W::Remote: u.key = part == 0 ? 0 : part == 3 ? 2 : 1; break;
     default: break;
@@ -2207,7 +2230,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case VK_RETURN:
           if (u->showFocus && u->focus >= 0 && u->focus < int(u->ws.size())) {
             const Widget& w = u->ws[size_t(u->focus)];
-            if (Enabled(w) && (w.type == W::Toggle || w.type == W::Buttons || w.type == W::Breathe || w.type == W::Popup))
+            if (Enabled(w) && (w.type == W::Toggle || w.type == W::Buttons || w.type == W::Breathe || w.type == W::Popup || w.click))
               Activate(u->focus, u->focusPart);
           }
           return 0;
@@ -2247,7 +2270,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       u->mouseIn = true;
       PointAgain();
       const bool hand = h.idx == kTabs || (h.idx >= 0 && Enabled(u->ws[size_t(h.idx)]) &&
-                                           u->ws[size_t(h.idx)].type != W::Info);
+                                           (u->ws[size_t(h.idx)].type != W::Info || u->ws[size_t(h.idx)].click));
       SetCursor(LoadCursorW(nullptr, hand ? IDC_HAND : IDC_ARROW));
       return 0;
     }
