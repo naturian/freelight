@@ -1140,7 +1140,7 @@ static void Menu() {
   CHECK([m.itemArray[0].title hasPrefix:@"Spotlight 2"] && !m.itemArray[0].enabled);
   CHECK(!Item(m, @"Fehlt") && !Item(m, @"Freelight neu") && !Item(m, @"Echter Laser") && !Item(m, @"Zeichnung löschen").enabled);
   NSMenu* light = Item(m, @"Spotlight 2: Leicht halten").submenu;
-  CHECK(light.itemArray.count == 6 && Item(light, @"Spotlight").state);
+  CHECK(light.itemArray.count == EffectChoices(true).size() && Item(light, @"Spotlight").state);
   Choose(Item(light, @"Lupe"));
   if (host.changes != 1 || host.s.keys[0].light != Effect::Magnifier) printf("  %d changes, light %d\n", host.changes, int(host.s.keys[0].light));
   CHECK(host.s.keys[0].light == Effect::Magnifier && host.changes == 1);
