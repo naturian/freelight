@@ -174,17 +174,21 @@ static uint32_t GetColor(const wchar_t* sec, const wchar_t* key, uint32_t def,
   unsigned long v = strtoul(s.c_str(), &end, 16);
   return (end && *end == 0 && s.size() == 6) ? uint32_t(v) : def;
 }
+static bool g_allWritten = true;  // since somebody set it
+static void Put(const wchar_t* sec, const wchar_t* key, const wchar_t* v, const wchar_t* path) {
+  if (!WritePrivateProfileStringW(sec, key, v, path)) g_allWritten = false;
+}
 static void PutInt(const wchar_t* sec, const wchar_t* key, int v, const std::wstring& path) {
-  WritePrivateProfileStringW(sec, key, std::to_wstring(v).c_str(), path.c_str());
+  Put(sec, key, std::to_wstring(v).c_str(), path.c_str());
 }
 static void PutStr(const wchar_t* sec, const wchar_t* key, const std::string& v,
                    const std::wstring& path) {
-  WritePrivateProfileStringW(sec, key, Widen(v).c_str(), path.c_str());
+  Put(sec, key, Widen(v).c_str(), path.c_str());
 }
 static void PutColor(const wchar_t* sec, const wchar_t* key, uint32_t v, const std::wstring& path) {
   wchar_t b[16];
   swprintf(b, 16, L"#%06X", unsigned(v & 0xFFFFFF));
-  WritePrivateProfileStringW(sec, key, b, path.c_str());
+  Put(sec, key, b, path.c_str());
 }
 
 void Settings::LoadFrom(const std::wstring& p) {
@@ -393,9 +397,10 @@ bool Settings::Export(const std::wstring& file) const {
   s.paused = false;
   s.alarmAt = -1;
   DropFile(copy);
+  g_allWritten = true;
   s.SaveTo(copy);
   std::string all;
-  const bool ok = ReadAll(copy, &all) && !all.empty() && WriteAll(file, all);
+  const bool ok = g_allWritten && ReadAll(copy, &all) && !all.empty() && WriteAll(file, all);
   DropFile(copy);
   return ok;
 }
