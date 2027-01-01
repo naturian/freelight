@@ -2237,6 +2237,9 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       AdjustWindowRectExForDpi(&r, GetWindowLongW(hwnd, GWL_STYLE), FALSE, 0, GetDpiForWindow(hwnd));
       mm->ptMinTrackSize.x = mm->ptMaxTrackSize.x = r.right - r.left;
       mm->ptMinTrackSize.y = r.bottom - r.top;
+#ifdef FREELIGHT_UI_PREVIEW
+      mm->ptMaxTrackSize.y = 4000;  // the whole window, also on a small screen
+#endif
       return 0;
     }
     case WM_SETTINGCHANGE:
