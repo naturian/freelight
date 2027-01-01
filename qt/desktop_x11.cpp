@@ -97,7 +97,7 @@ class Pixels {
   size_t size_ = 0, used_ = 0;
 };
 
-QRect Around(double x, double y, int side) { return {int(x) - side / 2, int(y) - side / 2, side, side}; }
+QRect Around(double x, double y, int w, int h) { return {int(x) - w / 2, int(y) - h / 2, w, h}; }
 }  // namespace
 
 struct X11Desktop::Impl {
@@ -162,12 +162,13 @@ struct X11Desktop::Impl {
   GC gc = nullptr;
   Cursor arrow = 0;  // above the clock; elsewhere the mouse is not ours
   Bitmap mine, back, small;
-  struct Disc {  // where the live picture is seen, in the lens and in its copy
+  struct Glass {  // where the live picture is seen, in the lens and in its copy
     Picture picture = 0;
     QSize size;
-    double x = 0, y = 0, radius = 0;
+    double x = 0, y = 0, scale = 0;
+    Outline form;
     int alpha = -1;
-  } discs[2];
+  } glasses[2];
   SlideCopy copy{[this] { Want(); }};
   Atom compositor = 0;
 
@@ -340,9 +341,9 @@ struct X11Desktop::Impl {
     }
     under.Clear();  // after our windows: what they covered is drawn again from it
     for (Bitmap* b : {&mine, &back, &small}) Drop(*b);
-    for (Disc& m : discs) {
+    for (Glass& m : glasses) {
       if (m.picture) XRenderFreePicture(d, m.picture);
-      m = Disc();
+      m = Glass();
     }
     XSync(d, False);  // the server may still read from what we free now
     pixels.Free();
@@ -483,10 +484,10 @@ struct X11Desktop::Impl {
       if (canvas.Shown(i) || (composited && signs.Shown(i))) shape[i] = whole;
       else if (signs.Shown(i)) shape[i] = SignsOn(i) & whole;
       if (canvas.LensAt(i, &v)) {
-        q.lensAt = Around(v.x, v.y, v.shape.Side());
-        const double half = v.shape.Side() / 2. / v.zoom;
-        q.lensFrom = QRect(QPoint(int(std::floor(v.x - half)) - 1, int(std::floor(v.y - half)) - 1),
-                           QPoint(int(std::ceil(v.x + half)) + 1, int(std::ceil(v.y + half)) + 1)) & whole;
+        q.lensAt = Around(v.x, v.y, v.shape.W(), v.shape.H());
+        const double halfW = v.shape.W() / 2. / v.zoom, halfH = v.shape.H() / 2. / v.zoom;
+        q.lensFrom = QRect(QPoint(int(std::floor(v.x - halfW)) - 1, int(std::floor(v.y - halfH)) - 1),
+                           QPoint(int(std::ceil(v.x + halfW)) + 1, int(std::ceil(v.y + halfH)) + 1)) & whole;
       }
       if (!composited ? !shape[i].isEmpty() : !q.lensFrom.isEmpty()) need |= q.at;
     }
@@ -644,7 +645,7 @@ struct X11Desktop::Impl {
   }
   std::vector<uint32_t> laid;
 
-  // The rim is there already, with a white disc. On it goes the desktop below us with what the pen has drawn, enlarged as in canvas.cpp: between
+  // The rim is there already, with a white plate. On it goes the desktop below us with what the pen has drawn, enlarged as in canvas.cpp: between
   // the pixels, and at the edge of the screen it goes on with the last ones.
   // The copy in the presenter view shows the same, only smaller.
   void PaintLens(size_t i, const QRect& r, const Canvas::Copy* c) {
@@ -680,7 +681,7 @@ struct X11Desktop::Impl {
     XRenderPictureAttributes a{};
     a.repeat = RepeatPad;
     XRenderChangePicture(d, small.picture, CPRepeat, &a);
-    XRenderComposite(d, PictOpOver, small.picture, Mask(discs[c != nullptr], at.size(), mx - at.x(), my - at.y(), v.shape.radius * scale, v.opacity),
+    XRenderComposite(d, PictOpOver, small.picture, Mask(glasses[c != nullptr], at.size(), mx - at.x(), my - at.y(), v.shape.glass, scale, v.opacity),
                      back.picture, 0, 0, 0, 0, at.x() - r.x(), at.y() - r.y(), unsigned(at.width()), unsigned(at.height()));
   }
 
@@ -705,20 +706,23 @@ struct X11Desktop::Impl {
     return q;
   }
 
-  Picture Mask(Disc& m, QSize size, double cx, double cy, double radius, float opacity) {
+  Picture Mask(Glass& m, QSize size, double cx, double cy, const Outline& form, double scale, float opacity) {
     const int alpha = int(opacity * 255 + 0.5f);
-    if (m.picture && m.size == size && m.x == cx && m.y == cy && m.radius == radius && m.alpha == alpha) return m.picture;
+    if (m.picture && m.size == size && m.x == cx && m.y == cy && m.scale == scale && m.form.halfW == form.halfW && m.form.halfH == form.halfH &&
+        m.form.corner == form.corner && m.alpha == alpha)
+      return m.picture;
     if (m.picture) XRenderFreePicture(x.d, m.picture);
     const int w = size.width(), h = size.height();
+    const float halfW = float(form.halfW * scale), halfH = float(form.halfH * scale), corner = float(form.corner * scale);
     uint32_t* px = pixels.Get(size_t(w) * size_t(h));
     for (int y = 0; y < h; ++y)
       for (int k = 0; k < w; ++k) {
         const float dx = float(k + 0.5 - cx), dy = float(y + 0.5 - cy);
-        px[size_t(y) * size_t(w) + size_t(k)] = Premul(0, int(Clamp(float(radius) + 0.5f - std::sqrt(dx * dx + dy * dy), 0.f, 1.f) * float(alpha) + 0.5f));
+        px[size_t(y) * size_t(w) + size_t(k)] = Premul(0, int(Clamp(0.5f - FarFrom(dx, dy, halfW, halfH, corner), 0.f, 1.f) * float(alpha) + 0.5f));
       }
     const Pixmap map = XCreatePixmap(x.d, x.root, unsigned(w), unsigned(h), 32);
     pixels.Put(map, gc, QRect(0, 0, w, h));
-    m = {XRenderCreatePicture(x.d, map, x.argb32, 0, nullptr), size, cx, cy, radius, alpha};
+    m = {XRenderCreatePicture(x.d, map, x.argb32, 0, nullptr), size, cx, cy, scale, form, alpha};
     XFreePixmap(x.d, map);  // the picture keeps it
     return m.picture;
   }

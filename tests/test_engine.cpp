@@ -395,7 +395,7 @@ void Holding() {
   }
   {
     Desk d;
-    d.s.keys[S1].light = Effect::Squarelight;
+    d.s.keys[S1].light = Effect::Magnifier;
     d.Changed();
     for (int i = 0; i < 3; ++i) {
       d.Yes("the hold of the Spotlight 1 is taken over", !d.one.cfg.holdFromMotion);
@@ -549,12 +549,13 @@ void Freezing() {
 }
 
 void Areas() {
-  printf("the squarelight as an area that is drawn\n");
+  printf("the spotlight as an area that is drawn\n");
   Desk d;
-  d.s.squareDraw = true;
+  d.s.spotDraw = true;
+  d.s.keys[S2].light = Effect::Laser;
   d.Changed();
   d.Yes("without a button for it taps stay with the remote", !d.two.cfg.divertTap);
-  d.s.keys[S2].second = Effect::Squarelight;
+  d.s.keys[S2].second = Effect::Spotlight;
   d.Changed();
   d.Yes("... else they end it", d.two.cfg.divertTap);
   const auto draw = [&](int reports) {  // pressed hard, drawn and let go through the light press
@@ -568,45 +569,69 @@ void Areas() {
     d.Wait(5000);
   };
   draw(41);
-  d.Is("it is drawn and stays", "ae", "spotlight@0 drag@400 squarelight@400 stay@800");
+  d.Is("it is drawn and stays", "ae", "laser@0 drag@400 spotlight@400 stay@800");
   d.Press(S2, BTN_TAP);
   d.Is("a tap ends it and does nothing else", "aek", "none@0");
   d.Wait(2000), d.Forget();
   draw(41), d.Forget();
   draw(41);
-  d.Is("the next one begins anew", "ae", "spotlight@0 drag@400 squarelight@400 stay@800");
+  d.Is("the next one begins anew", "ae", "laser@0 drag@400 spotlight@400 stay@800");
   d.Press(S2, BTN_NEXT);
   d.Is("turning the slide ends it", "ek", "right@0 none@0");
   d.Wait(2000), d.Forget();
   draw(3);
-  d.Is("only pressed: nothing stays", "ae", "spotlight@0 drag@400 squarelight@400 stay@420 none@480");
+  d.Is("only pressed: nothing stays", "ae", "laser@0 drag@400 spotlight@400 stay@420 none@480");
   draw(41), d.Forget();
   d.Key(Source::Other, VK_ESCAPE);
   d.Is("Esc ends it", "ek", "none@0");
   draw(41), d.Forget();
-  d.s.squareDraw = false;
+  d.s.spotDraw = false;
   d.e.PrefsChanged();
   d.Is("and so does switching this off", "e", "none@0");
-  d.s.squareDraw = true;
+  d.s.spotDraw = true;
   d.Changed();
-  d.e.Latch(Effect::Squarelight);
-  d.Is("switched on in Settings it follows the pointer", "ae", "usual@0 squarelight@0");
+  d.e.Latch(Effect::Spotlight);
+  d.Is("switched on in Settings it follows the pointer", "ae", "usual@0 spotlight@0");
   d.Key(Source::Other, VK_ESCAPE);
   d.Forget();
   d.Buttons(S2, BTN_SOFT);
   d.Wait(500);
   d.Buttons(S2, 0);
   d.Wait(5000);
-  d.Is("the other effects do not stay", "ae", "spotlight@0 none@500");
+  d.Is("the other effects do not stay", "ae", "laser@0 none@500");
+
+  // On both presses: the light one points, the hard one draws.
+  d.s.keys[S2].light = Effect::Spotlight;
+  d.Changed();
+  draw(41);
+  d.Is("the light press points, the hard one draws", "ae", "spotlight@0 drag@400 stay@800");
+  d.Buttons(S2, BTN_SOFT);
+  d.Wait(500);
+  d.Buttons(S2, 0);
+  d.Wait(5000);
+  d.Is("pointing again ends the area", "ae", "usual@0 none@500");
+  d.Buttons(S2, BTN_SOFT | BTN_HARD);
+  d.Motion(Source::Spotlight2, 41);
+  d.Buttons(S2, BTN_SOFT);
+  d.Wait(1000);
+  d.Buttons(S2, 0);
+  d.Wait(5000);
+  d.Is("held on lightly after drawing: it points", "ae", "drag@0 spotlight@0 stay@400 usual@580 none@1400");
+  d.s.freeze = true;
+  d.Changed();
+  d.Buttons(S2, BTN_SOFT);
+  d.Wait(500);
+  d.Buttons(S2, 0);
+  d.Wait(5000);
+  d.Is("one that only points stays in its usual shape", "ae", "spotlight@0");
 
   Desk m;  // the light press seen as motion
   m.two.fromMotion = true;
-  m.s.squareDraw = true;
-  m.s.keys[S2].light = Effect::Squarelight;
+  m.s.spotDraw = true;
   m.Changed();
   m.Motion(Source::Spotlight2, 50);
   m.Wait(2000);
-  m.Is("a hold seen as motion", "ae", "drag@20 squarelight@20 stay@770");
+  m.Is("a hold seen as motion", "ae", "drag@20 spotlight@20 stay@770");
   m.Motion(Source::Spotlight2, 20);
   m.Press(S2, BTN_TAP);
   m.Wait(2000);
@@ -615,7 +640,7 @@ void Areas() {
   m.Motion(Source::Spotlight2, 50);
   m.Key(Source::Other, VK_ESCAPE);
   m.Wait(2000);
-  m.Is("ended just after letting go: it does not come back", "e", "squarelight@20 none@490");
+  m.Is("ended just after letting go: it does not come back", "e", "spotlight@20 none@490");
 }
 
 void Boxed() {
@@ -1508,7 +1533,7 @@ void NotAllowed() {
   d.Yes("... but not the highlight button", d.two.cfg.divertHard && d.two.cfg.divertSoft && d.one.cfg.divertSoft);
   d.Yes("... nor what needs no key: the breathing exercise", d.two.cfg.divertAction);
   KeyPrefs& k = d.s.keys[S2];
-  k.act[G_BACK2] = KeyAction::HoldSquarelight;  // a single press would have to be typed by us
+  k.act[G_BACK2] = KeyAction::HoldLaser;  // a single press would have to be typed by us
   k.act[G_NEXT] = KeyAction::Breathe;
   k.act[G_NEXT2] = KeyAction::Nothing;
   k.act[G_NEXT_HOLD] = KeyAction::MoveScroll;
@@ -1550,11 +1575,12 @@ void NotBuilt() {
   d.Press(S2, BTN_TAP);
   d.Is("... and nothing stays that would swallow the next tap", "k", "click@0");
 
+  d.os.missing.erase(Effect::Laser);
   KeyPrefs& k = d.s.keys[S2];
   k.act[G_ACTION2] = KeyAction::NextEffect;
   d.Changed();
   d.Press(S2, BTN_ACTION);
-  d.Yes("the next effect is one that can be shown", k.light == Effect::Squarelight);
+  d.Yes("the next effect is one that can be shown", k.light == Effect::Laser);
   d.Press(S2, BTN_ACTION);
   d.Yes("... and round again", k.light == Effect::Spotlight);
 }
@@ -1650,7 +1676,7 @@ void Told() {
     d.Wait(1000);
     d.Is("there and back", "wt", "next:" + n(KeyAction::HoldMagnifier) + ">Magnifier Magnifier next:" + n(KeyAction::HoldMagnifier) + ">Spotlight Spotlight");
     d.Press(S2, BTN_BACK);
-    d.Is("the next effect", "wt", "back:" + n(KeyAction::NextEffect) + ">Squarelight Squarelight");
+    d.Is("the next effect", "wt", "back:" + n(KeyAction::NextEffect) + ">Magnifier Magnifier");
   }
   {
     // What the remote does by itself is the usual action, whatever is set.

@@ -94,14 +94,12 @@ void DrawEffect(Effect e, NSRect r, bool dark, uint32_t laser, uint32_t pen) {
     Stroke(Lines({{r.origin.x + 15, NSMaxY(r) - 7}, {NSMaxX(r) - 15, r.origin.y + 7}}), ink, 1.5);
     return;
   }
-  const bool dims = e == Effect::Spotlight || e == Effect::Squarelight;
+  const bool dims = e == Effect::Spotlight;
   Fill(Round(r, 4), dims ? night : paper);
   if (e == Effect::Magnifier || e == Effect::Laser)
     for (int i = 0; i < 3; ++i) Fill(Round(NSMakeRect(r.origin.x + 6, r.origin.y + 6 + 7 * i, i == 2 ? 20 : 32, 3), 1.5), ink);
   if (e == Effect::Spotlight) {
     Fill(Oval({cx, cy}, 10), NSColor.whiteColor);
-  } else if (e == Effect::Squarelight) {
-    Fill(Round(NSMakeRect(cx - 14, cy - 8, 28, 16), 2), NSColor.whiteColor);
   } else if (e == Effect::Magnifier) {
     Fill(Oval({cx + 6, cy}, 11), dark ? Rgb(0x20262D) : NSColor.whiteColor);
     Fill(Round(NSMakeRect(cx, cy - 5, 12, 4), 2), ink);
@@ -158,7 +156,7 @@ void DrawShapes(const std::vector<demo::Shape>& shapes, NSRect r) {
         break;
       case Shape::Clip:
         [now saveGraphicsState];
-        [[NSBezierPath bezierPathWithOvalInRect:b] addClip];
+        [Round(b, s.r) addClip];
         break;
       case Shape::Unclip: [now restoreGraphicsState]; break;
     }

@@ -57,7 +57,7 @@ Spotlight, Lupe, Laserpunkt und Stift für die Presenter Logitech Spotlight und 
 
 Freelight braucht einen Presenter Logitech Spotlight oder Spotlight 2, mit USB-Empfänger oder über Bluetooth. Es ist eine unabhängige App und wird von Logitech weder hergestellt noch empfohlen oder unterstützt. Beende Logi Options+ oder Logitech Presentation, solange du Freelight benutzt: Beide würden den Presenter steuern wollen.
 
-Halte die Highlight-Taste und zeig deinem Publikum, wo es hinschauen soll: mit Spotlight, Rechteck, Lupe, Laserpunkt oder Stift. Freelight ist klein, läuft unauffällig neben der Uhr und geht nie ins Internet. Kein Konto, keine Telemetrie, keine Werbung.
+Halte die Highlight-Taste und zeig deinem Publikum, wo es hinschauen soll: mit Spotlight, Lupe, Laserpunkt oder Stift. Freelight ist klein, läuft unauffällig neben der Uhr und geht nie ins Internet. Kein Konto, keine Telemetrie, keine Werbung.
 
 • Fünf Effekte. Beim Spotlight 2 haben leichtes und festes Drücken je einen eigenen.
 • Jede Taste gehört dir: Kurz, doppelt und lang drücken bekommen je eine Aktion, zum Beispiel erste Folie, schwarzer Bildschirm, Lautstärke oder eine eigene Taste.

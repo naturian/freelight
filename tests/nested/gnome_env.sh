@@ -79,7 +79,7 @@ near() {
   say show "$fx"
   for i in 1 2 3; do  # a slow PC may need longer until it looks as it should
     js "move($x, $y); await wait($((i * 500)))" >/dev/null; shot "$name" false >/dev/null
-    r=$("$T" compare "$SHOTS/before.png" "$SHOTS/$name.png" "$scale" "$x" "$y" "$fx" "wide=$wide")
+    r=$("$T" compare "$SHOTS/before.png" "$SHOTS/$name.png" "$scale" "$x" "$y" "$fx" "wide=$wide" ${7:-})
     [[ $r =~ more\ than\ 2:\ ([0-9]+).*24:\ ([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -le "$few" ] && [ "${BASH_REMATCH[2]}" -le "$much" ] && break
   done
   say show none; wait_ 350

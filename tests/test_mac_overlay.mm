@@ -192,7 +192,7 @@ static void Dimming(const char* dir) {
     const int s = int(w.scale);
     DimLayers d;
     d.Set(b, look);
-    d.SetShape(w.rect);
+    d.SetShape();
     d.SetOpacity(1);
     d.MoveTo(700.2, 420.1);
     const Bitmap p = Render(b, {d.Root()});
@@ -203,15 +203,15 @@ static void Dimming(const char* dir) {
       const int want = at < 0 ? 0 : at < int(w.a.size()) ? w.a[size_t(at)] : 183;
       off = std::max(off, std::abs(p.A(cx + x, cy) - want));
       if (cx - 1 - x >= 0) off = std::max(off, std::abs(p.A(cx - 1 - x, cy) - want));  // and to the left
-      if (!w.rect) {  // a circle: the same up and down
+      {  // a circle: the same up and down
         if (cy + x < p.h) off = std::max(off, std::abs(p.A(cx, cy + x) - want));
         if (cy - 1 - x >= 0) off = std::max(off, std::abs(p.A(cx, cy - 1 - x) - want));
       }
     }
-    printf("%s at %dx: differs from Windows by at most %d of 255\n", w.rect ? "squarelight" : "spotlight", s, off);
+    printf("spotlight at %dx: differs from Windows by at most %d of 255\n", s, off);
     worst = std::max(worst, off);
     char name[64];
-    snprintf(name, sizeof name, "%s-%dx", w.rect ? "squarelight" : "spotlight", s);
+    snprintf(name, sizeof name, "spotlight-%dx", s);
     Save(dir, name, Render(b, {d.Root()}, true));
   }
   CHECK(worst <= 1);
@@ -224,9 +224,9 @@ static void Dimming(const char* dir) {
     small.spotRadius = 80;
     DimLayers d;
     d.Set(b, small);
-    d.SetShape(false);
+    d.SetShape();
     d.SetOpacity(1);
-    const HoleShape h = HoleFor(small, false, float(scale));
+    const HoleShape h = HoleFor(small, float(scale));
     int bad = 0;
     const double at[][2] = {{0, 0}, {640, 400}, {0, 400}, {640, 0}, {320.25, 200.75}, {17.5, 390.1}, {900, -50}};
     for (const auto& m : at) {
@@ -281,7 +281,7 @@ static void Dimming(const char* dir) {
              c[2], c[3], scale, drawn, once, often, anew);
       CHECK(drawn <= 2 && often <= 2 && anew <= 2);
     }
-    d.SetShape(true);  // and the usual one again
+    d.SetShape();  // and the usual one again
     d.MoveTo(320, 200);
     const Bitmap p = Render(b, {d.Root()});
     CHECK(p.A(p.w / 2, p.h / 2) == 0 && p.A(2, 2) == 183);
@@ -291,7 +291,7 @@ static void Dimming(const char* dir) {
   const ScreenBox b{0, 0, 640, 400, 2};
   DimLayers d;
   d.Set(b, look);
-  d.SetShape(false);
+  d.SetShape();
   d.MoveTo(0, 0);
   d.SetOpacity(0.5f);
   CHECK(std::abs(Render(b, {d.Root()}).A(1270, 10) - 92) <= 1);
@@ -299,7 +299,7 @@ static void Dimming(const char* dir) {
   OverlayParams dark = look;
   dark.dimPercent = 95;
   d.Set(b, dark);
-  d.SetShape(false);
+  d.SetShape();
   CHECK(Render(b, {d.Root()}).A(1270, 10) == 95 * 255 / 100);
 }
 
@@ -375,6 +375,50 @@ static void AtOnce(F&& f) {
   f();
 }
 
+// Not round: the slide fills the glass up to its edge, around it is the ring, and the corners are free.
+static void Forms(const char* dir) {
+  for (const int ratio : {10, 25})
+    for (const int scale : {1, 2}) {
+      const bool wide = ratio > 10;
+      const ScreenBox b{0, 0, 1280, 800, double(scale)};
+      OverlayParams look;
+      look.spotForm = look.lensForm = int(Form::Angular), look.spotRatio = look.lensRatio = ratio, look.softness = 0;
+      const int cx = 700 * scale, cy = (800 - 420) * scale;
+      DimLayers d;
+      d.Set(b, look);
+      d.SetShape();
+      d.SetOpacity(1);
+      d.MoveTo(700, 420);
+      const Bitmap dim = Render(b, {d.Root()});
+      Outline o = OutlineFor(1, ratio, look.spotRadius * scale, float(scale));
+      int w = o.halfW, h = o.halfH;
+      CHECK(!dim.A(cx + w - 1, cy) && !dim.A(cx, cy - h) && dim.A(cx + w, cy) == 183 && dim.A(cx, cy - h - 1) == 183 && dim.A(cx + w - 1, cy + h - 1) == 183);
+      LensLayer l;
+      l.Set(b, look);
+      l.SetOpacity(1);
+      CGImageRef slide = SlideImage(b, kCGColorSpaceSRGB);
+      l.SetPicture(screenpicture::Compose(slide, {}));
+      CGImageRelease(slide);
+      AtOnce([&] { l.MoveTo(700, 420); });
+      Bitmap p;
+      if (!Gpu(b, {l.Root()}, &p)) {
+        printf("no GPU here: the picture in the lens is not checked\n");
+        continue;
+      }
+      o = OutlineFor(1, ratio, look.lensRadius * scale, float(scale));
+      w = o.halfW, h = o.halfH;
+      int off = 0;
+      for (int y = -h + 2; y < h - 2; ++y)
+        for (int x = -w + 2; x < w - 2; ++x)
+          if (std::abs(x) < w - 20 * scale || std::abs(y) < h - 20 * scale)
+            off = std::max(off, Differ(p.At(cx + x, cy + y), Enlarged(b, cx, cy, x + 0.5, y + 0.5, look.zoomTenths / 10.)));
+      printf("%s lens at %dx: differs from the slide by at most %d of 255\n", wide ? "wide" : "square", scale, off);
+      CHECK(off <= 6 && Differ(p.At(cx + w + 1, cy), 0xFFFFFFFF) <= 1 && Differ(p.At(cx, cy - h - 2), 0xFFFFFFFF) <= 1);
+      CHECK(!p.A(cx + w + 30 * scale, cy) && !p.A(cx, cy + h + 30 * scale));
+      Save(dir, (std::string(wide ? "magnifier-wide-" : "magnifier-square-") + std::to_string(scale) + "x").c_str(), p);
+    }
+}
+
 static void Lens(const char* dir) {
   for (const WindowsLens& w : kLenses) {
     const ScreenBox b{0, 0, 1280, 800, double(w.scale)};
@@ -382,7 +426,7 @@ static void Lens(const char* dir) {
     LensLayer l;
     l.Set(b, look);
     l.SetOpacity(1);
-    CHECK(LensFor(look, float(w.scale)).Side() == w.side);
+    CHECK(LensFor(look, float(w.scale)).W() == w.side);
     CGImageRef slide = SlideImage(b, kCGColorSpaceSRGB);
     const double start = NowMs();
     l.SetPicture(screenpicture::Compose(slide, {}));
@@ -596,7 +640,7 @@ static void Toasts(const char* dir) {
   const ScreenBox b{0, 0, 1280, 800, 2};
   DimLayers d;
   d.Set(b, OverlayParams());
-  d.SetShape(false);
+  d.SetShape();
   d.MoveTo(640, 420);
   d.SetOpacity(1);
   ToastLayer t;
@@ -968,6 +1012,7 @@ int main(int argc, char** argv) {
     Dimming(dir);
     Dots(dir);
     Lens(dir);
+    Forms(dir);
     Ink(dir);
     Toasts(dir);
     Speed();

@@ -84,7 +84,7 @@ void LiveLens::Stop() {
   if (dll_) FreeLibrary(dll_);
   dll_ = nullptr;
   ready_ = visible_ = false;
-  side_ = 0, zoom_ = 0, alpha_ = -1;
+  glass_ = Outline(), zoom_ = 0, alpha_ = -1;
   out_.clear();
 }
 
@@ -95,11 +95,12 @@ void LiveLens::LeaveOut(const std::vector<HWND>& windows) {
   out_ = windows;
 }
 
-bool LiveLens::Show(POINT centre, int radius, float zoom, BYTE alpha) {
+bool LiveLens::Show(POINT centre, const Outline& glass, float zoom, BYTE alpha) {
   if (!mag_) return false;
   zoom = std::max(zoom, 1.f);
-  const int side = 2 * radius;
-  if (side != side_ || zoom != zoom_) {
+  const int w = 2 * glass.halfW, h = 2 * glass.halfH;
+  const bool other = glass.halfW != glass_.halfW || glass.halfH != glass_.halfH || glass.corner != glass_.corner;
+  if (other || zoom != zoom_) {
     Transform t{};
     t.v[0][0] = t.v[1][1] = zoom;
     t.v[2][2] = 1.f;
@@ -109,15 +110,18 @@ bool LiveLens::Show(POINT centre, int radius, float zoom, BYTE alpha) {
       Stop();
       return false;
     }
-    if (side != side_) {
-      SetWindowPos(mag_, nullptr, 0, 0, side, side, SWP_NOZORDER | SWP_NOACTIVATE);
-      SetWindowRgn(host_, CreateEllipticRgn(0, 0, side + 1, side + 1), FALSE);  // it belongs to the window now
+    if (other) {
+      SetWindowPos(mag_, nullptr, 0, 0, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+      const bool round = glass.corner >= glass.halfW && glass.corner >= glass.halfH;
+      SetWindowRgn(host_, round ? CreateEllipticRgn(0, 0, w + 1, h + 1) : CreateRoundRectRgn(0, 0, w + 1, h + 1, 2 * glass.corner, 2 * glass.corner),
+                   FALSE);  // it belongs to the window now
     }
-    side_ = side, zoom_ = zoom;
+    glass_ = glass, zoom_ = zoom;
   }
   // The point below the pointer stays where it is, everything around it moves outwards.
-  const int reach = int(std::lround(float(radius) / zoom)), wide = int(std::ceil(float(side) / zoom));
-  const RECT from{centre.x - reach, centre.y - reach, centre.x - reach + wide, centre.y - reach + wide};
+  const auto part = [zoom](int whole) { return int(std::ceil(float(whole) / zoom)); };
+  const LONG left = centre.x - int(std::lround(float(glass.halfW) / zoom)), top = centre.y - int(std::lround(float(glass.halfH) / zoom));
+  const RECT from{left, top, left + part(w), top + part(h)};
   if (!g_setSource(mag_, from)) {
     Log("magnifier: no picture (%lu)", GetLastError());
     failed_ = true;
@@ -125,7 +129,7 @@ bool LiveLens::Show(POINT centre, int radius, float zoom, BYTE alpha) {
     return false;
   }
   if (alpha != alpha_) SetLayeredWindowAttributes(host_, 0, alpha, LWA_ALPHA), alpha_ = alpha;
-  SetWindowPos(host_, visible_ ? nullptr : HWND_TOPMOST, centre.x - radius, centre.y - radius, side, side,
+  SetWindowPos(host_, visible_ ? nullptr : HWND_TOPMOST, centre.x - glass.halfW, centre.y - glass.halfH, w, h,
                SWP_NOACTIVATE | SWP_NOOWNERZORDER | (visible_ ? SWP_NOZORDER : SWP_SHOWWINDOW));
   visible_ = true;
   RedrawWindow(mag_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // it only looks again when it is told to

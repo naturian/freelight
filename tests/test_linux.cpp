@@ -12,6 +12,7 @@
 #include <set>
 
 #include "../src/presenter.h"
+#include "../src/look.h"
 #include "../src/settings.h"
 
 std::string DesktopExec(const std::string& path);
@@ -49,6 +50,33 @@ static const char kConfig[] = "/Library/Application Support/Freelight", kState[]
 static const char kConfig[] = "/config/freelight", kState[] = "/state/freelight";
 #endif
 
+// The rectangle was an effect of its own up to 1.1.
+static void TestSquarelight(const std::string& home) {
+  printf("settings.ini with the old rectangle\n");
+  const std::string ini = home + kConfig + "/settings.ini";
+  const auto from = [&](const char* text) {
+    { std::ofstream(ini) << text; }
+    Settings s;
+    s.Load();
+    return s;
+  };
+  Settings s = from("[Buttons]\nLightPress=squarelight\n[Look]\nSquareWidth=560\nSpotlightSize=300\n");
+  CHECK(s.keys[0].light == Effect::Spotlight && s.keys[0].second == Effect::Laser && !s.spotDraw);
+  CHECK(s.spotForm == int(Form::Angular) && s.spotRatio == 18 && s.spotRadius == 210);
+  const HoleShape h = HoleFor(OverlayParams::From(s), 1);
+  CHECK(std::abs(h.halfW - 280) <= 3 && std::abs(h.halfH - 157) <= 3);  // as large as it was
+  s.Save();
+  s.spotForm = 0, s.Save(), s.Load();
+  CHECK(s.spotForm == 0);  // only once
+  // With the spotlight on the same remote that one stays as it was, and no button is left without an effect.
+  s = from("[Buttons]\nHardPress=squarelight\nActionDouble=squarelight\n[Look]\nSquareDraw=1\nSpotlightSize=300\n");
+  CHECK(s.keys[0].light == Effect::Spotlight && s.keys[0].second == Effect::Spotlight && s.keys[0].act[G_ACTION2] == KeyAction::HoldSpotlight);
+  CHECK(s.spotForm == int(Form::Round) && s.spotRadius == 300 && s.spotDraw && !s.Draws(SPOTLIGHT_2, false) && s.Draws(SPOTLIGHT_2, true));
+  s = from("[Look]\nSquareDraw=1\nSquareWidth=900\n");  // never used
+  CHECK(s.spotForm == int(Form::Round) && s.spotRadius == Settings().spotRadius && !s.spotDraw);
+  unlink(ini.c_str());
+}
+
 static void TestSettings(const std::string& home) {
   printf("settings.ini\n");
   CHECK(Narrow(Settings::Path()) == home + kConfig + "/settings.ini");
@@ -61,6 +89,7 @@ static void TestSettings(const std::string& home) {
   s.alarmAt = 890;
   s.clockX = -120;
   s.freeze = true;
+  s.lensForm = int(Form::Angular), s.spotRatio = 13, s.lensRatio = 35;
   s.Save();
   {  // what somebody else wrote into it must survive
     std::ofstream f(home + kConfig + "/settings.ini", std::ios::app);
@@ -73,6 +102,9 @@ static void TestSettings(const std::string& home) {
   CHECK(r.keys[0].act[G_NEXT_HOLD] == KeyAction::MoveScroll && r.keys[1].act[G_TAP2] == KeyAction::Custom);
   CHECK(r.keys[1].chord[G_TAP2] == (CHORD_CTRL | (VK_F1 + 8)) && r.keys[1].light == Effect::Draw);
   CHECK(r.laserColor == 0x12AB9F && r.alarmAt == 890 && r.clockX == -120 && r.freeze && r.talkMinutes == 47);
+  CHECK(r.spotForm == int(Form::Round) && r.lensForm == int(Form::Angular) && r.spotRatio == 13 && r.lensRatio == 35);
+  r.spotForm = 7, r.lensForm = -1, r.spotRatio = 0, r.lensRatio = 99, r.Sanitize();
+  CHECK(r.spotForm == 0 && r.lensForm == 0 && r.spotRatio == 10 && r.lensRatio == 40);
   std::ifstream f(home + kConfig + "/settings.ini");
   const std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   CHECK(all.find("; a comment\n[Mine]\nkey = \"quoted value\"\n") != std::string::npos);
@@ -279,6 +311,7 @@ int main(int argc, char** argv) {
   setenv("XDG_STATE_HOME", (home + "/state").c_str(), 1);
   TestText();
   TestSettings(home);
+  TestSquarelight(home);
   TestDescriptor();
   TestOldLog(home);
 #ifdef __linux__

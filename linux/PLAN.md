@@ -24,7 +24,7 @@ It says for each of these whether it works here, and that may change while it ru
 |---|---|---|---|
 | Chosen if | no `WAYLAND_DISPLAY` | the compositor has `zwlr_layer_shell_v1`; script, screenshot, Esc and middle only if `org.kde.KWin` is on the bus | GNOME Shell is on the bus, or the desktop calls itself GNOME and has no layer shell (Budgie and Phosh have one) |
 | Window | override-redirect, click-through, one per place (see "Mirrored screens"), our own Xlib connection | layer surface on "overlay", one per place, our own connection with `libwayland-client` | none: our GNOME Shell extension draws, told over D-Bus |
-| Spotlight, squarelight, dot, pen, message | ARGB window. Without a compositor an opaque one with a live copy of what is below | shared memory; only what changed, at most once per frame callback | actors above everything, the hole and the ink drawn with cairo |
+| Spotlight, dot, pen, message | ARGB window. Without a compositor an opaque one with a live copy of what is below | shared memory; only what changed, at most once per frame callback | actors above everything, the hole and the ink drawn with cairo |
 | Magnifier | live: XComposite pictures of the windows below, without us | pictures from KWin without us, see "KDE, lens" | live: a clone of the whole shell, round by a shader |
 | Pointer | `XQueryPointer` once a frame, woken by raw motion | our window takes it | the shell's cursor tracker |
 | Hidden pointer | `XFixesHideCursor` | no cursor on our window | cursor tracker |
@@ -290,7 +290,7 @@ permissions, and the spotlight, which follows smoothly at 120 Hz above a full-sc
   everything else (an event tap that only listens): needs "Input Monitoring";
 - sending keys, clicks, wheel and pointer: needs "Accessibility". Starting a show uses the shortcuts
   of PowerPoint and Keynote for the Mac;
-- all effects in a click-through window on each screen: spotlight, squarelight, magnifier (needs "Screen
+- all effects in a click-through window on each screen: spotlight, magnifier (needs "Screen
   Recording"), laser dot, pen, and the short message;
 - the mouse pointer is hidden while an effect is on, with the magnifier only while there is a lens to see. It
   comes back with the end of the effect, with sleep, with locking the Mac and with the end of the app;

@@ -63,14 +63,16 @@ void TestWords() {
   const OverlayParams p = OverlayParams::From(Settings());
   const QJsonObject look = GnomeDesktop::LookFor(p, screens);
   const QJsonArray places = look["places"].toArray();
+  OverlayParams wide = p;
+  wide.lensForm = int(Form::Angular);
+  CHECK(GnomeDesktop::LookFor(wide, screens)["places"].toArray()[0].toObject()["glass"].toArray()[1].toInt() == LensFor(wide, float(screens[0].scale)).glass.halfH);
   CHECK(places.size() == 2);
   for (int i = 0; i < 2; ++i) {
     const float unit = float(screens[size_t(i)].scale);
     const QJsonObject o = places[i].toObject();
-    const HoleShape spot = HoleFor(p, false, unit), square = HoleFor(p, true, unit);
+    const HoleShape spot = HoleFor(p, unit);
     CHECK(o["spot"].toArray() == QJsonArray({spot.halfW, spot.halfH, spot.corner, spot.feather}));
-    CHECK(o["square"].toArray() == QJsonArray({square.halfW, square.halfH, square.corner, square.feather}));
-    CHECK(o["lens"].toArray()[0].toInt() == LensFor(p, unit).radius && o["laser"].toObject()["side"].toInt() == DotFor(p, false, unit).Side());
+    CHECK(o["lens"].toArray()[0].toInt() == LensFor(p, unit).glass.halfW && o["laser"].toObject()["side"].toInt() == DotFor(p, false, unit).Side());
     CHECK(o["ink"].toObject()["half"].toDouble() == p.penWidth * unit / 2 && uint32_t(o["ink"].toObject()["rgb"].toDouble()) == p.penColor);
   }
   CHECK(look["dim"].toInt() == DimAlpha(p) && look["zoom"].toDouble() == 2.5 && look["steady"].toInt() == p.steady);
@@ -178,10 +180,10 @@ int Compare(const QStringList& a) {
   for (const QString& o : a.mid(6)) {
     const QString name = o.section('=', 0, 0), value = o.section('=', 1);
     if (name == "spot") p.spotRadius = value.toInt();
-    if (name == "square") p.squareWidth = value.toInt();
     if (name == "soft") p.softness = value.toInt();
     if (name == "dim") p.dimPercent = value.toInt();
     if (name == "lens") p.lensRadius = value.toInt();
+    if (name == "ratio") p.spotForm = p.lensForm = int(Form::Angular), p.spotRatio = p.lensRatio = value.toInt();
     if (name == "zoom") p.zoomTenths = value.toInt();
     if (name == "pen") p.penWidth = value.toInt();
     if (name == "units") units = value.toDouble();
@@ -355,8 +357,8 @@ class Driven : Links, public QtSession {
       char name[32] = "";
       sscanf(with.c_str(), "%31s %d", name, &v);
       const std::string n = name;
-      (n == "spot" ? s.spotRadius : n == "soft" ? s.softness : n == "dim" ? s.dimPercent : n == "square" ? s.squareWidth : n == "lens" ? s.lensRadius
-       : n == "zoom" ? s.zoomTenths : n == "pen" ? s.penWidth : n == "steady" ? s.steady : s.laserSize) = v;
+      (n == "spot" ? s.spotRadius : n == "soft" ? s.softness : n == "dim" ? s.dimPercent : n == "lens" ? s.lensRadius
+       : n == "spotform" ? s.spotForm : n == "lensform" ? s.lensForm : n == "spotratio" ? s.spotRatio : n == "lensratio" ? s.lensRatio : n == "zoom" ? s.zoomTenths : n == "pen" ? s.penWidth : n == "steady" ? s.steady : s.laserSize) = v;
       engine_.PrefsChanged();
     }
     if (what == "crash") _exit(3);

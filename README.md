@@ -25,7 +25,7 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 
 ![Spotlight](docs/spotlight.png)
 
-| Squarelight | Magnifier |
+| Spotlight, angular | Magnifier |
 |---|---|
 | ![](docs/squarelight.png) | ![](docs/magnifier.png) |
 | **Laser dot** | **Draw** |
@@ -35,10 +35,12 @@ Freelight grew out of [Limelight](https://github.com/raganapa/limelight) by
 
 - **Both remotes**, Spotlight (1) and Spotlight 2, even at the same time. With both connected, a list in
   Settings → Buttons chooses which one you set up.
-- **Five effects** while you hold the highlight button: Spotlight, Squarelight, Magnifier,
+- **Four effects** while you hold the highlight button: Spotlight, Magnifier,
   laser dot and Draw. On the Spotlight 2, a light and a hard press each have their own.
-- **Draw an area**, if you want it (Settings → Effects → Squarelight): hold the button and drag. The
+- **Draw an area**, if you want it (Settings → Effects → Spotlight): hold the button and drag. The
   area stays lit until your next press.
+- **Round or angular**: choose the shape of the spotlight and of the magnifier (Settings → Effects), from a
+  square to a wide strip for lines of text and tables.
 - **Every button is yours**: give each short, double and long press an action, such as first
   slide, black screen, volume, or another hold effect.
 - **See what it does**: Settings plays every action on a small screen as soon as you point at it, and

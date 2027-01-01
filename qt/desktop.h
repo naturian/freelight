@@ -33,7 +33,7 @@ class LinuxSender;
 
 // What works here, right now.
 struct Abilities {
-  bool draws = false;   // spotlight, squarelight, laser dot, pen, message, clock
+  bool draws = false;   // spotlight, laser dot, pen, message, clock
   bool lens = false;    // the magnifier
   bool sees = false;    // Windows() is the truth. Else nobody can tell whether a presentation is running
   bool places = false;  // PointerTo works

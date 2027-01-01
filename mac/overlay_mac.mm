@@ -28,7 +28,7 @@
 namespace {
 constexpr double kToastMs = 1100;  // as on Windows
 
-bool Dims(Effect e) { return e == Effect::Spotlight || e == Effect::Squarelight; }
+bool Dims(Effect e) { return e == Effect::Spotlight; }
 
 // Where the pointer was between two frames, so that fast strokes stay round. A copy of the motion that
 // the other programs get, which needs no permission. On only while the pen is down.
@@ -127,7 +127,7 @@ struct MacOverlay::Impl {
   std::vector<ScreenBox> boxes;
   OverlayParams look;
   Effect effect = Effect::None;
-  bool rect = false, pen = false;  // remembered shapes while fading out
+  bool pen = false;  // remembered while fading out
   int ticksOn = -1;   // the screen whose refresh we follow
 
   Fades fades;
@@ -299,7 +299,7 @@ struct MacOverlay::Impl {
     const std::vector<Hand::Point> way =
         hand.Frame(now, effect, look.steady, below >= 0 ? boxes[size_t(below)].h : 1080, std::move(before), {m.x, m.y});
     int at = ScreenAt(boxes, hand.At().x, hand.At().y);
-    const bool draws = effect == Effect::Squarelight && area.On();
+    const bool draws = effect == Effect::Spotlight && area.On();
     if (draws) {  // its screen is the one where it began
       area.Frame({hand.At().x, hand.At().y});
       at = ScreenAt(boxes, area.From().x, area.From().y);
@@ -320,7 +320,7 @@ struct MacOverlay::Impl {
     want.dim = Dims(effect);
     want.lens = effect == Effect::Magnifier && wish.Has(at);
     want.dot = effect == Effect::Laser || effect == Effect::Draw;
-    if (want.dim) rect = effect == Effect::Squarelight, drawn = draws;
+    if (want.dim) drawn = draws;
     if (want.dot) pen = effect == Effect::Draw;
 
     Pointer(at);
@@ -479,7 +479,7 @@ struct MacOverlay::Impl {
 
   void Shape(DimLayers& d, const ScreenBox& b, Hand::Point p) {
     if (drawn) return d.SetArea(area.From().x - b.x, area.From().y - b.y, area.To().x - b.x, area.To().y - b.y);
-    d.SetShape(rect);
+    d.SetShape();
     d.MoveTo(p.x, p.y);
   }
 
@@ -653,7 +653,7 @@ void MacOverlay::SetLook(const Settings& s) {
     sc.dim.Set(sc.box, p);
     if (impl_->fades.Dim(i) <= 0.f) continue;
     if (impl_->drawn) impl_->Shape(sc.dim, sc.box, {});
-    else sc.dim.SetShape(impl_->rect);
+    else sc.dim.SetShape();
   }
 }
 
@@ -675,7 +675,7 @@ void MacOverlay::KeepIn(double x, double y, double w, double h) {
 void MacOverlay::SetArea(Area a) {
   if (!impl_) return;
   impl_->area.Set(a);
-  if (impl_->effect == Effect::Squarelight) impl_->Wake();
+  if (impl_->effect == Effect::Spotlight) impl_->Wake();
 }
 
 void MacOverlay::SetEffect(Effect e) {

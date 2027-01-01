@@ -232,6 +232,7 @@ static void AllControls() {
   for (Effect e : EffectChoices(false)) {
     Use(Get((std::string("fx.") + EffectKey(e)).c_str()));
     page();
+    if (HasRatio(host.s, e)) page();  // angular now: its slider has come
   }
   for (int p : {PANE_POINTER, PANE_TALK, PANE_GENERAL, PANE_HELP}) {
     const auto before = Ini();
@@ -391,6 +392,16 @@ static void Dragging() {
   host = FakeHost();
   host.there[1] = false;
   Pane(PANE_EFFECTS);
+  Use(Get("fx.laser"));
+  CHECK(!Get("form"));
+  Use(Get("fx.magnifier"));
+  CHECK(!Get("ratio"));
+  Use(Get("form"), 1);
+  Spin();
+  CHECK(host.s.lensForm == int(Form::Angular) && Get("ratio") && Has(L"2:1") && host.s.spotForm == int(Form::Round));
+  Use(Get("reseteffect"));
+  Spin();
+  CHECK(host.s.lensForm == int(Form::Round) && !Get("ratio"));
   Use(Get("fx.spotlight"));
   FLSlider* s = (FLSlider*)Get("slider.0");
   s.held(YES);
@@ -482,14 +493,14 @@ static void Hover() {
   Use(Get("model"), 1);
   Use(Get("key"), 0);
   CHECK(!Shown() && Has(kHint));
-  PointTo(Get("second.squarelight"));
+  PointTo(Get("second.magnifier"));
   CHECK(!Shown());  // not at once
   Wait(200);
-  CHECK(Shows(demo::kHard, Effect::Squarelight) && Has(L"Highlight fest drücken") && Has(L"Ein breiter Bereich bleibt hell") && !Has(kHint));
-  CHECK([Remote().accessibilityValue isEqual:@"Highlight fest drücken: Ein breiter Bereich bleibt hell, der Rest wird dunkel."]);
+  CHECK(Shows(demo::kHard, Effect::Magnifier) && Has(L"Highlight fest drücken") && Has(L"Vergrößert, worauf du zeigst") && !Has(kHint));
+  CHECK([Remote().accessibilityValue isEqual:@"Highlight fest drücken: Vergrößert, worauf du zeigst."]);
   const double then = NowMs();
   PointTo(Get("second.spotlight"), NSMakePoint(5, -10));  // its heading: what is set now
-  CHECK(Shows(demo::kHard, Effect::Squarelight) || NowMs() - then > 100);
+  CHECK(Shows(demo::kHard, Effect::Magnifier) || NowMs() - then > 100);
   Wait(200);
   CHECK(Shows(demo::kHard, host.s.keys[0].second));
   PointTo(Get("pressure"));
@@ -1100,7 +1111,7 @@ static void Menu() {
   CHECK([m.itemArray[0].title hasPrefix:@"Spotlight 2"] && !m.itemArray[0].enabled);
   CHECK(!Item(m, @"Fehlt") && !Item(m, @"Freelight neu") && !Item(m, @"Echter Laser") && !Item(m, @"Zeichnung löschen").enabled);
   NSMenu* light = Item(m, @"Spotlight 2: Leicht halten").submenu;
-  CHECK(light.itemArray.count == 6 && Item(light, @"Spotlight").state);
+  CHECK(light.itemArray.count == EffectChoices(true).size() && Item(light, @"Spotlight").state);
   Choose(Item(light, @"Lupe"));
   if (host.changes != 1 || host.s.keys[0].light != Effect::Magnifier) printf("  %d changes, light %d\n", host.changes, int(host.s.keys[0].light));
   CHECK(host.s.keys[0].light == Effect::Magnifier && host.changes == 1);

@@ -968,11 +968,17 @@ void EffectsPage(Page& p, bool single) {
   p.Section(std::wstring(EffectName(fx)) + L" · " + EffectUse(s, fx, single ? int(u.model) : -1));
   p.Begin();
   if (const ColorOption c = EffectColors(fx); c.field) p.Swatches(c, L"color");
+  if (const ChoiceOption c = EffectForms(fx); c.field)
+    p.Row(c.label, L"", p.Choose(c.names, c.label, false, [&s, f = c.field] { return s.*f; }, [&s, f = c.field](int v) {
+      s.*f = v;
+      Changed();
+    }), L"form");
+  if (HasRatio(s, fx)) p.Slide(FormRatio(fx), true, L"ratio");
   int i = 0;
   for (const SliderOption& o : EffectSliders(fx)) p.Slide(o, true, L"slider." + std::to_wstring(i++));
   for (const ToggleOption& o : EffectToggles(fx))
     if (o.field != &Settings::liveLens || !u.host->LensAlwaysLive()) p.Toggle(o, L"toggle");
-  p.Hint(EffectNote(fx));
+  p.Hint(EffectNote(s, fx));
   // What this desktop cannot do. That nothing can be shown at all is on the page General.
   const std::wstring lens = fx == Effect::Magnifier ? NoteAbout(Note::Lens) : L"";
   if (!lens.empty()) NoteRow(p, {Note::Lens, lens, true}, 100);

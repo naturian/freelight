@@ -60,15 +60,16 @@ void MakeHoleTile(Image& tile, const HoleShape& h, uint32_t dimPx);
 void MakeDotSprite(Image& s, float radius, uint32_t rgb, bool glow, bool outline);
 
 // Magnifier lens. Static parts (shadow, ring, coverage mask) are cached in `lens`
-// by PrepareLens; RenderLens then only resamples the content disc.
+// by PrepareLens; RenderLens then only resamples what is in the glass.
 struct LensCache {
   Image frame;                 // shadow + ring
-  std::vector<uint8_t> mask;   // content coverage 0..255, size L*L
-  int L = 0, R = 0;
+  std::vector<uint8_t> mask;   // content coverage 0..255, size w*h
+  int w = 0, h = 0;            // of the frame
+  Outline glass;
   uint32_t ring = 0;
 };
-void PrepareLens(LensCache& c, int radius, int ringW, int shadow, uint32_t ringRgb);
-// Only what is around the disc: something else shows in it.
+void PrepareLens(LensCache& c, const Outline& glass, int ringW, int shadow, uint32_t ringRgb);
+// Only what is around the glass: something else shows in it.
 void RenderLensFrame(Image& out, const LensCache& c);
 void RenderLens(Image& out, const LensCache& c, const Image& snap, int snapX, int snapY, int cx,
                 int cy, float zoom);

@@ -89,9 +89,9 @@ void TestMenu() {
   };
   CHECK(m.actions()[0]->text() == "Spotlight 2 && co" && !m.actions()[0]->isEnabled() && m.actions()[1]->text() == "Title" && !has("into a single"));
   CHECK(has("Hold lightly") && has("Press hard") && !has("Real laser") && !has("Something") && !Entry(m, "Clear drawing")->isEnabled());
-  CHECK(Entry(m, "Hold lightly")->menu()->actions().size() == 6 && Entry(*Entry(m, "Hold lightly")->menu(), "Spotlight")->isChecked());
-  CHECK(press("Squarelight") == " changed" && h.s.keys[SPOTLIGHT_2].light == Effect::Squarelight);
-  CHECK(Entry(*Entry(m, "Hold lightly")->menu(), "Squarelight")->isChecked());
+  CHECK(Entry(m, "Hold lightly")->menu()->actions().size() == 5 && Entry(*Entry(m, "Hold lightly")->menu(), "Spotlight")->isChecked());
+  CHECK(press("Magnifier") == " changed" && h.s.keys[SPOTLIGHT_2].light == Effect::Magnifier);
+  CHECK(Entry(*Entry(m, "Hold lightly")->menu(), "Magnifier")->isChecked());
   CHECK(press("Start the timer") == " timer" && has("Stop the timer (12:34 left)") && press("Stop the timer") == " timer");
   CHECK(press("Pause effects") == " pause" && Entry(m, "Pause effects")->isChecked());
   press("Start at login");

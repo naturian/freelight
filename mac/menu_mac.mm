@@ -48,7 +48,7 @@ void AddText(NSMenu* m, const std::wstring& text) {
 void EffectMenu(NSMenu* m, MacUiHost* h, const std::wstring& title, Effect* field) {
   NSMenu* sub = [[NSMenu alloc] init];
   sub.autoenablesItems = NO;
-  for (Effect e : {Effect::Spotlight, Effect::Squarelight, Effect::Magnifier, Effect::Laser, Effect::Draw, Effect::None})
+  for (Effect e : {Effect::Spotlight, Effect::Magnifier, Effect::Laser, Effect::Draw, Effect::None})
     Add(sub, EffectName(e), [h, field, e] {
       *field = e;
       h->PrefsChanged();

@@ -236,7 +236,7 @@ struct Overlay::Impl {
   std::vector<std::unique_ptr<InkLayer>> inks;
   Layer lens, dot, toast;
   std::map<uint64_t, std::unique_ptr<Image>> tiles;
-  bool dimRect = false, dimArea = false;  // remembered shape while fading out
+  bool dimArea = false;  // remembered shape while fading out
   int dotKind = 0;       // 0 = laser dot, 1 = pen tip
   int dotSpriteKind = -1;
   Image laserSprite, penSprite;
@@ -309,8 +309,8 @@ struct Overlay::Impl {
         spritesDirty = true;
         lensDirty = true;
         for (auto& d : dims)
-          if (d) d->holeValid = false, d->tileKey = 0;
-        copy.dim.holeValid = false, copy.dim.tileKey = 0;
+          if (d) d->tileKey = 0;  // drawn anew; where the hole was is still known, so that it gets filled
+        copy.dim.tileKey = 0;
         copy.kind = -1, copy.dotScale = 0.f, copy.lensDirty = true;
       }
     }
@@ -486,15 +486,15 @@ struct Overlay::Impl {
     }
   }
 
-  // ------------------------------------------------------------ dim (spotlight / squarelight)
+  // ------------------------------------------------------------ dim (spotlight)
   uint32_t DimPx() const { return Premul(0x000000, DimAlpha(P)); }
 
-  Image& Tile(bool rect, const HoleShape& h, uint64_t& keyOut) {
+  Image& Tile(const HoleShape& h, uint64_t& keyOut) {
     if (tiles.size() > 64) tiles.clear();  // while an area is small, each size has its own
     // The cache is flushed whenever the look changes, so geometry is enough for the key.
-    keyOut = uint64_t(rect ? 1 : 0) | (uint64_t(h.halfW & 0xFFFF) << 1) |
-             (uint64_t(h.halfH & 0xFFFF) << 17) | (uint64_t(h.feather & 0xFFFF) << 33) |
-             (uint64_t(h.corner & 0xFFF) << 49);
+    keyOut = uint64_t(h.halfW & 0xFFFF) |
+             (uint64_t(h.halfH & 0xFFFF) << 16) | (uint64_t(h.feather & 0xFFFF) << 32) |
+             (uint64_t(h.corner & 0xFFFF) << 48);
     auto& slot = tiles[keyOut];
     if (!slot) {
       slot = std::make_unique<Image>();
@@ -536,9 +536,9 @@ struct Overlay::Impl {
     }
     if (!cursorHere && D.holeValid) return;
     uint64_t key = 0;
-    const HoleShape shape = drawn ? drawn->shape : HoleFor(P, dimRect, M.scale);
+    const HoleShape shape = drawn ? drawn->shape : HoleFor(P, M.scale);
     if (drawn) at = POINT{drawn->x, drawn->y};
-    Image& t = Tile(dimRect, drawn ? SmallHole(shape) : shape, key);
+    Image& t = Tile(drawn ? SmallHole(shape) : shape, key);
     if (!t.Valid()) return;
     const int cx = at.x - M.rc.left, cy = at.y - M.rc.top, tw = HoleTileW(shape), th = HoleTileH(shape);
     const RECT nb{cx - tw / 2, cy - th / 2, cx - tw / 2 + tw, cy - th / 2 + th};
@@ -603,34 +603,38 @@ struct Overlay::Impl {
     copy.lensDirty = true;
   }
 
+  static bool Fits(const Image& i, const LensCache& c) { return i.w == c.w && i.h == c.h; }
+  // The live picture is one pixel larger than the glass: its edge has no soft steps, and is covered by the ring.
+  static Outline Live(const Outline& o) { return {o.halfW + 1, o.halfH + 1, o.corner + 1}; }
+
   void UpdateLens(bool want) {
     const Mon& M = mons[curMon];
-    const int R = Clamp(int(P.lensRadius * M.scale + 0.5f), 40, 900);
+    const Outline glass = OutlineFor(P.lensForm, P.lensRatio, Clamp(int(P.lensRadius * M.scale + 0.5f), 40, 900), M.scale);
     const int ring = std::max(2, int(2.5f * M.scale + 0.5f));
     const int shadow = int(16 * M.scale + 0.5f);
-    PrepareLens(lensCache, R, ring, shadow, 0xFFFFFF);
+    PrepareLens(lensCache, glass, ring, shadow, 0xFFFFFF);
     if (live.Running()) {
       if (!want) return;  // fades out where it was
-      if (lensDirty || lens.img.w != lensCache.L) {
+      if (lensDirty || !Fits(lens.img, lensCache)) {
         RenderLensFrame(lens.img, lensCache);
-        lens.size = SIZE{lensCache.L, lensCache.L};
+        lens.size = SIZE{lensCache.w, lensCache.h};
         lens.needFull = true;
         lensDirty = false;
       }
-      const POINT np{cur.x - lensCache.L / 2, cur.y - lensCache.L / 2};
+      const POINT np{cur.x - lensCache.w / 2, cur.y - lensCache.h / 2};
       if (!SamePt(np, lens.pos)) lens.pos = np, lens.posDirty = true;
       return;
     }
     if (want && snapValid) {
-      if (lensDirty || !SamePt(cur, lastLensCur) || lens.img.w != lensCache.L) {
+      if (lensDirty || !SamePt(cur, lastLensCur) || !Fits(lens.img, lensCache)) {
         RenderLens(lens.img, lensCache, snap, snapRc.left, snapRc.top, cur.x, cur.y,
                    P.zoomTenths / 10.f);
-        lens.size = SIZE{lensCache.L, lensCache.L};
+        lens.size = SIZE{lensCache.w, lensCache.h};
         lens.needFull = true;
         lastLensCur = cur;
         lensDirty = false;
       }
-      const POINT np{cur.x - lensCache.L / 2, cur.y - lensCache.L / 2};
+      const POINT np{cur.x - lensCache.w / 2, cur.y - lensCache.h / 2};
       if (!SamePt(np, lens.pos)) {
         lens.pos = np;
         lens.posDirty = true;
@@ -655,9 +659,8 @@ struct Overlay::Impl {
     if (lens.alpha <= 0.f || !lens.visible) return live.Hide();
     live.LeaveOut(NotInLens());
     const bool first = !live.Visible();
-    // One pixel more than the disc: its edge has no soft steps, and is covered by the ring.
-    const POINT at{lens.pos.x + lensCache.L / 2, lens.pos.y + lensCache.L / 2};
-    if (!live.Show(at, lensCache.R + 1, P.zoomTenths / 10.f, AlphaByte(lens.alpha))) {
+    const POINT at{lens.pos.x + lensCache.w / 2, lens.pos.y + lensCache.h / 2};
+    if (!live.Show(at, Live(lensCache.glass), P.zoomTenths / 10.f, AlphaByte(lens.alpha))) {
       lensDirty = true;  // a still picture from the next frame on
       return;
     }
@@ -949,16 +952,16 @@ struct Overlay::Impl {
     }
     if (wantLens && copy.lens.target > 0.f) {
       LensCache& c = copy.cache;
-      PrepareLens(c, Clamp(int(P.lensRadius * sc + 0.5f), 20, 900), std::max(2, int(2.5f * sc + 0.5f)), int(16 * sc + 0.5f), 0xFFFFFF);
+      PrepareLens(c, OutlineFor(P.lensForm, P.lensRatio, Clamp(int(P.lensRadius * sc + 0.5f), 20, 900), sc), std::max(2, int(2.5f * sc + 0.5f)), int(16 * sc + 0.5f), 0xFFFFFF);
       if (live.Running()) {
-        if (copy.lensDirty || copy.lens.img.w != c.L) RenderLensFrame(copy.lens.img, c), copy.lens.needFull = true;
-      } else if (copy.lensDirty || copy.lens.img.w != c.L || !SamePt(copy.at, copy.lastLens)) {
+        if (copy.lensDirty || !Fits(copy.lens.img, c)) RenderLensFrame(copy.lens.img, c), copy.lens.needFull = true;
+      } else if (copy.lensDirty || !Fits(copy.lens.img, c) || !SamePt(copy.at, copy.lastLens)) {
         RenderLens(copy.lens.img, c, copy.snap, copy.to.left, copy.to.top, copy.at.x, copy.at.y, P.zoomTenths / 10.f);
         copy.lens.needFull = true;
       }
       copy.lensDirty = false;
       copy.lastLens = copy.at;
-      copy.lens.size = SIZE{c.L, c.L};
+      copy.lens.size = SIZE{c.w, c.h};
       if (LiveCopyDue()) put(copy.lens);  // the ring stays with what is in it
     }
   }
@@ -973,8 +976,8 @@ struct Overlay::Impl {
     const double begin = NowMs();
     copy.live.LeaveOut(NotInLens());
     const bool first = !copy.live.Visible();
-    const POINT at{copy.lens.pos.x + copy.cache.L / 2, copy.lens.pos.y + copy.cache.L / 2};
-    if (copy.live.Show(at, copy.cache.R + 1, P.zoomTenths / 10.f, AlphaByte(copy.lens.alpha)) && first) restackNeeded = true;
+    const POINT at{copy.lens.pos.x + copy.cache.w / 2, copy.lens.pos.y + copy.cache.h / 2};
+    if (copy.live.Show(at, Live(copy.cache.glass), P.zoomTenths / 10.f, AlphaByte(copy.lens.alpha)) && first) restackNeeded = true;
     if (const double took = NowMs() - begin; took > 3) copy.nextLive = NowMs() + 4 * took;
   }
 
@@ -1086,18 +1089,18 @@ struct Overlay::Impl {
     cur = POINT{steady.PixelX(), steady.PixelY()};
     curMon = MonitorIndexAt(cur);
     const auto pixel = [](AreaCorners::Point p) { return POINT{LONG(p.x), LONG(p.y)}; };
-    const bool drawsArea = effect == Effect::Squarelight && area.On();
+    const bool drawsArea = effect == Effect::Spotlight && area.On();
     if (drawsArea) {  // its screen is the one where it began
       area.Frame({double(cur.x), double(cur.y)});
       curMon = MonitorIndexAt(pixel(area.From()));
     }
     PlaceCopy();
 
-    const bool wantDim = effect == Effect::Spotlight || effect == Effect::Squarelight;
+    const bool wantDim = effect == Effect::Spotlight;
     const bool wantLens = effect == Effect::Magnifier;
     const bool wantDot = effect == Effect::Laser || effect == Effect::Draw;
     const bool penDown = effect == Effect::Draw;
-    if (wantDim) dimRect = effect == Effect::Squarelight, dimArea = drawsArea;
+    if (wantDim) dimArea = drawsArea;
     if (wantDot) dotKind = penDown ? 1 : 0;
 
     if (hasPendingToast) {
@@ -1111,7 +1114,7 @@ struct Overlay::Impl {
     if (wantLens && !live.Running() && (!snapValid || snapMon != mons[curMon].h || (copy.on && !copy.snapValid && !copy.snapFailed)))
       CaptureForLens(curMon);
 
-    // Spotlight / squarelight: only the monitor under the pointer is dimmed.
+    // Spotlight: only the monitor under the pointer is dimmed.
     const int dimOn = dimArea ? MonitorIndexAt(pixel(area.From())) : curMon;
     for (size_t i = 0; i < mons.size(); ++i) {
       const bool here = int(i) == dimOn;
@@ -1212,7 +1215,7 @@ struct Overlay::Impl {
       lens.img.Destroy();
       lensCache.frame.Destroy();
       lensCache.mask.clear();
-      lensCache.L = lensCache.R = 0;
+      lensCache.w = lensCache.h = 0;
       lensDirty = true;
     }
     bool inkVisible = false;
