@@ -164,6 +164,10 @@ Bild für die Lupe bleibt im Arbeitsspeicher. Alles Weitere steht in der [Datens
 Das ist die Werkseinstellung. Alles außer dem echten Laser änderst du unter
 **Einstellungen → Tasten**. Unter **Allgemein → Werkseinstellungen** kommst du wieder zurück.
 
+Deine Einstellungen nimmst du unter **Allgemein → Einstellungen als Datei** auf einen anderen Rechner mit, auch zwischen
+Windows, Mac und Linux: dort sichern, hier laden. Ob Freelight beim Anmelden startet, pausiert ist oder ein Alarm gestellt
+ist, bleibt auf jedem Rechner, wie es ist.
+
 ## Wenn etwas nicht klappt
 
 - **Eine Taste reagiert nicht:** *Einstellungen → Tasten* zeigt jede Taste, die ankommt, und was sie tut. Fehlt

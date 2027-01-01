@@ -208,7 +208,7 @@ struct Ui {
 Ui* g_ui = nullptr;
 
 constexpr float kWidth = 760.f;  // DIP
-constexpr float kHeight = 660.f;
+constexpr float kHeight = 716.f;
 constexpr float kMargin = 24.f;
 constexpr float kInner = kWidth - 2 * kMargin;
 constexpr float kTop = 128.f;    // title, status and tabs: always visible
@@ -610,6 +610,8 @@ void Build() {
       w.set = [h](int v) { h->SetAutostartPref(v != 0); };
       add(w);
     }
+    buttons(FileName(), FileSub(), {FileSave(), FileLoad()},
+            [h](int i) { i == 0 ? h->SaveSettingsFile(g_ui->hwnd) : h->LoadSettingsFile(g_ui->hwnd); });
     buttons(Tr(L"Factory settings", L"Werkseinstellungen"),
             Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"),
             {Tr(L"Reset…", L"Zurücksetzen …")}, [h](int) { h->ResetSettings(g_ui->hwnd); });

@@ -9,12 +9,15 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QPointer>
+#include <QtCore/QTemporaryDir>
 #include <QtGui/QAccessible>
 #include <QtGui/QClipboard>
 #include <QtGui/QPainter>
 #include <QtGui/QWindow>
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QFileDialog>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QScrollArea>
@@ -91,6 +94,11 @@ struct FakeHost : QtUiHost {
     ++resets;
     s = Settings();
   }
+  void ReplaceSettings(const Settings& n) override {
+    ++replaced;
+    s = n;
+  }
+  int replaced = 0;
   bool Autostart() override { return start; }
   void SetAutostartPref(bool on) override { start = on; }
   bool HasTray() override { return tray; }
@@ -216,7 +224,7 @@ static void AllControls() {
     for (QWidget* w : Page()->findChildren<QWidget*>())
       if (Control(w)) ids << w->objectName();
     for (const QString& id : ids) {
-      if (id == "key" || id == "model" || id.startsWith("fx.") || id == "reset") continue;  // where we are, not a setting
+      if (id == "key" || id == "model" || id.startsWith("fx.") || id == "reset" || id == "savefile" || id == "loadfile") continue;  // where we are, not a setting
       std::vector<int> values = {0};
       QWidget* v = Get(id);
       CHECK(v && !v->accessibleName().isEmpty());
@@ -463,6 +471,58 @@ static void Buttons() {
   CloseSettingsWindow();
   Spin();
   CHECK(!win && host.resets == 1);
+  Open();
+}
+
+static QFileDialog* Chooser() { return win->findChild<QFileDialog*>(); }
+static void Choose(const QString& file) {
+  QFileDialog* d = Chooser();
+  CHECK(d);
+  if (!d) return;
+  auto* name = d->findChild<QLineEdit*>("fileNameEdit");  // selectFile would leave it alone while it has the keyboard
+  CHECK(name);
+  if (!name) return;
+  name->setText(file);
+  QMetaObject::invokeMethod(d, "accept");
+  Spin();
+}
+
+// To another computer and back.
+static void SettingsFile() {
+  QTemporaryDir dir;
+  host = FakeHost();
+  Pane(PANE_GENERAL);
+  const QString file = dir.filePath(Qs(L"Für Köln.ini"));
+  host.s.spotRadius = 333;
+  Use(Get("savefile"));
+  CHECK(Chooser() && Chooser()->acceptMode() == QFileDialog::AcceptSave && Chooser()->selectedFiles().value(0).endsWith("/Freelight-Einstellungen.ini"));
+  Choose(file);
+  CHECK(QFile::exists(file) && !Chooser() && win->findChildren<QMessageBox*>().isEmpty());
+  host.s = Settings();
+  host.s.paused = true;
+  host.s.pane = PANE_GENERAL;
+  Use(Get("loadfile"));
+  Chooser()->close();  // cancelled
+  Spin();
+  CHECK(host.replaced == 0 && !Chooser());
+  Use(Get("loadfile"));
+  Choose(file);
+  CHECK(host.replaced == 1 && host.s.spotRadius == 333 && host.s.paused && host.s.pane == PANE_GENERAL && Answer("OK"));
+  Use(Answer("OK"));
+  CHECK(!Answer("OK"));
+  QFile other(dir.filePath("other.ini"));
+  CHECK(other.open(QIODevice::WriteOnly) && other.write("[Something]\nElse=1\n") > 0);
+  other.close();
+  Use(Get("loadfile"));
+  Choose(other.fileName());
+  CHECK(host.replaced == 1 && Answer("OK"));
+  Use(Answer("OK"));
+  // The window may go while the dialog is open.
+  Use(Get("loadfile"));
+  CloseSettingsWindow();
+  Spin();
+  CHECK(!win);
+  host = FakeHost();
   Open();
 }
 
@@ -1549,6 +1609,7 @@ int main(int argc, char** argv) {
     AllControls();
     AllOptions();
     Buttons();
+    SettingsFile();
     Rows();
     Notes();
     Dragging();

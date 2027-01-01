@@ -68,6 +68,11 @@ struct FakeHost : MacUiHost {
     ++resets;
     s = Settings();
   }
+  void ReplaceSettings(const Settings& n) override {
+    ++replaced;
+    s = n;
+  }
+  int replaced = 0;
   bool Autostart() override { return start; }
   void SetAutostartPref(bool on) override { start = on; }
   std::wstring AutostartNote() override { return note; }
@@ -174,7 +179,7 @@ static void AllControls() {
       if (v.identifier.length && [v isKindOfClass:NSControl.class]) ids.push_back(v.identifier.UTF8String);
     });
     for (const std::string& id : ids) {
-      if (id == "key" || id == "model" || id.rfind("fx.", 0) == 0 || id.rfind("permission", 0) == 0) continue;  // where we are, not a setting
+      if (id == "key" || id == "model" || id.rfind("fx.", 0) == 0 || id.rfind("permission", 0) == 0 || id == "savefile" || id == "loadfile") continue;  // where we are, not a setting
       std::vector<int> values = {0};
       NSView* v = Get(id.c_str());
       CHECK(v && v.accessibilityLabel.length);
@@ -305,6 +310,30 @@ static void Buttons() {
   CHECK(host.resets == 1);
 }
 
+// To another computer and back. The panels are not opened: they would be on the screen.
+static void SettingsFile() {
+  host = FakeHost();
+  Pane(PANE_GENERAL);
+  CHECK(Get("savefile") && Get("loadfile"));
+  CHECK([SettingsFilePanel(true).nameFieldStringValue hasPrefix:@"Freelight-Einstellungen"]);
+  CHECK([SettingsFilePanel(false) isKindOfClass:NSOpenPanel.class]);
+  NSURL* dir = [NSURL fileURLWithPath:NSTemporaryDirectory()];
+  NSURL* file = [dir URLByAppendingPathComponent:@"Für Köln.ini"];
+  host.s.spotRadius = 333;
+  CHECK(!SettingsFileChosen(true, file));
+  host.s = Settings();
+  host.s.paused = true;
+  host.s.pane = PANE_GENERAL;
+  NSAlert* a = SettingsFileChosen(false, file);
+  CHECK(a && [a.messageText isEqual:@"Einstellungen geladen"]);
+  CHECK(host.replaced == 1 && host.s.spotRadius == 333 && host.s.paused && host.s.pane == PANE_GENERAL);
+  [@"[Something]\nElse=1\n" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  a = SettingsFileChosen(false, file);
+  CHECK(a.alertStyle == NSAlertStyleWarning && host.replaced == 1 && host.s.spotRadius == 333);
+  CHECK(SettingsFileChosen(true, [NSURL fileURLWithPath:@"/nonexistent/x.ini"]));
+  [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+}
+
 static void Rows() {
   host = FakeHost();
   host.there[1] = false;  // only the Spotlight 2
@@ -347,7 +376,8 @@ static void Rows() {
   RefreshSettingsWindow();
   CHECK(Get("model") == list);
   [list menuDidClose:list.menu];
-  Spin();
+  // The page is made anew a little later, by way of the main queue: one short turn is not always enough on a busy Mac.
+  for (const double until = NowMs() + 2000; Get("model") && NowMs() < until;) Spin();
   CHECK(!Get("model") && host.s.model == SPOTLIGHT_2);
   host.there[0] = false;
   RefreshSettingsWindow();
@@ -1406,6 +1436,7 @@ int main(int argc, char** argv) {
     win = MakeSettingsWindow(&host);
     AllControls();
     Buttons();
+    SettingsFile();
     Rows();
     Dragging();
     OpenMenu();

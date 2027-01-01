@@ -1090,6 +1090,18 @@ void TalkPage(Page& p) {
   p.End();
 }
 
+void ChooseFile(bool save) {
+  NSSavePanel* panel = SettingsFilePanel(save);
+  [panel beginSheetModalForWindow:g_ui->window completionHandler:^(NSModalResponse answer) {
+    if (answer != NSModalResponseOK) return;
+    NSURL* to = panel.URL;
+    dispatch_async(dispatch_get_main_queue(), ^{  // only when that sheet has gone is there room for another
+      NSAlert* say = SettingsFileChosen(save, to);
+      if (say && g_ui) [say beginSheetModalForWindow:g_ui->window completionHandler:nil];
+    });
+  }];
+}
+
 void GeneralPage(Page& p, bool single) {
   MacUiHost* h = g_ui->host;
   Settings& s = h->Prefs();
@@ -1127,6 +1139,22 @@ void GeneralPage(Page& p, bool single) {
              h->SetAutostartPref(on);
              Refresh();
            });
+  NSButton* save = p.Button(FileSave(), [] { ChooseFile(true); });
+  NSButton* load = p.Button(FileLoad(), [] { ChooseFile(false); });
+  NSView* both = nil;
+  if (!p.dry) {
+    const NSSize a = save.frame.size, b = load.frame.size;
+    both = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, a.width + 8 + b.width, std::max(a.height, b.height))];
+    [save setFrameOrigin:NSMakePoint(0, 0)];
+    [load setFrameOrigin:NSMakePoint(a.width + 8, 0)];
+    [both addSubview:save];
+    [both addSubview:load];
+  }
+  p.Row(FileName(), FileSub(), both, L"");
+  if (!p.dry) {
+    Page::Name(save, FileSaveTitle(), L"", L"savefile");
+    Page::Name(load, FileLoadTitle(), FileSub(), L"loadfile");
+  }
   p.Row(Tr(L"Factory settings", L"Werkseinstellungen"),
         Tr(L"Puts buttons, effects and everything else back", L"Setzt Tasten, Effekte und alles andere zurück"),
         p.Button(Tr(L"Reset…", L"Zurücksetzen …"), [] {
@@ -1549,6 +1577,33 @@ void SettingsResetAnswer(NSModalResponse answer) {
   if (!g_ui || answer != NSAlertFirstButtonReturn) return;
   g_ui->host->ResetSettings();
   if (g_ui) Refresh();
+}
+
+NSSavePanel* SettingsFilePanel(bool save) {
+  NSSavePanel* p = save ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
+  p.message = Ns(save ? FileSaveTitle() : FileLoadTitle());
+  p.preventsApplicationTerminationWhenModal = NO;
+  if (save) p.nameFieldStringValue = Ns(FileProposal());
+  return p;
+}
+
+NSAlert* SettingsFileChosen(bool save, NSURL* to) {
+  if (!g_ui || !to.fileURL) return nil;
+  const std::wstring file = Widen(to.fileSystemRepresentation);
+  Settings s = g_ui->host->Prefs();
+  const bool ok = save ? s.Export(file) : s.Import(file);
+  if (ok && save) return nil;
+  if (ok) {
+    g_ui->host->ReplaceSettings(s);
+    if (g_ui) Refresh();
+  }
+  const FileMessage m = save ? FileNotSaved() : ok ? FileLoaded() : FileNotLoaded();
+  NSAlert* a = [[NSAlert alloc] init];
+  a.alertStyle = m.good ? NSAlertStyleInformational : NSAlertStyleWarning;
+  a.messageText = Ns(m.title);
+  a.informativeText = Ns(m.text);
+  a.window.preventsApplicationTerminationWhenModal = NO;
+  return a;
 }
 
 NSRunningApplication* SettingsCameFrom() { return g_ui ? g_ui->before : nil; }

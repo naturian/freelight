@@ -52,6 +52,7 @@ struct Host : QtUiHost {
   double BreathMs() override { return -1; }
   void ToggleBreath() override { log += " breath"; }
   void ResetSettings() override {}
+  void ReplaceSettings(const Settings&) override {}
   bool Autostart() override { return login; }
   void SetAutostartPref(bool on) override { login = on; }
   std::vector<Note> Notes() override { return notes; }

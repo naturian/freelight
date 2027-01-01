@@ -260,7 +260,9 @@ int main(int argc, char** argv) {
       return count * 1000 + level;
     };
     Pump(500);
-    const int in = hum(0, 1100), more = hum(1, 900), out = hum(2, 1100), over = hum(3, 600);
+    const int in = hum(0, 1100), more = hum(1, 900), out = hum(2, 1100);
+    hum(3, 100);  // one may be on its way at the very moment it is stopped
+    const int over = hum(3, 600);
     printf("in %d, more %d, out %d, over %d\n", in, more, out, over);
     CHECK(in / 1000 >= 4 && in / 1000 <= 6 && in % 1000 == 75);
     CHECK(more / 1000 >= 2 && more / 1000 <= 3 && more % 1000 == 75);
