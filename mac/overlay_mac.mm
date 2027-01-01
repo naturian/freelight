@@ -132,6 +132,9 @@ struct MacOverlay::Impl {
 
   Fades fades;
   Hand hand;
+  AreaCorners area;
+  NSRect keep = NSZeroRect;  // see KeepIn
+  bool drawn = false;  // the dimming shows such an area, also while it fades out
   LensLayer lens;  // these are in the window of the screen with the pointer
   DotLayer dot;
   ToastLayer toast;
@@ -290,11 +293,17 @@ struct MacOverlay::Impl {
     ++frames;
 
     std::vector<Hand::Point> before = trail.Take();
-    const NSPoint m = NSEvent.mouseLocation;
+    NSPoint m = NSEvent.mouseLocation;
+    if (keep.size.width > 0) m = NSMakePoint(Clamp(m.x, NSMinX(keep), NSMaxX(keep) - 1), Clamp(m.y, NSMinY(keep) + 1, NSMaxY(keep)));
     const int below = ScreenAt(boxes, m.x, m.y);
     const std::vector<Hand::Point> way =
         hand.Frame(now, effect, look.steady, below >= 0 ? boxes[size_t(below)].h : 1080, std::move(before), {m.x, m.y});
-    const int at = ScreenAt(boxes, hand.At().x, hand.At().y);
+    int at = ScreenAt(boxes, hand.At().x, hand.At().y);
+    const bool draws = effect == Effect::Squarelight && area.On();
+    if (draws) {  // its screen is the one where it began
+      area.Frame({hand.At().x, hand.At().y});
+      at = ScreenAt(boxes, area.From().x, area.From().y);
+    }
     Hand::Point p;  // from the lower left of that screen, in points
     if (at >= 0) {
       const ScreenBox& b = boxes[size_t(at)];
@@ -311,7 +320,7 @@ struct MacOverlay::Impl {
     want.dim = Dims(effect);
     want.lens = effect == Effect::Magnifier && wish.Has(at);
     want.dot = effect == Effect::Laser || effect == Effect::Draw;
-    if (want.dim) rect = effect == Effect::Squarelight;
+    if (want.dim) rect = effect == Effect::Squarelight, drawn = draws;
     if (want.dot) pen = effect == Effect::Draw;
 
     Pointer(at);
@@ -343,8 +352,7 @@ struct MacOverlay::Impl {
       Screen& s = *screens[i];
       const float dim = fades.Dim(i);
       if (int(i) == at && dim > 0.f) {  // a screen that the pointer has left fades out as it was
-        s.dim.SetShape(rect);
-        s.dim.MoveTo(p.x, p.y);
+        Shape(s.dim, boxes[i], p);
       }
       s.dim.SetOpacity(Smooth01(dim));
       s.ink.Show();
@@ -458,7 +466,7 @@ struct MacOverlay::Impl {
     const ScreenBox& b = boxes[size_t(from)];
     copy.dim.Set(b, look);
     if (at == from) {
-      if (fades.Dim(size_t(from)) > 0.f) copy.dim.SetShape(rect), copy.dim.MoveTo(p.x, p.y);
+      if (fades.Dim(size_t(from)) > 0.f) Shape(copy.dim, b, p);
       if (fades.LensOn() == from && effect == Effect::Magnifier) copy.lens.Set(b, look), copy.lens.SetPicture(picture), copy.lens.MoveTo(p.x, p.y);
       if (fades.DotOn() == from && (effect == Effect::Laser || effect == Effect::Draw)) copy.dot.Set(pen, b, look), copy.dot.MoveTo(p.x, p.y);
     }
@@ -467,6 +475,12 @@ struct MacOverlay::Impl {
     copy.dot.SetOpacity(fades.DotOn() == from ? Smooth01(fades.Dot()) : 0.f);
     copy.ink.Same(screens[size_t(from)]->ink);
     copy.ink.SetOpacity(Smooth01(fades.Ink()));
+  }
+
+  void Shape(DimLayers& d, const ScreenBox& b, Hand::Point p) {
+    if (drawn) return d.SetArea(area.From().x - b.x, area.From().y - b.y, area.To().x - b.x, area.To().y - b.y);
+    d.SetShape(rect);
+    d.MoveTo(p.x, p.y);
   }
 
   int Here() const {
@@ -637,7 +651,9 @@ void MacOverlay::SetLook(const Settings& s) {
   for (size_t i = 0; i < impl_->screens.size(); ++i) {
     Screen& sc = *impl_->screens[i];
     sc.dim.Set(sc.box, p);
-    if (impl_->fades.Dim(i) > 0.f) sc.dim.SetShape(impl_->rect);
+    if (impl_->fades.Dim(i) <= 0.f) continue;
+    if (impl_->drawn) impl_->Shape(sc.dim, sc.box, {});
+    else sc.dim.SetShape(impl_->rect);
   }
 }
 
@@ -649,6 +665,17 @@ void MacOverlay::HideCursor(bool hide) {
   if (!impl_) return;
   impl_->hide = hide;
   impl_->Pointer(impl_->Here());
+}
+
+void MacOverlay::KeepIn(double x, double y, double w, double h) {
+  if (!impl_ || impl_->boxes.empty()) return;
+  impl_->keep = w > 0 ? NSMakeRect(x, impl_->boxes[0].h - y - h, w, h) : NSZeroRect;  // counted from the bottom of the main screen
+}
+
+void MacOverlay::SetArea(Area a) {
+  if (!impl_) return;
+  impl_->area.Set(a);
+  if (impl_->effect == Effect::Squarelight) impl_->Wake();
 }
 
 void MacOverlay::SetEffect(Effect e) {

@@ -351,7 +351,18 @@ void TestEveryEffect() {
     // Soon again it stays where it is. But if that is in the presenter view, it goes to the same place of the show.
     light.desk.x = 100, light.desk.y = 100, light.desk.onSlide = true;
     for (int i = 0; i < 10; ++i) light.Motion(1, 1), light.Step();
-    CHECK(light.Is(" slide" + on));
+    CHECK(light.Is(" slide" + on) && light.desk.keptOn == 1);
+    light.Wait(300);
+    CHECK(light.Is(off));
+    CHECK(light.desk.keptOn == -1);
+    light.desk.x = 100;  // beside the slide
+    for (int i = 0; i < 10; ++i) light.Motion(1, 1), light.Step();
+    CHECK(light.Is(centre + on) && light.desk.keptOn == 1);
+    light.Wait(300);
+    CHECK(light.Is(off));
+    light.engine.Prefs().boxIn = false, light.desk.x = 100;
+    for (int i = 0; i < 10; ++i) light.Motion(1, 1), light.Step();
+    CHECK(light.Is(centre + on) && light.desk.keptOn == -1);
     light.Wait(300);
     CHECK(light.Is(off));
 

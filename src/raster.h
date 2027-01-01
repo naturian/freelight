@@ -25,6 +25,8 @@ struct Image {
   void FillRect(int x0, int y0, int x1, int y1, uint32_t v);
   // Copy src to (dx, dy), clipped.
   void Blit(const Image& src, int dx, int dy);
+  // The same, but made w x h large by repeating the pixels in its middle, see SmallAt.
+  void BlitLarge(const Image& src, int dx, int dy, int w, int h);
 };
 
 inline uint32_t Premul(uint32_t rgb, int a) {

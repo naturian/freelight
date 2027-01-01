@@ -32,6 +32,7 @@ class GnomeDesktop : public QObject, public Desktop {
 
   void SetLook(const Settings& s) override;
   void SetEffect(Effect e) override;
+  void SetArea(Area a) override;
   void HideCursor(bool hide) override;
   void RefreshLens() override {}  // it is live
   void ClearInk() override;
@@ -40,6 +41,7 @@ class GnomeDesktop : public QObject, public Desktop {
   void ShowClock(const ClockView& v, int screen) override;
   void HideClock() override;
   void PointerTo(int screen) override;
+  void KeepOn(int screen) override;
   bool IntoShow() override;
   void TakeEsc(bool take, std::function<void()> done) override;
 
@@ -111,6 +113,8 @@ class GnomeDesktop : public QObject, public Desktop {
   // What we were told last.
   OverlayParams look_;
   Effect effect_ = Effect::None;
+  Area area_ = Area::None;
+  int keep_ = -1;
   bool hide_ = false, esc_ = false;
   bool ink_ = false;
   int wiping_ = 0;  // ClearInk is on its way: what is told about the ink until then is old

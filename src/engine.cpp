@@ -8,6 +8,8 @@ namespace {
 // How far the remote has to move for one step while back or next is held. Measured: moving the
 // arm up or down once reports 400 to 800 with a Spotlight 2 and about 1200 with a Spotlight 1.
 constexpr int kScrollStep = 160, kVolumeStep = 60, kPanStart = 12;
+// Less than this and no area was meant: only a press.
+constexpr int kAreaStart = 40;
 
 // Does it need us to type, click or move the pointer?
 bool Sends(KeyAction a, Gesture g) {
@@ -49,6 +51,7 @@ void Engine::Start() {
 
 void Engine::Shutdown() {
   for (Remote& r : r_) EndMove(r);
+  if (std::exchange(boxed_, false)) os_.KeepInShow(false);
 }
 
 void Engine::AllReleased() {
@@ -107,7 +110,7 @@ RemoteLink::Config Engine::PresenterConfig(Model m) const {
       if (IsMove(ActionOf(m, one))) c.moveKeys.insert(cid);
     };
     c.divertAction = ours(G_ACTION2, G_ACTION2);
-    c.divertTap = ours(G_TAP, G_TAP2, s_.freeze);  // a tap ends a frozen effect
+    c.divertTap = ours(G_TAP, G_TAP2, s_.freeze || DrawsArea(m));  // a tap ends a frozen effect
     key(hidpp::CID_BACK, G_BACK, G_BACK2);
     key(hidpp::CID_BACK_HOLD, G_BACK_HOLD, G_BACK_HOLD);
     key(hidpp::CID_NEXT, G_NEXT, G_NEXT2);
@@ -137,7 +140,7 @@ void Engine::ApplySettings() {
     latched_ = Effect::None;
     for (Remote& r : r_) EndMove(r);
   }
-  if (s_.paused || !s_.freeze) frozen_ = Effect::None;
+  if (s_.paused || !Keeps(frozen_)) frozen_ = Effect::None;
   if (s_.alarmAt != alarmSet_) {
     alarmSet_ = s_.alarmAt;
     lastClock_ = os_.LocalMinutes();
@@ -277,7 +280,9 @@ void Engine::UpdateEffect() {
   if (AnyHeld() && !s_.paused) os_.HoldPointerSpeed(s_.pointerSpeed);
   else os_.ReleasePointerSpeed();
   const Effect e = Desired();
-  if (e == shown_) return;
+  if (e != Effect::Squarelight) area_ = Area::None;
+  else if (const Area a = AreaNow(e); a != area_ || e != shown_) os_.SetArea(area_ = a);
+  if (e == shown_) return KeepInShow();
   const bool previewing = previewEffect_ != Effect::None && e == previewEffect_ && !AnyHeld();
   const bool fromRemote = !previewing && (latched_ == Effect::None || AnyHeld());
   if (shown_ == Effect::None && e != Effect::None && fromRemote) {
@@ -296,11 +301,19 @@ void Engine::UpdateEffect() {
   } else {
     os_.HideCursor(false);
   }
+  KeepInShow();
+}
+
+// Only while the remote moves it: the mouse may go where it likes.
+void Engine::KeepInShow() {
+  const bool keep = s_.boxIn && !s_.paused && shown_ != Effect::None && AnyHeld();
+  if (keep || boxed_) os_.KeepInShow(keep);
+  boxed_ = keep;
 }
 
 // Ends an effect that stayed after letting go. False if there was none.
 bool Engine::Unfreeze() {
-  if (!s_.freeze) return false;
+  if (!s_.freeze && !s_.squareDraw) return false;
   const bool was = frozen_ != Effect::None;
   frozen_ = Effect::None;
   // A hold that is only seen as motion counts for another moment after it has ended. (If it
@@ -312,9 +325,28 @@ bool Engine::Unfreeze() {
 }
 
 // The highlight button was let go: this effect stays, if that is wanted.
-void Engine::Freeze(Remote&, Effect e) {
-  if (!s_.freeze || s_.paused || e == Effect::None) return;
-  frozen_ = e == Effect::Draw ? Effect::None : e;
+void Engine::Freeze(Remote& r, Effect e) {
+  if (s_.paused || e == Effect::None) return;
+  bool keep = Keeps(e) && e != Effect::Draw;
+  if (e == Effect::Squarelight && s_.squareDraw) {
+    areaDone_ = true;
+    keep = areaPath_ >= kAreaStart || !os_.SeesMotion(r.model);
+  }
+  frozen_ = keep ? e : Effect::None;
+}
+
+bool Engine::DrawsArea(Model m) const {
+  const KeyPrefs& k = s_.keys[m];
+  bool any = k.light == Effect::Squarelight || (m == SPOTLIGHT_2 && k.second == Effect::Squarelight);
+  for (KeyAction a : k.act) any |= a == KeyAction::HoldSquarelight;
+  return any && s_.squareDraw;
+}
+
+// Switched on in Settings there is no button to draw with: then it follows the pointer as usual.
+Area Engine::AreaNow(Effect e) const {
+  if (e != Effect::Squarelight || !s_.squareDraw) return Area::None;
+  if (AnyHeld()) return areaDone_ ? Area::Stay : Area::Drag;
+  return previewEffect_ == Effect::None && frozen_ == e ? Area::Stay : Area::None;
 }
 
 // A hold seen only as motion is over once the motion has stopped for a moment.
@@ -346,6 +378,8 @@ void Engine::Latch(Effect e) {
 void Engine::OnHold(Remote& r) {
   r.heldSince = NowMs();
   r.heldMotion = r.heldPath = 0;
+  areaDone_ = false;
+  areaPath_ = 0;
   StopBreath();
   if (r.batteryBuzz) {
     r.batteryBuzz = false;
@@ -404,6 +438,8 @@ void Engine::OnButtons(Remote& r, LPARAM mask) {
     if (!(old & highlight) && !r.MotionLight()) OnHold(r);
     r.holdHardUntil = 0;
     r.holdTold = -1;
+    areaDone_ = false;
+    areaPath_ = 0;
     latched_ = Effect::None;
     Haptic(r, kWaveSharp);
   } else if ((down & BTN_SOFT) && !(old & highlight)) {
@@ -436,7 +472,7 @@ void Engine::OnPresses(Remote& r, LPARAM mask, LPARAM old) {
     r.presses.Drop();
     r.swallowTaps = NowMs() + PressLogic::Window(PressLogic::Highlight);
   }
-  if ((down & BTN_TAP) && s_.freeze && r.p.LightFromMotion()) r.motionUntil = 0, r.motionBurst = 0;  // it was no hold
+  if ((down & BTN_TAP) && (s_.freeze || DrawsArea(r.model)) && r.p.LightFromMotion()) r.motionUntil = 0, r.motionBurst = 0;  // it was no hold
   const bool taps = NowMs() >= r.swallowTaps;
   if (taps && (down & BTN_TAP)) press(PressLogic::Highlight, G_TAP, G_TAP2, KeyAction::Default);
   if (down & BTN_BACK) press(PressLogic::Back, G_BACK, G_BACK2, KeyAction::PreviousSlide);
@@ -871,7 +907,9 @@ void Engine::OnPointer(Source from, const PointerReport& m) {
   const bool motionMode = r->p.LightFromMotion();
   if (moved || (motionMode && m.noButtonFlags)) {
     r->heldPath += std::abs(m.dx) + std::abs(m.dy);
+    areaPath_ += std::abs(m.dx) + std::abs(m.dy);
     if (from != Source::SharedReceiver || (motionMode && !r->p.ReceiverShared())) OnRemoteMotion(*r);
+    if (boxed_) KeepInShow();
   }
 }
 

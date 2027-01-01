@@ -6,6 +6,8 @@
 #pragma once
 #include "common.h"
 
+#include <utility>
+
 #include "nav.h"
 #include "platform.h"
 #include "remote_link.h"
@@ -155,6 +157,7 @@ class Engine {
   Effect Showable(Effect e) const { return e == Effect::None || os_.CanShow(e) ? e : Effect::None; }
   Effect Desired() const;
   void UpdateEffect();
+  void KeepInShow();
   void OnButtons(Remote& r, LPARAM mask);
   void OnHold(Remote& r);
   void OnHoldEnd(Remote& r);
@@ -171,6 +174,9 @@ class Engine {
   bool Unfreeze();
   void Freeze(Remote& r, Effect e);
   void MotionEnded();
+  bool Keeps(Effect e) const { return s_.freeze || (e == Effect::Squarelight && s_.squareDraw); }  // after letting go
+  bool DrawsArea(Model m) const;  // a button of this remote does
+  Area AreaNow(Effect e) const;
   // What holding lightly / pressing hard shows.
   Effect LightEffect(const Remote& r) const { return Showable(r.holdFx != Effect::None ? r.holdFx : s_.keys[r.model].light); }
   Effect HardEffect(const Remote& r) const { return Showable(s_.keys[r.model].second); }
@@ -209,6 +215,10 @@ class Engine {
   std::wstring flashText_;     // ... showing this, if it would not show the time left
   int alarmSet_ = -1, lastClock_ = 0;  // the alarm as last seen, and the minute of the last look
   Effect frozen_ = Effect::None;       // stays on the screen after letting go
+  Area area_ = Area::None;     // as last told
+  bool boxed_ = false;         // the pointer is kept on the show
+  bool areaDone_ = false;      // the area of this hold is drawn, though the button may still be held lightly
+  int areaPath_ = 0;           // how far the pointer was moved for it
   double buzzUntil_ = -1;     // vibration stays on in the remote for the pulses
   int feltStrength_ = -1, feltStep_ = -1;  // vibration strengths the remotes last demonstrated
   double screenChanged_ = -1e9;  // when a key or click last changed what is on the screen

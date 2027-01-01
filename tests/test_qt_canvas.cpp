@@ -106,6 +106,56 @@ void TestDim() {
   }
 }
 
+void TestArea() {
+  printf("an area that is drawn\n");
+  Screen s({Place(0, 640, 400, 1.5), Place(640, 512, 320, 1)});
+  OverlayParams look;
+  look.steady = 0;
+  const uint32_t dim = uint32_t(DimAlpha(look)) << 24;
+  s.c.SetLook(look);
+  const auto is = [&](int x0, int y0, int x1, int y1) {  // as if its whole picture had been drawn
+    const AreaHole a = HoleForArea(look, x0, y0, x1, y1, 1.5f);
+    const int w = HoleTileW(a.shape), h = HoleTileH(a.shape);
+    std::vector<uint32_t> px(size_t(w) * size_t(h));
+    DrawHoleTile(px.data(), a.shape, dim);
+    for (int y = 0; y < s.shown[0].height(); ++y)
+      for (int x = 0; x < s.shown[0].width(); ++x) {
+        const int tx = x - (a.x - w / 2), ty = y - (a.y - h / 2);
+        if (s.At(x, y) != (tx >= 0 && ty >= 0 && tx < w && ty < h ? px[size_t(ty) * size_t(w) + size_t(tx)] : dim)) return false;
+      }
+    return true;
+  };
+  s.x = 100, s.y = 80;
+  s.c.SetArea(Area::Drag), s.c.SetEffect(Effect::Squarelight);
+  s.Frame(12);
+  CHECK(is(150, 120, 150, 120) && s.Alpha(155, 125) < 183 && s.Alpha(140, 110) == 183);
+  for (const auto& [x, y] : {std::pair{130, 95}, {400, 300}, {20, 200}, {500, 90}}) {
+    s.x = x, s.y = y;
+    s.Frame();
+    CHECK(is(150, 120, x * 3 / 2, int(std::floor(y * 1.5 + 0.5))) && s.Same());
+  }
+  s.Save("area");
+  s.x = 900;  // onto the other screen: it ends at the edge, and that one stays as it is
+  s.Frame(3);
+  CHECK(is(150, 120, 960, 135) && !s.c.Shown(1));
+  Canvas::Point p{900, 500};
+  CHECK(s.c.KeepOn(0, &p) && p.x == 639 && p.y == 399 && !s.c.KeepOn(0, &p));
+  CHECK(s.c.KeepOn(1, &p) && p.x == 640 && p.y == 319 && !s.c.KeepOn(-1, &p) && !s.c.KeepOn(2, &p));
+  s.x = 400, s.y = 300, s.Frame();
+  s.c.SetArea(Area::Stay);
+  s.x = 30, s.y = 30;
+  s.Frame(3);
+  CHECK(is(150, 120, 600, 450));
+  s.c.SetEffect(Effect::None);
+  s.Frame();
+  CHECK(s.Same() && s.Alpha(300, 300) == 0);  // it fades out where it was
+  s.Frame(20);
+  CHECK(!s.more && s.Empty());
+  s.c.SetArea(Area::None), s.c.SetEffect(Effect::Squarelight);
+  s.x = 320, s.y = 200, s.Frame(12);
+  CHECK(s.Alpha(480, 300) == 0 && s.Alpha(480 + 425, 300) == 183);
+}
+
 void TestDots() {
   printf("laser dot and pen\n");
   for (const WindowsDot& w : kDots) {
@@ -462,7 +512,8 @@ void TestAnything() {
   QImage slide(300, 200, QImage::Format_RGB32);
   int wrong = 0, place, number = 0;
   for (int i = 0; i < 1500; ++i) {
-    switch (any(12)) {
+    switch (any(13)) {
+      case 12: s.c.SetArea(Area(any(3))); break;
       case 0: s.c.SetEffect(Effect(any(int(Effect::Count)))); break;
       case 1: s.c.ClearInk(); break;
       case 2: s.c.Toast(any(3) ? L"Spotlight" : L"", s.now, {s.x, s.y}); break;
@@ -499,10 +550,12 @@ void TestAnything() {
 
 void TestSpeed() {
   printf("how long a frame takes\n");
-  for (const Effect e : {Effect::Spotlight, Effect::Magnifier}) {
+  for (const Effect e : {Effect::Spotlight, Effect::Magnifier, Effect::Squarelight}) {
     Screen s({Place(0, 1920, 1080, 2)});
+    if (e == Effect::Squarelight) s.c.SetArea(Area::Drag);  // grows to half of the screen
     s.c.SetEffect(e);
     s.Frame();
+    if (e == Effect::Squarelight) s.x = 1500, s.y = 900;
     int place, number;
     if (s.c.WantsPicture(&place, &number)) s.c.PictureCame(number, QImage(3840, 2160, QImage::Format_RGB32));
     s.Frame(12);
@@ -518,6 +571,7 @@ int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
   if (argc > 1) g_dir = argv[1];
   TestDim();
+  TestArea();
   TestDots();
   TestLens();
   TestInk();

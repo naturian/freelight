@@ -223,6 +223,7 @@ void Settings::Load() {
   dimPercent = GetInt(L"Look", L"Dim", d.dimPercent, p);
   softness = GetInt(L"Look", L"SoftEdge", d.softness, p);
   squareWidth = GetInt(L"Look", L"SquareWidth", d.squareWidth, p);
+  squareDraw = GetInt(L"Look", L"SquareDraw", d.squareDraw, p) != 0;
   zoomTenths = GetInt(L"Look", L"ZoomTenths", d.zoomTenths, p);
   lensRadius = GetInt(L"Look", L"LensSize", d.lensRadius, p);
   laserColor = GetColor(L"Look", L"LaserColor", d.laserColor, p);
@@ -233,6 +234,7 @@ void Settings::Load() {
   hideCursor = GetInt(L"Behaviour", L"HideCursor", d.hideCursor, p) != 0;
   recenter = GetInt(L"Behaviour", L"StartFromCentre", d.recenter, p) != 0;
   centerOnSlide = GetInt(L"Behaviour", L"CentreOnSlideChange", d.centerOnSlide, p) != 0;
+  boxIn = GetInt(L"Behaviour", L"StayOnShow", d.boxIn, p) != 0;
   freeze = GetInt(L"Behaviour", L"FreezeEffect", d.freeze, p) != 0;
   pointerSpeed = GetInt(L"Behaviour", L"PointerSpeed", d.pointerSpeed, p);
   steady = GetInt(L"Behaviour", L"Stabilizer", d.steady, p);
@@ -317,6 +319,7 @@ void Settings::Save() const {
   PutInt(L"Look", L"Dim", dimPercent, p);
   PutInt(L"Look", L"SoftEdge", softness, p);
   PutInt(L"Look", L"SquareWidth", squareWidth, p);
+  PutInt(L"Look", L"SquareDraw", squareDraw, p);
   PutInt(L"Look", L"ZoomTenths", zoomTenths, p);
   PutInt(L"Look", L"LensSize", lensRadius, p);
   PutColor(L"Look", L"LaserColor", laserColor, p);
@@ -327,6 +330,7 @@ void Settings::Save() const {
   PutInt(L"Behaviour", L"HideCursor", hideCursor, p);
   PutInt(L"Behaviour", L"StartFromCentre", recenter, p);
   PutInt(L"Behaviour", L"CentreOnSlideChange", centerOnSlide, p);
+  PutInt(L"Behaviour", L"StayOnShow", boxIn, p);
   PutInt(L"Behaviour", L"FreezeEffect", freeze, p);
   PutInt(L"Behaviour", L"PointerSpeed", pointerSpeed, p);
   PutInt(L"Behaviour", L"Stabilizer", steady, p);

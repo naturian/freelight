@@ -224,7 +224,10 @@ part_presenter() {
   say latch magnifier; sleep 0.5
   play "move $((96 + 192)) $((90 + 124))"; say set light=laser; say light 1; sleep 0.4
   yes "begins in the presenter view: the same place of the show" 'state | grep -Eq "pointer=1,23(0[2-9]|1[0-9]).*,(24[4-9]|25[0-2])"'
-  say light 0; sleep 0.4
+  play "move 2500 600"; play "move 300 610"; sleep 0.3
+  yes "while the button is held it stays on the show" 'state | grep -Eq "pointer=1,19[12][0-9].*,6(09|1[01])"'
+  say light 0; sleep 0.4; play "move 300 610"; sleep 0.3
+  yes "... and then it may leave" 'state | grep -Eq "pointer=.,300"'
   say set light=draw; play "move $(to 200 230)"; say light 1; play "sweep $(to 200 230) $(to 500 230) 400 125"; say light 0; sleep 0.8; shot p-ink; shot p-ink1 Virtual-1
   yes "a drawing, too" '[ $(big p-ink1 350 230) = ff3b30 ] && [ $(small p-ink 350 230) = ff3b30 ]'
   say set action=clear; say press action; sleep 0.6; shot p-after

@@ -14,6 +14,7 @@ constexpr int kStall = 250;       // ms without a sign from the screen: it is of
 constexpr int kLook = 30;         // while nothing moves but something is about to happen
 constexpr int kTidy = 10000;      // the memory of the windows is given back after that
 constexpr int kUnknown = 120;     // so long an effect waits for the place of the pointer
+constexpr int kJump = 60;         // ... and so long what we hear may be older than where we moved it to
 constexpr int kArrive = 80, kScroll = 250, kGiveUp = 400;  // a click or the wheel on its way through
 constexpr int kLens = 500;        // a new picture: nobody tells us when a slide moves
 constexpr int kLive = 100;        // ... if the user wants it live. Each is a whole screen through a pipe
@@ -358,6 +359,11 @@ void LayerDesktop::SetEffect(Effect e) {
   Soon();
 }
 
+void LayerDesktop::SetArea(Area a) {
+  canvas_.SetArea(a);
+  Soon();
+}
+
 void LayerDesktop::HideCursor(bool hide) {
   canvas_.HideCursor(hide);
   Soon();
@@ -448,6 +454,11 @@ void LayerDesktop::Wanted() {
 }
 
 void LayerDesktop::At(double x, double y) {
+  if (Canvas::Point p{x, y}; canvas_.KeepOn(keep_, &p)) {
+    if (NowMs() - jumped_ < kJump) return;  // from before the jump, which is under way
+    x = p.x, y = p.y;
+    wire_.FakeMoveTo(x, y);
+  }
   canvas_.Passed({x, y});
   at_ = {x, y};
   atSince_ = NowMs();
@@ -488,16 +499,25 @@ void LayerDesktop::Left() {
   if (Through()) Went();
 }
 
+// KWin tells only later that it is there. Until then it counts as there, or it would be fetched from where it was.
+void LayerDesktop::JumpTo(double x, double y) {
+  wire_.FakeMoveTo(x, y);
+  at_ = {x, y};
+  atSince_ = jumped_ = NowMs();
+}
+
 void LayerDesktop::PointerTo(int screen) {
   if (screen < 0 || size_t(screen) >= screens_.size()) return;
   const DisplayBox& d = screens_[size_t(screen)];
-  wire_.FakeMoveTo(d.x + d.w / 2, d.y + d.h / 2);
+  JumpTo(d.x + d.w / 2, d.y + d.h / 2);
 }
+
+void LayerDesktop::KeepOn(int screen) { keep_ = screen; }
 
 bool LayerDesktop::IntoShow() {
   Canvas::Point p = at_;
   if (!Knows() || !copy_.IntoShow(&p.x, &p.y)) return false;
-  wire_.FakeMoveTo(p.x, p.y);
+  JumpTo(p.x, p.y);
   return true;
 }
 

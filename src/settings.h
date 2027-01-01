@@ -8,6 +8,9 @@ const wchar_t* EffectName(Effect e);       // "Spotlight", ...
 const char* EffectKey(Effect e);           // "spotlight", ... (ini)
 Effect EffectFromKey(const std::string& s, Effect fallback);
 
+// The squarelight can also be an area that is drawn while the button is held, from one corner to the other, and stays.
+enum class Area : int { None = 0, Drag, Stay };  // None: it has its usual size and follows the pointer
+
 // What a press does. Default = what the remote does by itself (see ActionLabel).
 enum class KeyAction : int {
   Default = 0, Nothing, MouseClick,
@@ -67,6 +70,7 @@ struct Settings {
   int dimPercent = 72;      // 20..95
   int softness = 30;        // 0..100
   int squareWidth = 560;    // 200..1200 (height follows at 9:16 of width)
+  bool squareDraw = false;  // ... or as large as it is drawn while the button is held, see Area
   int zoomTenths = 25;      // 15..50  => 1.5x .. 5.0x
   int lensRadius = 170;     // 80..400
   uint32_t laserColor = 0xFF2E2E;  // 0xRRGGBB
@@ -78,6 +82,7 @@ struct Settings {
   bool hideCursor = true;
   bool recenter = true;
   bool centerOnSlide = false;  // put the pointer in the middle when the slide changes
+  bool boxIn = true;           // while the button is held the pointer stays on the screen with the show
   bool freeze = false;         // the effect stays where it is after letting go
   int pointerSpeed = 4;        // 0..9, 4 = as delivered
   int steady = 2;              // takes the tremble out of the effects: 0 off .. 3 strong

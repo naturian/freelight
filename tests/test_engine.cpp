@@ -133,6 +133,11 @@ struct FakePlatform : Platform {
   void Recenter() override { log.Add('p', "centre"); }
   void IntoShow() override { ++into; }
   int into = 0;  // asked to leave the presenter view
+  void KeepInShow(bool on) override {
+    if (on != kept) log.AddAt('b', on ? "kept" : "free");
+    kept = on;
+  }
+  bool kept = false;
   void HideCursor(bool hide) override {
     if (hide != hidden) log.Add('p', hide ? "hidden" : "visible");
     hidden = hide;
@@ -148,6 +153,7 @@ struct FakePlatform : Platform {
 
   void SetLook(const Settings& s) override { look = s; }
   void SetEffect(Effect e) override { log.AddAt('e', EffectKey(e)); }
+  void SetArea(Area a) override { log.AddAt('a', a == Area::Drag ? "drag" : a == Area::Stay ? "stay" : "usual"); }
   void Toast(const std::wstring& text) override { log.Add('t', Narrow(text)); }
   void ClearInk() override {
     log.Add('d', "wiped");
@@ -540,6 +546,102 @@ void Freezing() {
   n.Is("hard press, let go through the light one: that effect stays", "e", "spotlight@0 laser@400");
   hard(500);
   n.Is("... but the light one, if it was held on lightly", "e", "spotlight@0 laser@400 spotlight@980");
+}
+
+void Areas() {
+  printf("the squarelight as an area that is drawn\n");
+  Desk d;
+  d.s.squareDraw = true;
+  d.Changed();
+  d.Yes("without a button for it taps stay with the remote", !d.two.cfg.divertTap);
+  d.s.keys[S2].second = Effect::Squarelight;
+  d.Changed();
+  d.Yes("... else they end it", d.two.cfg.divertTap);
+  const auto draw = [&](int reports) {  // pressed hard, drawn and let go through the light press
+    d.Buttons(S2, BTN_SOFT);
+    d.Wait(400);
+    d.Buttons(S2, BTN_SOFT | BTN_HARD);
+    d.Motion(Source::Spotlight2, reports);
+    d.Buttons(S2, BTN_SOFT);
+    d.Wait(60);
+    d.Buttons(S2, 0);
+    d.Wait(5000);
+  };
+  draw(41);
+  d.Is("it is drawn and stays", "ae", "spotlight@0 drag@400 squarelight@400 stay@800");
+  d.Press(S2, BTN_TAP);
+  d.Is("a tap ends it and does nothing else", "aek", "none@0");
+  d.Wait(2000), d.Forget();
+  draw(41), d.Forget();
+  draw(41);
+  d.Is("the next one begins anew", "ae", "spotlight@0 drag@400 squarelight@400 stay@800");
+  d.Press(S2, BTN_NEXT);
+  d.Is("turning the slide ends it", "ek", "right@0 none@0");
+  d.Wait(2000), d.Forget();
+  draw(3);
+  d.Is("only pressed: nothing stays", "ae", "spotlight@0 drag@400 squarelight@400 stay@420 none@480");
+  draw(41), d.Forget();
+  d.Key(Source::Other, VK_ESCAPE);
+  d.Is("Esc ends it", "ek", "none@0");
+  draw(41), d.Forget();
+  d.s.squareDraw = false;
+  d.e.PrefsChanged();
+  d.Is("and so does switching this off", "e", "none@0");
+  d.s.squareDraw = true;
+  d.Changed();
+  d.e.Latch(Effect::Squarelight);
+  d.Is("switched on in Settings it follows the pointer", "ae", "usual@0 squarelight@0");
+  d.Key(Source::Other, VK_ESCAPE);
+  d.Forget();
+  d.Buttons(S2, BTN_SOFT);
+  d.Wait(500);
+  d.Buttons(S2, 0);
+  d.Wait(5000);
+  d.Is("the other effects do not stay", "ae", "spotlight@0 none@500");
+
+  Desk m;  // the light press seen as motion
+  m.two.fromMotion = true;
+  m.s.squareDraw = true;
+  m.s.keys[S2].light = Effect::Squarelight;
+  m.Changed();
+  m.Motion(Source::Spotlight2, 50);
+  m.Wait(2000);
+  m.Is("a hold seen as motion", "ae", "drag@20 squarelight@20 stay@770");
+  m.Motion(Source::Spotlight2, 20);
+  m.Press(S2, BTN_TAP);
+  m.Wait(2000);
+  m.Yes("a slow tap ends it", !m.e.Stays());
+  m.Forget();
+  m.Motion(Source::Spotlight2, 50);
+  m.Key(Source::Other, VK_ESCAPE);
+  m.Wait(2000);
+  m.Is("ended just after letting go: it does not come back", "e", "squarelight@20 none@490");
+}
+
+void Boxed() {
+  printf("the pointer stays on the show\n");
+  Desk d;
+  d.Buttons(S2, BTN_SOFT);
+  d.Motion(Source::Spotlight2, 20);
+  d.Buttons(S2, BTN_SOFT | BTN_HARD);
+  d.Wait(200);
+  d.Buttons(S2, 0);
+  d.Is("while the button is held", "b", "kept@0 free@390");
+  d.Buttons(S2, BTN_SOFT);
+  d.Event(S2, PE_DISCONNECTED);
+  d.Is("not after the remote has gone", "b", "kept@0 free@0");
+  d.e.Latch(Effect::Laser);
+  d.Is("nor for an effect that the mouse moves", "b", "");
+  d.e.Latch(Effect::Laser), d.Forget();
+  d.Buttons(S2, BTN_SOFT);
+  d.e.Shutdown();
+  d.Is("nor when we are gone", "b", "kept@0 free@0");
+  d.Buttons(S2, 0);
+  d.s.boxIn = false;
+  d.Changed();
+  d.Buttons(S2, BTN_SOFT);
+  d.Motion(Source::Spotlight2, 20);
+  d.Is("switched off", "b", "");
 }
 
 void Presses() {
@@ -1592,6 +1694,8 @@ int main() {
   g_german = 0;
   Holding();
   Freezing();
+  Areas();
+  Boxed();
   Presses();
   Keeping();
   ByItself();

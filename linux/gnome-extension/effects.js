@@ -90,6 +90,63 @@ class Dim {
   }
 }
 
+// The same with an area of any size. Its corners and edges are pictures of their own, of which only as much is shown as is needed: so it
+// can be drawn without a new picture for every frame. The arithmetic of HoleForArea and SmallHole in src/look.h.
+class DrawnDim {
+  constructor(place, alpha) {
+    this.rect = 'area';
+    this._place = place;
+    this._alpha = alpha;
+    this.actor = new Clutter.Actor();
+    this._plain = [0, 1, 2, 3].map(() => new St.Widget({style: `background-color: ${rgba(alpha * 2 ** 24)};`}));
+    this._plain.forEach(a => this.actor.add_child(a));
+    this._edges = [];
+    place.below.add_child(this.actor);
+  }
+
+  // From one corner to the other, in pixels of the screen.
+  draw([x0, y0], [x1, y1]) {
+    const place = this._place, [least, corner, feather] = place.shape.area;
+    const [W, H] = [Math.round(place.w * place.perUnit), Math.round(place.h * place.perUnit)];
+    x1 = Math.max(0, Math.min(x1, W));
+    y1 = Math.max(0, Math.min(y1, H));
+    const halfW = Math.max(Math.floor((Math.abs(x1 - x0) + 1) / 2), least), halfH = Math.max(Math.floor((Math.abs(y1 - y0) + 1) / 2), least);
+    const inner = Math.min(halfW, halfH), r = Math.min(corner, inner), f = Math.min(feather, Math.floor(inner * 2 / 3));
+    const m = Math.max(r, f) + 1, mw = Math.min(halfW, m), mh = Math.min(halfH, m);
+    const left = x1 < x0 ? x0 - 2 * halfW : x0, top = y1 < y0 ? y0 - 2 * halfH : y0, w = 2 * halfW, h = 2 * halfH;
+    this._shapes([mw, mh, r, f], W, H);
+    const right = left + w, bottom = top + h, across = w - 2 * mw, down = h - 2 * mh;
+    const at = (actor, x, y, width, height) => {
+      actor.visible = width > 0 && height > 0;
+      if (actor.visible)
+        actor.set_clip(0, 0, width / place.perUnit, height / place.perUnit);
+      place.move(actor, x, y);
+    };
+    [[left, top, mw, mh], [right - mw, top, mw, mh], [left, bottom - mh, mw, mh], [right - mw, bottom - mh, mw, mh],
+      [left + mw, top, across, mh], [left + mw, bottom - mh, across, mh], [left, top + mh, mw, down], [right - mw, top + mh, mw, down],
+    ].forEach((a, i) => at(this._edges[i], ...a));
+    [[0, 0, W + 1, top], [0, bottom, W + 1, H + 1 - bottom], [0, top, left, h], [right, top, W + 1 - right, h]].forEach(([x, y, width, height], i) => {
+      const a = this._plain[i];
+      a.visible = width > 0 && height > 0;
+      a.set_size(Math.max(width, 0) / place.perUnit, Math.max(height, 0) / place.perUnit);
+      place.move(a, x, y);
+    });
+  }
+
+  _shapes(shape, W, H) {
+    if (`${shape}` === this._shape)
+      return;
+    this._shape = `${shape}`;
+    this._edges.forEach(a => a.destroy());
+    const [mw, mh, r, f] = shape, dim = this._alpha / 255;
+    const wide = [2 * W, mh, r, f], high = [mw, 2 * H, r, f];  // edges that go on beyond the picture
+    this._edges = [[mw, mh, mw, mh, shape], [mw, mh, 0, mh, shape], [mw, mh, mw, 0, shape], [mw, mh, 0, 0, shape],
+      [W, mh, W / 2, mh, wide], [W, mh, W / 2, 0, wide], [mw, H, mw, H / 2, high], [mw, H, 0, H / 2, high],
+    ].map(([w, h, x, y, s]) => new Picture(w, h, this._place.perUnit, (cr, pw, ph) => shapes.hole(cr, pw, ph, x, y, s, dim)));
+    this._edges.forEach(a => this.actor.add_child(a));
+  }
+}
+
 // The magnifier: a live copy of everything the shell shows, as in GNOME's own, and the ink on top, as it belongs to the slide.
 class Lens {
   constructor(place, zoom) {
@@ -177,6 +234,7 @@ export class Effects {
     this._places = [];
     this._timers = {};
     this._effect = 'none';
+    this._area = {is: 'none'};
     this._reset();
   }
 
@@ -192,6 +250,8 @@ export class Effects {
   // Everything off the screen, at once.
   clear() {
     this._effect = 'none';
+    this._area = {is: 'none'};
+    this._keep = -1;
     this._hide = false;
     each(() => this._pointer(), () => this._reset());
   }
@@ -242,8 +302,9 @@ export class Effects {
 
   // Other screens: everything begins anew, with the next look.
   forgetScreens() {
-    const {_effect: effect, _hide: hide} = this;
+    const {_effect: effect, _hide: hide, _area: area} = this;
     this.clear();
+    this._area = area;
     this._effect = effect;
     this._hide = hide;
     this._pointer();
@@ -255,6 +316,26 @@ export class Effects {
     this._effect = name;
     this._pointer();
     this._wake();
+  }
+
+  // See Platform::SetArea in src/platform.h.
+  setArea(name) {
+    this._area = name === 'drag' ? {is: name} : {...this._area, is: name};
+    this._wake();
+  }
+
+  keepOn(screen) {
+    this._keep = screen;
+  }
+
+  // Where the pointer is. Not beyond the edge of the screen that it is not to leave: then it is put back.
+  _where() {
+    const [{x, y}] = this._tracker.get_pointer(), p = this._effect === 'none' ? null : this._places[this._keep];
+    if (!p || (x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h))
+      return {x, y};
+    const to = {x: Math.max(p.x, Math.min(x, p.x + p.w - 1)), y: Math.max(p.y, Math.min(y, p.y + p.h - 1))};
+    compat.seat().warp_pointer(Math.round(to.x), Math.round(to.y));
+    return to;
   }
 
   hidePointer(hide) {
@@ -278,7 +359,7 @@ export class Effects {
     if (this._effect === 'none')
       return;
     if (this._penDown && this._trail.length < 256)  // so that fast strokes stay round
-      this._trail.push(this._tracker.get_pointer()[0]);
+      this._trail.push(this._where());
     this._wake();
   }
 
@@ -336,12 +417,19 @@ export class Effects {
     const now = GLib.get_monotonic_time() / 1000, look = this._look;
     const dt = this._last ? Math.min(now - this._last, 50) : 16;
     this._last = now;
-    const [{x, y}] = this._tracker.get_pointer(), below = this._at(x, y);
+    const {x, y} = this._where(), below = this._at(x, y);
     if (!below || !look)
       return false;
     const effect = this._effect, hand = this._hand;
     const way = hand.frame(now, effect, look.steady ?? 0, below.h, this._trail.splice(0), {x, y});
-    const at = this._at(hand.at.x, hand.at.y);
+    let at = this._at(hand.at.x, hand.at.y);
+    const area = effect === 'squarelight' && this._area.is !== 'none' && look.places[0].area ? this._area : null;
+    if (area) {  // its screen is the one where it began
+      area.from ??= hand.at;
+      if (!area.to || area.is === 'drag')
+        area.to = hand.at;
+      at = this._at(area.from.x, area.from.y);
+    }
     const [px, py] = hand.pixel(at, q => at.within(q));
     let more = hand.settling && hand.moved;
     const fade = (a, on) => {
@@ -354,15 +442,18 @@ export class Effects {
     this._draw(at, way, {x, y}, effect === 'draw');
 
     // Only the screen with the pointer is dimmed. One that it has left fades out as it was.
-    const dims = effect === 'spotlight' || effect === 'squarelight', rect = effect === 'squarelight';
+    const dims = effect === 'spotlight' || effect === 'squarelight', rect = area ? 'area' : effect === 'squarelight';
     for (const p of this._places) {
       p.dim = fade(p.dim, dims && p === at);
       if (dims && p === at) {
         if (p.dimmed?.rect !== rect) {
           p.dimmed?.actor.destroy();
-          p.dimmed = new Dim(p, rect, look.dim);
+          p.dimmed = area ? new DrawnDim(p, look.dim) : new Dim(p, rect, look.dim);
         }
-        p.dimmed.move(px, py);
+        if (area)
+          p.dimmed.draw(p.pixel(area.from.x, area.from.y), p.pixel(area.to.x, area.to.y));
+        else
+          p.dimmed.move(px, py);
       }
       if (p.dimmed) {
         p.dimmed.actor.visible = p.dim > 0;
