@@ -1,0 +1,22 @@
+name: package sources
+
+# Tells the openSUSE Build Service that there is a release. It then fetches it by itself (packaging/obs/_service), builds it for every
+# distribution, and whoever has added the package source gets the update. Without the secret OBS_TOKEN this does nothing.
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tell the Build Service
+        env:
+          TOKEN: ${{ secrets.OBS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::notice::No OBS_TOKEN, nothing to do"; exit 0; fi
+          curl -sS --fail-with-body --retry 3 -X POST -H "Authorization: Token $TOKEN" https://build.opensuse.org/trigger/runservice

@@ -1,0 +1,25 @@
+# Maintainer: naturian <87489324+naturian@users.noreply.github.com>
+# For the openSUSE Build Service, which puts the archive next to it, and for the AUR, where makepkg downloads it.
+pkgname=freelight
+pkgver=1.2.0
+pkgrel=1
+pkgdesc='Spotlight, magnifier and pen for the Logitech Spotlight remotes'
+arch=('x86_64')
+url='https://github.com/naturian/freelight'
+license=('MIT AND MIT-CMU AND HPND-sell-variant')
+depends=('glibc' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'libx11' 'libxcb' 'libxcomposite' 'libxdamage' 'libxext' 'libxfixes' 'libxi' 'libxkbcommon'
+         'libxkbcommon-x11' 'libxrandr' 'libxrender' 'qt6-base' 'wayland')
+makedepends=('cmake')
+install=freelight.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')  # the AUR gets the real one
+
+build() {
+  cmake -B build -S "$pkgname-$pkgver" -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -DFREELIGHT_PACKAGE=distro
+  cmake --build build --target freelight
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "$pkgname-$pkgver"/{LICENSE,linux/package/copyright} -t "$pkgdir/usr/share/licenses/$pkgname"
+}

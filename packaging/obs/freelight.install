@@ -1,0 +1,4 @@
+# pacman itself makes udev read the rule. This is for a kernel that has not loaded uinput yet.
+post_install() {
+  modprobe uinput >/dev/null 2>&1 || :
+}

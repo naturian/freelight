@@ -1,0 +1,22 @@
+<services>
+  <!-- The last release, and the files next to this one as they were in it. Runs when .github/workflows/obs.yml says so. -->
+  <!-- tar_scm and not obs_scm: that one leaves the archive to the build, and Debian and Arch lack what makes it there. -->
+  <service name="tar_scm">
+    <param name="scm">git</param>
+    <param name="url">https://github.com/naturian/freelight.git</param>
+    <param name="revision">@PARENT_TAG@</param>
+    <param name="match-tag">v*</param>
+    <param name="versionformat">@PARENT_TAG@</param>
+    <param name="versionrewrite-pattern">v(.*)</param>
+    <param name="filename">freelight</param>
+    <param name="extract">packaging/obs/freelight.spec</param>
+    <param name="extract">packaging/obs/freelight.dsc</param>
+    <param name="extract">packaging/obs/debian.*</param>
+    <param name="extract">packaging/obs/PKGBUILD</param>
+    <param name="extract">packaging/obs/freelight.install</param>
+  </service>
+  <service name="recompress">
+    <param name="file">*.tar</param>
+    <param name="compression">gz</param>
+  </service>
+</services>

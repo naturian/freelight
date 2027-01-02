@@ -74,6 +74,10 @@ jobs:
       - name: udev rules
         run: udevadm verify linux/70-freelight.rules || udevadm --version
 
+      # Nothing else would say so before the Build Service fails, and that is after the release.
+      - name: The version in packaging/obs
+        run: bash packaging/obs/check.sh
+
   # The app itself, on the oldest system that is promised, and its effects in desktops without a screen. There is no /dev/uinput here, so
   # what needs one (tests/nested/x11_devices.sh, talk.sh, two parts of kde.sh) only runs at home.
   linux-app:

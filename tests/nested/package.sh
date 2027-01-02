@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs a package, looks at what is there, starts the app on an X server without a screen and in GNOME Shell, and removes it again.
 # Only for a container or chroot, as root: it installs and removes packages of the distribution, too.
-#   tests/nested/package.sh <the .deb or .rpm> [gnome]       gnome: also starts GNOME Shell, which is a large download
+#   tests/nested/package.sh <the .deb, .rpm or .pkg.tar.zst> [gnome]       gnome: also starts GNOME Shell, which is a large download
 set -u
 FILE=$(realpath "$1"); GNOME=${2:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -20,13 +20,29 @@ case $FILE in
     check() { dpkg --verify freelight | grep -v -E " /usr/share/(doc|man)/"; }  # images for containers leave those out
     tools="xvfb openbox xdotool imagemagick x11-utils procps dbus dbus-bin python3-dbus python3-gi libglib2.0-bin desktop-file-utils appstream"
     shell="gnome-shell gsettings-desktop-schemas" ;;
-  *.rpm)
+  *.pkg.tar.zst)
+    pacman -Syu --noconfirm >/dev/null 2>&1
+    add() { if [ -e "$1" ]; then pacman -U --noconfirm "$1"; else pacman -S --needed --noconfirm "$@"; fi; }
+    del() { pacman -Rn --noconfirm freelight; }
+    files() { pacman -Qlq freelight; }
+    check() { pacman -Qkkq freelight 2>/dev/null | grep -v -E " /usr/share/(doc|man)(/|$)"; }
+    tools="xorg-server-xvfb openbox xdotool imagemagick xorg-xprop procps-ng dbus python-dbus python-gobject glib2 desktop-file-utils appstream"
+    shell="gnome-shell" ;;
+  *.rpm) if command -v zypper >/dev/null; then
+    add() { zypper -n install --no-recommends --allow-unsigned-rpm "$@"; }
+    del() { zypper -n remove freelight; }
+    files() { rpm -ql freelight; }
+    check() { rpm -V freelight | grep -v " d "; }
+    tools="xorg-x11-server-Xvfb openbox xdotool ImageMagick xprop procps dejavu-fonts dbus-1-daemon python3 python3-dbus-python python3-gobject glib2-tools desktop-file-utils AppStream util-linux"
+    shell="gnome-shell"
+  else
     add() { dnf install -y -q --setopt=install_weak_deps=False "$@"; }
     del() { dnf remove -y -q freelight; }
     files() { rpm -ql freelight; }
     check() { rpm -V freelight; }
     tools="xorg-x11-server-Xvfb openbox xdotool ImageMagick xprop procps-ng dbus-daemon python3-dbus python3-gobject-base glib2 desktop-file-utils appstream util-linux"
-    shell="gnome-shell" ;;
+    shell="gnome-shell"
+  fi ;;
 esac
 log=$(mktemp)
 

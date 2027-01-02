@@ -1,0 +1,23 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=cmake
+
+override_dh_auto_configure:
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DFREELIGHT_PACKAGE=distro
+
+override_dh_auto_build:
+	dh_auto_build -- freelight
+
+# The build on GitHub runs the tests.
+override_dh_auto_test:
+
+# The same files as in the package of the releases.
+override_dh_installdocs:
+	cp linux/package/copyright debian/copyright
+	dh_installdocs
+
+override_dh_installdeb:
+	cp linux/package/postinst linux/package/postrm debian/
+	dh_installdeb

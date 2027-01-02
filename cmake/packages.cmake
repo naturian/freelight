@@ -30,6 +30,9 @@ configure_file(linux/package/freelight.1 ${CMAKE_BINARY_DIR}/freelight.1 @ONLY)
 find_program(GZIP gzip REQUIRED)
 execute_process(COMMAND ${GZIP} -9nf ${CMAKE_BINARY_DIR}/freelight.1)
 install(FILES ${CMAKE_BINARY_DIR}/freelight.1.gz DESTINATION share/man/man1)
+if(FREELIGHT_PACKAGE STREQUAL distro)
+  return()  # packaging/obs: the tools of the distribution make the package
+endif()
 
 set(CPACK_PACKAGE_NAME freelight)
 set(CPACK_PACKAGE_VERSION ${FREELIGHT_VERSION})
